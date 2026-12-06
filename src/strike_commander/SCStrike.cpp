@@ -332,6 +332,11 @@ void SCStrike::autopilotCompute() {
         if (this->player_plane->GetFlaps() != 0 && !this->player_plane->systemDamaged("FLAPS")) {
             this->player_plane->SetFlaps();
         }
+        // sub_7A054+0x3C6 -> sub_3E469 runs sub_49242, then sub_12DB3, which raises the landing gear (and [+75h],
+        // 0FBh) without testing LANDGEAR damage
+        if (this->player_plane->GetWheel() != 0) {
+            this->player_plane->SetWheel();
+        }
     }
 
     
