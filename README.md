@@ -34,12 +34,145 @@ effects, extra options) do not belong in this repository: they go to
   (throttle axis 1, rudder axis 0).
 
 ### Accuracy against the original `STRIKE.EXE`
-Checked against the disassembly in `doc/decomp`:
-- Terrain patch limit: AI aircraft outside the 14000-unit patch around the player get no ground contact (wingmen no longer
-  crash into distant hills).
-- Bombs use the original's collision part test (box, sphere and line parts, tilted vehicles) and the store's own
-  orientation.
-- Collision broad phase (8x8 grid of 256-unit cells) and the per-frame contact order.
+Every difference was checked against the original code (`OPTTEST.EXE` for the campaign, `STRIKE.EXE` for flight; the
+listing is `doc/decomp/strike.asm`) at the cited routine before it was changed. The full write-up is kept by the author
+(`out/accuracy_report.md`, not in the repository). `campaign_check` flew all 43 campaign missions headless: 41 report
+success (13B and 14B never do; the campaign never tests them), and a search of the campaign graph finds the victory
+(42 missions, $79.75M in the bank) and the "out of money" game over.
+
+**Campaign (gameflow, `OPTTEST.EXE`)**
+- Game over tests the bank balance, as the original does; opcode 37 tests STAT[2] of the last flight; IF_PLANES_LOST is
+  always false; CHECK_GAME_OVER stops the script.
+- Clickable sprite requirements are the original's latch rule (e.g. "Fly Mission" 2A is not clickable before the job is
+  taken). APPLY_CHANGE uses the original weapon order and clamps at 0.
+- F-16 replacement cost is charged once per flight; save files keep signed money dwords (a negative bank reloaded as
+  +65M before); the catalog refuses an item above money - purchases - basket + $1M; the ledger's PREVIOUS CASH adds up.
+- Flight exit codes: 3 = killed (game ends), 2 = ejected and alive, with the original "planes lost" conversations.
+
+**Mission scripts (PROG)**
+- Added the missing opcodes (RANDOM, W+=V, W+=F, W-=V, W-=F, W&=F, W*=F, BLE, GOTO, IF_SCENE_ENABLED, the AC attack-area
+  goal); END, TEST_FLAG, jumps to missing labels, 16-bit flags and the signed work register behave as in the original.
+  This changes pay and success: 5BB now wins and pays 2.6M, 7C pays 3.2M.
+- INSTANT_DESTROY, PACIFY and DEF_T edge cases, and SAM/AAA objects ignoring goals except PACIFY.
+
+**AI and radio**
+- Compared routine by routine (target scoring, weapon choice, fire solution, bursts, maneuvers, missile evasion, decoys,
+  morale, flee, difficulty). Fixed: aces dodge the player's guns, a gun hit no longer makes an AI forget a tracking
+  missile, morale counts the original's camp counters (enemies leave after about 3 losses in the area).
+- Wingman orders: FOLLOW / DESTROY_T / DEF_T end when their object is gone; radio "attack my target" and "go home" use
+  the original discipline tests. The AC order is its own order (it ran as DEFEND_AREA).
+- Radio messages use the original 8-slot queue and the separate cockpit text slot with the original durations; a
+  damaged RADIO shows and plays nothing; wingman reactions and the comm menu filter follow the original.
+- Ground vehicles (tanks, trucks, jeeps) now move: they had no AI brain before. AI ground attacks have the 2 s lifetime.
+- AI pilots bail out on the original's 30% roll, on an ejection seat and a parachute.
+
+**Weapons**
+- Guns: damage times the TRCR damage factor (2 or 5), falling to 50% over the round's life (guns were 2-5 times too weak);
+  EASY GUN HITS only widens the hit when set.
+- Missiles: damage 60-100% on a direct hit plus the impact term, their EXPL blast when they blow up, launcher clearance,
+  closing-speed collision sweep, lock cone and fuse test, aim point, turn rate and max speed from the object data.
+- Bombs: the original's part test (box, sphere and line parts, tilted vehicles) and the store's own orientation, arming
+  delay (a Mk82 no longer struck objects from release), the GBU-15 and the Durandal's DAPR chute, dumb bomb flight with the
+  decoded AGRV drag formula, store impact on the ground.
+- Chaff and flares are read from the WEAP/DCOY chunk (every jet had 30/30 before; MiG-21s and TU-20s have none).
+- Stores cycle gun, STRF, SRM, E-O/IRST, Mk82 CCIP, CCRP as in the original; air and ground targets are kept apart.
+
+**Damage and collisions**
+- Ground objects read DAMG as a 16-bit value (a 3000-point bunker had 184 points; 0xFFFF scenery died to one bomb).
+- Aircraft die when the damaged share of their systems reaches the JINF threshold (20-50%), or at once when the cockpit
+  system goes; damage fills one zone round-robin (FUSELAGE 50%, wings 25% each); the player takes half damage; a hit on
+  the EXTE hit zones damages the zone's SYSM system. Blasts fall off linearly, chain from destroyed objects, and AI
+  aircraft can explode at once. An aircraft at 80% of its threshold trails smoke.
+- Ramming, midair collisions (the partner goes down too), the 8x8 grid collision broad phase of 256-unit cells with the
+  per-frame contact order, and the terrain patch limit (AI aircraft outside the 14000-unit patch around the player get no
+  ground contact, so wingmen no longer crash into distant hills).
+
+**Cockpit, HUD and controls**
+- The OPTIONS options act as in the original: the shipped OPTDFLT.CFG defaults, ROOKIE / VETERAN / ACE presets, AUTO
+  TARGET, SHOW WEAPONS, EASY GUN HITS, smart targeting, ladder, tapes, G effects, sun glare, terrain in the gun camera,
+  and the realism factor on kill points.
+- Warnings that the remake did not have: COLL, STAL and FUEL on the HUD, the "Betty" voice clips, the AIM-9 seeker tones.
+- Air radar single-target track (K), ground radar ranges and display, time compression (Shift+Tab 1x/2x/4x, Time Burst),
+  Alt+P pause, Alt+X exit dialog, the in-flight end dialog, the original keyboard modifiers.
+- Autopilot: refusal messages (STAY ON TARGET, ENEMIES NEAR, OUT OF FUEL, ENGINE OUT, ALREADY NEAR), fuel cost of a
+  jump, speed brake and flaps retract; the original landing sequence; mission score rules.
+- Ejection seat and parachute: seat launch, drag and chute timing from the EJEC data, the canopy's weathervane
+  stabiliser (STBL), drawn for the player and for AI pilots.
+
+**Engine bugs found on the way**
+- Every kill reseeded the random generator from the clock; it is now seeded once.
+- A jet falling level at zero forward speed produced NaN forces and vanished; fixed.
+- Wingman formation NaN, the ground-avoid reflex and ground-attack lifetime.
+
+**Itemised list of the accuracy changes** (routine names are the original's, from the `STRIKE.EXE` listing)
+
+*Campaign and scripts*
+1. Game over "no money" tests the bank balance, not `cash`.
+2. Opcode 37 tests STAT[2] of the last flight; a won 12B no longer sets "bank = 0".
+3. IF_PLANES_LOST is always false; CHECK_GAME_OVER stops the script.
+4. Clickable-sprite requirements use the original latch rule (05b3:011B).
+5. APPLY_CHANGE uses the original stock order (SWINDERJ, SWINDERM, AGM-65D, DURANDAL, MK20, MK82, GBU-15G, POD, AMRAAM) and clamps at 0.
+6. F-16 replacement cost is charged once per flight.
+7. Save files store signed money dwords.
+8. Catalog purchase limit (money - purchases - basket + $1M); ledger PREVIOUS CASH fixed.
+9. Flight exit codes 3 (killed) and 2 (ejected, alive); "planes lost" conversations 252/253.
+10. Missing PROG opcodes added; END, TEST_FLAG, missing-label jumps, 16-bit flags, signed work register.
+11. INSTANT_DESTROY, PACIFY, DEF_T on unknown id; SAM/AAA ignore goals except PACIFY.
+12. AC attack-area goal decoded as its own order (patrol from the SPOT_DATA spot).
+
+*AI, radio and morale*
+13. Aces break when the player's gun tracks them (sub_814C / sub_5392).
+14. A gun hit no longer makes an AI forget a tracking missile.
+15. "Attacker on my six" uses the gun range.
+16. FOLLOW, DESTROY_T and DEF_T end when their object is gone.
+17. Radio "attack my target" and "go home" obey the discipline test (LY + morale).
+18. Morale (sub_CD4A) uses the original camp counters.
+19. AI pilots bail out on a 30% roll, with a seat and a parachute.
+20. Radio queue (8 slots) and the cockpit text slot, with the original durations.
+21. Damaged RADIO shows and plays nothing.
+22. Wingman reactions (0Fh, 0Ch, 0Bh, 0Dh) and the comm menu filter.
+23. Ground vehicles (GRND) get a brain and move; AI ground attack has its 2 s lifetime.
+24. AI aircraft against ground objects; ground-avoid reflex; dead-leader formation; formation NaN.
+
+*Flight, autopilot and navigation*
+25. Autopilot jump costs fuel (sub_49242) and retracts speed brake and flaps.
+26. Autopilot arrival altitude, refusal messages (sub_54503), nav point progress (sub_1CBF3 / sub_1CBCB).
+27. Automatic landing and the landing camera.
+28. Time compression (Shift+Tab 1x/2x/4x) and Time Burst (Tab), new.
+29. Throttle idle and notch keys.
+30. Zero-speed airflow NaN fixed; tail slides no longer destroy the aircraft's state.
+31. Terrain patch limit (14000 units) for AI ground contact.
+
+*Weapons*
+32. Gun damage times the TRCR factor, falling to 50% over the round's life.
+33. EASY GUN HITS only widens the hit when set.
+34. Missile damage (60-100% plus impact term) and EXPL blast on detonation.
+35. Missile flight, fixed-point steering, aim point, fuse test, lock cone, launcher clearance, closing-speed sweep.
+36. Dumb bombs fly with the AGRV drag formula; CCRP bombing added.
+37. Bomb arming delay; GBU-15 collision; Durandal (DURD / DAPR) added.
+38. Store impact on the ground; bombs use the original part test, tilted vehicles and the store's own orientation.
+39. Collision broad phase (8x8 grid, 256-unit cells) and per-frame contact order.
+40. Chaff and flares read from DCOY (count per aircraft file).
+41. Store cycling (gun, STRF, SRM, E-O/IRST, Mk82 CCIP, CCRP) and separate air / ground targets.
+42. HUD store and mode texts from the original strings.
+
+*Damage*
+43. Ground DAMG is 16 bit; 0xFFFF is indestructible.
+44. Aircraft destruction threshold from JINF (20-50%), or when the cockpit system goes; damage fills a zone round-robin.
+45. The player takes half damage; the realism factor on kill points takes every option.
+46. Blast falloff, chain blasts, explode-at-once roll, smoke at 80% damage, EXTE hit zones.
+47. Ramming damage, midair collisions (partner goes down too), the player's own wreck sets off no blast.
+
+*Cockpit, options and controls*
+48. Options panel options act: OPTDFLT.CFG defaults, ROOKIE / VETERAN / ACE presets, AUTO TARGET, SHOW WEAPONS, ladder, tapes, G effects, sun glare, terrain in gun camera, auto switching.
+49. HUD warnings COLL, STAL, FUEL and the "Betty" voice clips; AIM-9 seeker tones.
+50. Air radar single-target track (K), ground radar, G meter.
+51. Keyboard modifiers, Alt+P pause, Alt+X exit dialog, in-flight end dialog.
+52. Ejection seat launch and drag, parachute (PARA) and the canopy stabiliser (STBL).
+
+*Engine*
+53. The random generator is seeded once instead of at every kill.
+54. Crash and exit fixes; headless window really hidden.
 
 ### Testing tools
 - `campaign_check`: headless campaign and mission checker (`--mission MISN-XX --strike`), no window.
