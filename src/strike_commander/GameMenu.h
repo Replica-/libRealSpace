@@ -4,7 +4,7 @@
 #include "../engine/InputActionSystem.h"
 #include "GameUI.h"
 
-namespace enhanced {
+namespace gamemenu {
 
 /** What the menu reads from the player in one frame (filled from EventManager, or by a test script). */
 struct MenuInput {
@@ -23,10 +23,10 @@ struct MenuInput {
 };
 
 /**
- * The ESC menu of neosc_enhanced, the same on every screen of the game (main menu, gameflow, conversations, flight).
+ * The ESC menu of the game, the same on every screen of the game (main menu, gameflow, conversations, flight).
  * Pages: CONTROLS (keyboard and joystick assignment), DISPLAY, SOUND, GAMEPLAY (the game's own flight options in five tabs)
  * and the actions that depend on where it was opened (skip a scene, quit the mission). Drawn with GameUI in the look of the
- * game's menus; EnhancedGameEngine owns it, freezes the screen below it and carries out the returned action.
+ * game's menus; SCGameEngine owns it, freezes the screen below it and carries out the returned action.
  */
 class GameMenu {
 public:
@@ -113,4 +113,4 @@ private:
     bool gameOptionsChanged{false};
 };
 
-}  // namespace enhanced
+}  // namespace gamemenu

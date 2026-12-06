@@ -1374,7 +1374,7 @@ void GunSimulatedObject::Render() {
         Vector3D dir =  {this->vx, this->vy, this->vz};
         dir.Normalize();
         Vector3D color = {1.0f, 0.85f, 0.3f}; // jaune-orangé typique d'un traceur
-        Renderer.drawTracer(pos, dir, 20.0f /*longueur monde*/, 3.0f /*largeur en px*/, color, 0.9f);
+        Renderer.drawTracer(pos, dir, 20.0f /*longueur monde*/, 1.0f /*largeur en px*/, color, 1.0f);
     } else {
         Vector3D pos = {this->x, this->y, this->z};
         Vector3D orient = {this->azimuthf, this->elevationf, 0.0f};

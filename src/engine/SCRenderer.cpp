@@ -394,7 +394,7 @@ void SCRenderer::createTextureInGPU(Texture *texture) {
 }
 
 void SCRenderer::applyTextureFilter(const Texture *texture) {
-    // implemented in EnhancedRenderer
+    // not implemented in the base renderer
 }
 
 void SCRenderer::uploadTextureContentToGPU(Texture *texture) {
@@ -638,7 +638,7 @@ void SCRenderer::drawTracer(Vector3D pos, Vector3D velocityDir, float length, fl
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
 
     glBegin(GL_QUADS);
@@ -1413,20 +1413,20 @@ void SCRenderer::renderColoredTriangle(MapVertex *tri0, MapVertex *tri1, MapVert
 
 // Ridged, seamlessly tiling noise (crest lines), mean 0.5, applied like the detail texture.
 void SCRenderer::ensureWaveTexture() {
-    // This function is now implemented in EnhancedRenderer
+    // This function is now not implemented in the base renderer
 }
 
 // Two layers of the wave texture drift over the water in different directions and speeds.
 void SCRenderer::renderWaterWaves(RSArea *area, int LOD, const std::vector<int> &blocks) {
-    // This function is now implemented in EnhancedRenderer
+    // This function is now not implemented in the base renderer
 }
 
 void SCRenderer::renderTerrainDetail(RSArea *area, int LOD, const std::vector<int> &blocks) {
-    // This function is now implemented in EnhancedRenderer
+    // This function is now not implemented in the base renderer
 }
 
 void SCRenderer::ensureDetailTexture() {
-    // This function is now implemented in EnhancedRenderer
+    // This function is now not implemented in the base renderer
 }
 
 void SCRenderer::renderQuad(MapVertex *currentVertex, MapVertex *rightVertex, MapVertex *bottomRightVertex,

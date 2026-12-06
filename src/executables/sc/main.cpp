@@ -10,6 +10,7 @@
 #include "../../tactical_operation/TOGameSelectMenu.h"
 #include "../../engine/gametimer.h"
 #include "../../engine/desktoptimer.h"
+#include "../../strike_commander/SCGameEngine.h"
 #define FLOPPY 0
 
 int main(int argc, char* argv[]) {
@@ -28,7 +29,7 @@ int main(int argc, char* argv[]) {
     GameTimer::getInstance().setTimer(std::make_unique<DesktopTimer>());
     SCRenderer::setInstance(std::make_unique<SCRenderer>());
     RSScreen::setInstance(std::make_unique<RSScreen>());
-    GameEngine::setInstance(std::make_unique<GameEngine>());
+    GameEngine::setInstance(std::make_unique<SCGameEngine>());
 
     RSScreen &screen = RSScreen::instance();
     Loader& loader = Loader::getInstance();

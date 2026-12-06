@@ -14,6 +14,8 @@
 #include <cmath>
 #include "SCStrike.h"
 #include "SCAIBrain.h"
+#include "GameInput.h"
+#include "GameSettings.h"
 #include "../realspace/block_def.h"
 #include "../engine/gametimer.h"
 #define SC_WORLD 1100
@@ -3498,4 +3500,53 @@ void SCStrike::renderFlightOptions() {
     VGA.vSync();
     VGA.upscale = upscale;
     VGA.wide_screen = wide_screen;
+}
+
+// Takes the switches of the ESC menu (GameSettings) that act inside a flight and the bound joystick axes.
+void SCStrike::afterInput() {
+    const gamemenu::GameSettings &s = gamemenu::GameSettings::get();
+    this->engine_channel_volume = s.engineVolume;
+    // only when the switch changes, so the I key still toggles it during a flight
+    if (this->player_plane != nullptr && this->appliedInfiniteAmmo != (s.infiniteAmmo ? 1 : 0)) {
+        this->player_plane->infinite_ammo = s.infiniteAmmo;
+        this->appliedInfiniteAmmo = s.infiniteAmmo ? 1 : 0;
+    }
+    const bool setupOpen = this->flight_options != nullptr && this->flight_options->is_open;
+    if (!setupOpen) {
+        this->applyJoystickAxes();
+    }
+}
+
+// Runs after SCStrike::checkKeyboard, so an axis that moves wins over the keys of the same frame.
+void SCStrike::applyJoystickAxes() {
+    SCPlane *plane = this->player_plane;
+    if (plane == nullptr || plane->crached || plane->ejected || this->autopilot || this->camera_mode == View::AUTO_PILOT) {
+        return;
+    }
+    float lever = 0.0f;
+    if (gamemenu::GameSettings::get().throttleLever(lever)) {
+        // lever 0..1 -> 10 (idle, like the idle key) .. 100 (full afterburner); only when it moves, so the keys still work
+        if (std::fabs(lever - this->lastThrottleAxis) > 0.01f) {
+            this->lastThrottleAxis = lever;
+            const int target = (std::min)(100, (std::max)(10, (int)std::lround(10.0f + lever * 90.0f)));
+            const int old = plane->GetThrottle();
+            if (target != old) {
+                if (old == 0 || (old < 60) != (target < 60)) {
+                    this->setThrottlePreset(target); // also switches the engine sound (military / afterburner)
+                } else {
+                    plane->SetThrottle(target);
+                }
+            }
+        }
+    }
+    const float rudder = m_keyboard->getActionValue(gamemenu::ACTION_RUDDER_AXIS);
+    if (std::fabs(rudder) > 0.05f) {
+        plane->rudder = rudder * 10.0f;
+    }
+    if (gamemenu::GameSettings::get().invertPitchAxis) {
+        const float ly = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_Y));
+        if (std::fabs(ly) > 0.1f) {
+            plane->control_stick_y = static_cast<int>(ly * (Screen->height / 2.5f));
+        }
+    }
 }

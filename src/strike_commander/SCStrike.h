@@ -45,7 +45,7 @@ protected:
      * @brief Hook, empty by default: called each frame right after the keyboard/mouse input has been processed and before the
      *        simulation step.
      */
-    virtual void afterInput() {}
+    virtual void afterInput();
 
     /** Volume (0..128) that runFrame() gives the engine sound channel (5) at the start of every frame; derived activities may raise it. */
     int engine_channel_volume{5};
@@ -290,6 +290,9 @@ protected:
     bool rudder_pressed{false};
 
     void setThrottlePreset(int throttle);
+    void applyJoystickAxes();
+    float lastThrottleAxis{-1.0f};
+    int appliedInfiniteAmmo{-1};
     void sendCommRadioMessage(int message);
 
     virtual void keyEndMission();
@@ -377,6 +380,10 @@ protected:
     virtual void keySpecKey1();
     virtual void keySpecKey2();
 public:
+    /** QUIT MISSION of the ESC menu: ends the flight like the original ESC key. */
+    void quitMission() { this->keyEndMission(); }
+    /** GAMEPLAY / SOUND pages of the ESC menu: the flight in progress takes over the changed flight options. */
+    void applyOptions() { this->applyGameOptions(); }
     float verticalOffset{0.45f};
     // Chunk PLYR d'OP2MISN.IFF : chargement choisi par le joueur (départ par l'écran d'armement).
     bool player_loadout{false};

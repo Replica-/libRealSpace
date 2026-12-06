@@ -7,7 +7,7 @@
 class RSFont;
 class FrameBuffer;
 
-namespace enhanced {
+namespace gamemenu {
 
 /**
  * Small immediate-mode UI in the look of the game's main menu: a panel of any size cut from the silver board, buttons with
@@ -99,4 +99,4 @@ private:
     void arrow(int x, int y, int size, bool right);
 };
 
-}  // namespace enhanced
+}  // namespace gamemenu

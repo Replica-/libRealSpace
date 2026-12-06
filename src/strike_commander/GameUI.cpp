@@ -4,7 +4,7 @@
 #include <cstdio>
 #include "../strike_commander/precomp.h"
 
-namespace enhanced {
+namespace gamemenu {
 
 namespace {
 
@@ -48,7 +48,7 @@ bool GameUI::init() {
     TreEntry *palettes = assets.GetEntryByName(OPTPALS_PAK_PATH);
     this->font = RSFontManager::getInstance().GetFont("..\\..\\DATA\\FONTS\\OPTFONT.SHP");
     if (menu == nullptr || palettes == nullptr || this->font == nullptr) {
-        printf("[enhanced] game UI: menu assets not found\n");
+        printf("[menu] game UI: menu assets not found\n");
         return false;
     }
     RLEShape *capital = this->font->GetShapeForChar('A');
@@ -111,7 +111,7 @@ bool GameUI::init() {
     this->onHover = this->nearestColor(128, 200, 128);
     this->picture = new FrameBuffer(UI_W, UI_H);
     this->ready = true;
-    printf("[enhanced] game UI: board %dx%d, shades light %d body %d dark %d\n", this->plateW, this->plateH, this->light,
+    printf("[menu] game UI: board %dx%d, shades light %d body %d dark %d\n", this->plateW, this->plateH, this->light,
            this->body, this->dark);
     return true;
 }
@@ -337,14 +337,14 @@ void GameUI::sheet(const char *name) {
     std::string path = std::string("..\\..\\DATA\\FONTS\\") + name + ".SHP";
     TreEntry *entry = AssetManager::getInstance().GetEntryByName(path.c_str());
     if (entry == nullptr) {
-        printf("[enhanced] game UI sheet: %s not found\n", path.c_str());
+        printf("[menu] game UI sheet: %s not found\n", path.c_str());
         return;
     }
     PakArchive pak;
     pak.InitFromRAM("sheet", entry->data, entry->size);
     RSImageSet images;
     images.InitFromPakArchive(&pak, 0);
-    printf("[enhanced] game UI sheet %s: %d images\n", name, (int)images.GetNumImages());
+    printf("[menu] game UI sheet %s: %d images\n", name, (int)images.GetNumImages());
     int x = 2;
     int y = 2;
     int rowHeight = 0;
@@ -497,4 +497,4 @@ void GameUI::end(bool menu) {
     glPopAttrib();
 }
 
-}  // namespace enhanced
+}  // namespace gamemenu

@@ -1,5 +1,54 @@
 # libRealSpace
 
+## Changes from the original fork
+
+This fork of [remileonard/libRealSpace](https://github.com/remileonard/libRealSpace) makes Strike Commander more accurate
+to the original DOS game and turns it into one game with one options menu. Everything below is new compared with upstream.
+
+**Purpose of this fork:** make the game faithful to the original DOS Strike Commander. Anything that is not in the original is
+removed or switched off here, and changes are checked against the disassembly of `STRIKE.EXE`. Enhancements (HD graphics,
+effects, extra options) do not belong in this repository: they go to
+[Replica-/strikecommander-next](https://github.com/Replica-/strikecommander-next), which started from the enhanced build.
+
+
+### One game, no "enhanced" build
+- `neosc_enhanced`, `neops_enhanced` and the whole `src/enhanced` tree are gone. There is a single `neosc`.
+- The effects of the enhanced build are removed: HD F-16 model and jet flame, HD runways, terrain detail, water waves,
+  sunlit clouds, 3D cockpit, HD cockpit images, G-force vision and mouse-orbit cameras. The HD asset files
+  (`resources/hdtex`, `resources/models`) and the enhanced-only `config.ini` keys are deleted.
+- Graphics have no options. They are always at their highest: 8x MSAA (falls back to none if the card has no 8x), textured,
+  gouraud, LOD 0, fog on, the original's 160 km view distance. The random cloud puffs are off: the original has no clouds.
+- Gun rounds are drawn as thin 1 pixel lines with plain blending instead of a thick additive glow.
+
+### ESC options menu (in the original game)
+- ESC (or ALT+O, or a joystick button bound to OPTIONS MENU) opens one menu on every screen: main menu, game flow,
+  conversations, nav map and in flight. The screen below is frozen, a mission is paused.
+- Pages: CONTROLS (keyboard and joystick assignment, defaults), DISPLAY (fullscreen), SOUND (music, effects, engine volume)
+  and GAMEPLAY (the game's own flight options in five tabs: SKILL, FLIGHT, WEAPONS, COCKPIT, CAMERAS). In flight it also has
+  QUIT MISSION and QUIT GAME; on other screens SKIP SCENE / SKIP CONVERSATION / CLOSE NAV MAP.
+- Drawn in the style of the game's own menus on a larger 480x300 picture with more room and bigger text. Controls are
+  saved to `./assets/bindings.cfg`, settings to `config.ini`.
+- DOS-only options (DETAIL, DIGITAL FX and similar) and the separate graphics options are removed.
+- Joystick throttle lever (with a throttle range setting), rudder axis and pitch inversion can be bound in CONTROLS.
+- Ready-made setup, found by device name: VKB Gunfighter (roll axis 0, pitch axis 1) and VKB Sim Gladiator NXT
+  (throttle axis 1, rudder axis 0).
+
+### Accuracy against the original `STRIKE.EXE`
+Checked against the disassembly in `doc/decomp`:
+- Terrain patch limit: AI aircraft outside the 14000-unit patch around the player get no ground contact (wingmen no longer
+  crash into distant hills).
+- Bombs use the original's collision part test (box, sphere and line parts, tilted vehicles) and the store's own
+  orientation.
+- Collision broad phase (8x8 grid of 256-unit cells) and the per-frame contact order.
+
+### Testing tools
+- `campaign_check`: headless campaign and mission checker (`--mission MISN-XX --strike`), no window.
+- `menu_check`: headless test of the ESC menu with screenshots (hidden window, dummy audio).
+- Run tests silent: `SDL_AUDIODRIVER=dummy`, and the debugger's `--headless` switch.
+
+---
+
+
 A cross-platform open-source project aimed at recreating the RealSpace engine originally developed by Origin Systems for games such as Strike Commander and Wing Commander.
 
 ## Features
@@ -43,12 +92,11 @@ A cross-platform open-source project aimed at recreating the RealSpace engine or
 
 | Target | What it is |
 | --- | --- |
-| `neosc` | Strike Commander (the original game's remake) |
-| `neosc_enhanced` | the same with the extras of `src/enhanced`: the ESC options menu (controls, sound, gameplay), effects, VKB joystick setup |
-| `neops`, `neops_enhanced` | Pacific Strike |
+| `neosc` | Strike Commander (the original game's remake), with the ESC options menu (controls, sound, gameplay) and a ready-made VKB joystick setup |
+| `neops` | Pacific Strike |
 | `debugger` | ImGui debugger and a scripted autotest (`--headless --autotest SCRIPT.txt MISN-XX.IFF`) |
 | `campaign_check` | headless campaign and mission checker (`--mission MISN-XX --strike`), see `src/executables/campaign_check` |
-| `menu_check` | headless test of the ESC menu of `neosc_enhanced`, with screenshots |
+| `menu_check` | headless test of the ESC menu, with screenshots |
 
 Run the tests headless and silent: `SDL_AUDIODRIVER=dummy`, and the debugger's `--headless` switch (hidden window).
 
@@ -61,11 +109,10 @@ broad phase. Each change is checked with `campaign_check`, which flies the campa
 
 ### Options and graphics
 
-In `neosc_enhanced`, ESC opens one options menu everywhere: CONTROLS (keyboard and joystick assignment), DISPLAY, SOUND and
-GAMEPLAY (the game's flight options in five tabs). In flight, the standard `neosc` also opens its own CONFIGURATION panel with
-ESC (as ALT+O does). The graphics have no options: the original game's graphics are always at their highest detail and the HD
-additions of the enhanced build (HD F-16 model and flame, HD runways, terrain detail, water, sunlit clouds, 3D cockpit) are off.
-A VKB Gunfighter (roll, pitch) and a VKB Sim Gladiator NXT (throttle, rudder) are set up by name; see `src/enhanced/README.md`.
+ESC opens one options menu everywhere in the game: CONTROLS (keyboard and joystick assignment), DISPLAY, SOUND and
+GAMEPLAY (the game's flight options in five tabs). The graphics have no options: the original game's graphics are always
+at their highest detail. A VKB Gunfighter (roll, pitch) and a VKB Sim Gladiator NXT (throttle, rudder) are set up by name
+(`GameSettings` / `SCGameEngine::init`).
 
 ## Platform Support
 - Windows

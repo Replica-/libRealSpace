@@ -1,13 +1,13 @@
 #include "../strike_commander/precomp.h"
-#include "EnhancedGameEngine.h"
+#include "SCGameEngine.h"
 #include <fstream>
 #include "../engine/EventManager.h"
 #include "../engine/gametimer.h"
-#include "EnhancedInput.h"
-#include "EnhancedSettings.h"
-#include "EnhancedStrike.h"
+#include "GameInput.h"
+#include "GameSettings.h"
+#include "SCStrike.h"
 
-using enhanced::GameMenu;
+using gamemenu::GameMenu;
 
 namespace {
 
@@ -69,18 +69,18 @@ void applyVkbProfile() {
     if (gunfighter >= 0) {
         bindAxis(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_X), gunfighter, 0, 1.0f);
         bindAxis(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_Y), gunfighter, 1, -1.0f);
-        printf("[enhanced] VKB Gunfighter (joystick %d): roll axis 0, pitch axis 1\n", gunfighter + 1);
+        printf("[menu] VKB Gunfighter (joystick %d): roll axis 0, pitch axis 1\n", gunfighter + 1);
     }
     if (gladiator >= 0) {
-        bindAxis(enhanced::ACTION_THROTTLE_AXIS, gladiator, 1, -1.0f);
-        bindAxis(enhanced::ACTION_RUDDER_AXIS, gladiator, 0, 1.0f);
-        printf("[enhanced] VKB Gladiator NXT (joystick %d): throttle axis 1, rudder axis 0\n", gladiator + 1);
+        bindAxis(gamemenu::ACTION_THROTTLE_AXIS, gladiator, 1, -1.0f);
+        bindAxis(gamemenu::ACTION_RUDDER_AXIS, gladiator, 0, 1.0f);
+        printf("[menu] VKB Gladiator NXT (joystick %d): throttle axis 1, rudder axis 0\n", gladiator + 1);
     }
 }
 
 }  // namespace
 
-void EnhancedGameEngine::init() {
+void SCGameEngine::init() {
     // The core binds its default keys only when no bindings file is configured and writes them to default_bindings.cfg.
     // Let it do that at every start, so DEFAULTS in the CONTROLS page always has the current defaults, then load the
     // player's own file on top.
@@ -91,33 +91,33 @@ void EnhancedGameEngine::init() {
     cfg.setString("Input", "bindings_file", userFile);
     // the CONTROLS page always saves to USER_BINDINGS_FILE: load it whenever it is there, even if config.ini was reset
     std::string bindings = userFile;
-    if (fileExists(enhanced::USER_BINDINGS_FILE)) {
-        bindings = enhanced::USER_BINDINGS_FILE;
+    if (fileExists(gamemenu::USER_BINDINGS_FILE)) {
+        bindings = gamemenu::USER_BINDINGS_FILE;
         cfg.setString("Input", "bindings_file", bindings);
     }
-    if (bindings != "none" && bindings != enhanced::DEFAULT_BINDINGS_FILE && fileExists(bindings)) {
+    if (bindings != "none" && bindings != gamemenu::DEFAULT_BINDINGS_FILE && fileExists(bindings)) {
         m_keyboard->loadActionBindings(bindings);
-        printf("[enhanced] controls loaded from %s\n", bindings.c_str());
+        printf("[menu] controls loaded from %s\n", bindings.c_str());
     }
-    m_keyboard->registerAction(enhanced::ACTION_THROTTLE_AXIS);
-    m_keyboard->registerAction(enhanced::ACTION_RUDDER_AXIS);
-    m_keyboard->registerAction(enhanced::ACTION_OPEN_MENU);
+    m_keyboard->registerAction(gamemenu::ACTION_THROTTLE_AXIS);
+    m_keyboard->registerAction(gamemenu::ACTION_RUDDER_AXIS);
+    m_keyboard->registerAction(gamemenu::ACTION_OPEN_MENU);
     applyVkbProfile();
-    enhanced::EnhancedSettings &settings = enhanced::EnhancedSettings::get();
+    gamemenu::GameSettings &settings = gamemenu::GameSettings::get();
     settings.load();
     settings.apply();
 }
 
-void EnhancedGameEngine::refresh() {
+void SCGameEngine::refresh() {
     this->beforeSwap();
     Screen->refresh();
 }
 
-EnhancedStrike *EnhancedGameEngine::findMission(bool &onTop) {
+SCStrike *SCGameEngine::findMission(bool &onTop) {
     const auto &list = containerOf(this->activities);
     onTop = false;
     for (size_t i = list.size(); i-- > 0;) {
-        EnhancedStrike *strike = dynamic_cast<EnhancedStrike *>(list[i]);
+        SCStrike *strike = dynamic_cast<SCStrike *>(list[i]);
         if (strike != nullptr) {
             onTop = i + 1 == list.size();
             return strike;
@@ -126,7 +126,7 @@ EnhancedStrike *EnhancedGameEngine::findMission(bool &onTop) {
     return nullptr;
 }
 
-void EnhancedGameEngine::captureFrame() {
+void SCGameEngine::captureFrame() {
     int w = 0;
     int h = 0;
     SDL_GL_GetDrawableSize(Screen->getSDLWindow(), &w, &h);
@@ -151,7 +151,7 @@ void EnhancedGameEngine::captureFrame() {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void EnhancedGameEngine::drawCapturedFrame() {
+void SCGameEngine::drawCapturedFrame() {
     int w = 0;
     int h = 0;
     SDL_GL_GetDrawableSize(Screen->getSDLWindow(), &w, &h);
@@ -198,7 +198,7 @@ void EnhancedGameEngine::drawCapturedFrame() {
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
 }
 
-void EnhancedGameEngine::openMenu() {
+void SCGameEngine::openMenu() {
     GameMenu::Context context;
     bool onTop = false;
     context.inMission = this->findMission(onTop) != nullptr;
@@ -221,14 +221,14 @@ void EnhancedGameEngine::openMenu() {
         SDL_WarpMouseInWindow(Screen->getSDLWindow(), Screen->logical_width / 2, Screen->logical_height / 2);
     }
     Mix_Pause(-1);
-    printf("[enhanced] options menu opened%s\n", context.inMission ? " (mission paused)" : "");
+    printf("[menu] options menu opened%s\n", context.inMission ? " (mission paused)" : "");
 }
 
-void EnhancedGameEngine::closeMenu() {
+void SCGameEngine::closeMenu() {
     if (this->menu.takeGameOptionsChanged()) {
         // the flight options changed in GAMEPLAY / SOUND: the flight in progress takes them over (skill, ammunition, stalls, audio)
         bool onTop = false;
-        EnhancedStrike *strike = this->findMission(onTop);
+        SCStrike *strike = this->findMission(onTop);
         if (strike != nullptr) {
             strike->applyOptions();
         }
@@ -237,12 +237,12 @@ void EnhancedGameEngine::closeMenu() {
         SDL_SetRelativeMouseMode(this->relativeBefore ? SDL_TRUE : SDL_FALSE);
     }
     Mix_Resume(-1);
-    printf("[enhanced] options menu closed\n");
+    printf("[menu] options menu closed\n");
 }
 
-void EnhancedGameEngine::handleResult(GameMenu::Result result) {
+void SCGameEngine::handleResult(GameMenu::Result result) {
     bool onTop = false;
-    EnhancedStrike *strike = this->findMission(onTop);
+    SCStrike *strike = this->findMission(onTop);
     switch (result) {
     case GameMenu::Result::None:
         return;
@@ -258,7 +258,7 @@ void EnhancedGameEngine::handleResult(GameMenu::Result result) {
                 above = above || activity == strike;
             }
             strike->quitMission();
-            printf("[enhanced] mission quit from the options menu\n");
+            printf("[menu] mission quit from the options menu\n");
         }
         break;
     case GameMenu::Result::QuitGame:
@@ -274,13 +274,13 @@ void EnhancedGameEngine::handleResult(GameMenu::Result result) {
     this->state = State::Closing;
 }
 
-void EnhancedGameEngine::run() {
+void SCGameEngine::run() {
     while (!this->activities.empty()) {
         if (this->state == State::Running || this->state == State::Opening) {
             GameTimer::getInstance().update();
         }
         this->pumpEvents();
-        const enhanced::MenuInput input = this->readMenuInput();
+        const gamemenu::MenuInput input = this->readMenuInput();
 
         IActivity *current = this->activities.top();
         if (!current->isRunning()) {
@@ -340,7 +340,7 @@ void EnhancedGameEngine::run() {
             this->captureFrame();
             this->openMenu();
             this->state = State::Open;
-            this->menu.frame(enhanced::MenuInput{input.mouseX, input.mouseY});
+            this->menu.frame(gamemenu::MenuInput{input.mouseX, input.mouseY});
         }
 
         this->refresh();

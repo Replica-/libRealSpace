@@ -1,11 +1,11 @@
-// menu_check: headless test of the ESC options menu of neosc_enhanced.
+// menu_check: headless test of the ESC options menu of neosc.
 //
-// Runs the real game loop (EnhancedGameEngine, EnhancedMainMenu, a real EnhancedStrike flight) in a hidden window with the
+// Runs the real game loop (SCGameEngine, SCMainMenu, a real SCStrike flight) in a hidden window with the
 // dummy audio driver. The player's input is replaced by a script (ESC, clicks on menu buttons, key presses); after each
 // step the script checks the state of the menu, the settings, the key bindings and the activity stack. Screenshots of the
 // menu pages are written to ./menu_shots/*.bmp. Exit code 0 = all checks passed.
 //
-// Run from a folder with ./SC.DAT and ./assets (like neosc_enhanced). The test changes ./assets/config.ini and
+// Run from a folder with ./SC.DAT and ./assets (like neosc). The test changes ./assets/config.ini and
 // ./assets/bindings.cfg of that folder.
 
 #include "../../strike_commander/precomp.h"
@@ -16,18 +16,16 @@
 #include <functional>
 #include "../../engine/desktoptimer.h"
 #include "../../engine/gametimer.h"
-#include "../../enhanced/EnhancedGameEngine.h"
-#include "../../enhanced/EnhancedInput.h"
-#include "../../enhanced/EnhancedMainMenu.h"
-#include "../../enhanced/EnhancedRenderer.h"
-#include "../../enhanced/EnhancedScreen.h"
-#include "../../enhanced/EnhancedSettings.h"
-#include "../../enhanced/EnhancedStrike.h"
+#include "../../strike_commander/SCGameEngine.h"
+#include "../../strike_commander/GameInput.h"
+#include "../../strike_commander/SCMainMenu.h"
+#include "../../strike_commander/GameSettings.h"
+#include "../../strike_commander/SCStrike.h"
 #include "../../strike_commander/SCFlightOptions.h"
 
-using enhanced::EnhancedSettings;
-using enhanced::GameMenu;
-using enhanced::MenuInput;
+using gamemenu::GameSettings;
+using gamemenu::GameMenu;
+using gamemenu::MenuInput;
 
 namespace {
 
@@ -84,7 +82,7 @@ void saveBmp(const std::string &path, int w, int h, const std::vector<unsigned c
 
 }  // namespace
 
-class MenuTestEngine : public EnhancedGameEngine {
+class MenuTestEngine : public SCGameEngine {
 public:
     void buildScript();
 
@@ -153,9 +151,9 @@ void MenuTestEngine::uiToWindow(int ux, int uy, int &wx, int &wy) const {
     int dw = 0;
     int dh = 0;
     SDL_GL_GetDrawableSize(Screen->getSDLWindow(), &dw, &dh);
-    const float scale = enhanced::GameUI::menuScale((float)dh);
-    const float ox = std::floor(((float)dw - (float)enhanced::GameUI::UI_W * scale) * 0.5f);
-    const float oy = std::floor(((float)dh - (float)enhanced::GameUI::UI_H * scale) * 0.5f);
+    const float scale = gamemenu::GameUI::menuScale((float)dh);
+    const float ox = std::floor(((float)dw - (float)gamemenu::GameUI::UI_W * scale) * 0.5f);
+    const float oy = std::floor(((float)dh - (float)gamemenu::GameUI::UI_H * scale) * 0.5f);
     const float px = ox + ((float)ux + 0.5f) * scale;
     const float py = oy + ((float)uy + 0.5f) * scale;
     wx = (int)(px * (float)Screen->logical_width / (float)dw);
@@ -218,7 +216,7 @@ void MenuTestEngine::finish() {
 }
 
 void MenuTestEngine::buildScript() {
-    EnhancedSettings &s = EnhancedSettings::get();
+    GameSettings &s = GameSettings::get();
     const InputAction fire = sim(SimActionOfst::FIRE_PRIMARY);
     const InputAction flaps = sim(SimActionOfst::TOGGLE_FLAPS);
 
@@ -236,25 +234,16 @@ void MenuTestEngine::buildScript() {
     check("the main menu is still there and running after RESUME", 5,
           [this]() { return this->topIs<SCMainMenu>() && this->topActivity()->isRunning(); });
 
-    // DISPLAY (only FULLSCREEN and G FORCE VISION are left; the graphics themselves have no options)
+    // DISPLAY (only FULLSCREEN is left; the graphics themselves have no options)
     key("ESC again", SDL_SCANCODE_ESCAPE);
     check("menu open again", 3, [this]() { return this->getState() == State::Open; });
     click("click DISPLAY", 240, 149);
     check("DISPLAY page shown", 2, [this]() { return this->getMenu().currentPage() == GameMenu::Page::Graphics; });
     shot("02_display");
-    check("the original graphics are on, the HD additions off", 0, [&s]() {
-        return !s.hdModel && !s.hdRunway && !s.terrainDetail && !s.water && !s.litClouds && !s.cockpit3d && s.clouds && s.fog;
+    check("the original graphics are on", 0, []() {
+        return !SCRenderer::getInstance().show_clouds && SCRenderer::getInstance().show_fog;
     });
-    step("remember G FORCE VISION", 0, nullptr, [this, &s]() { this->savedFps = s.gEffects; });
-    click("click G FORCE VISION", 240, 143);
-    check("G FORCE VISION switched and written to config.ini", 2, [this, &s]() {
-        return s.gEffects != this->savedFps &&
-               Config::getInstance().getString("Video", "g_effects", "?") == std::string(s.gEffects ? "1" : "0");
-    });
-    shot("03_display_g_force_switched");
-    click("click G FORCE VISION again", 240, 143);
-    check("G FORCE VISION back to its first value", 2, [this, &s]() { return s.gEffects == this->savedFps; });
-    click("click BACK", 240, 199);
+    click("click BACK", 240, 193);
     check("BACK returns to the first page", 2, [this]() { return this->getMenu().currentPage() == GameMenu::Page::Main; });
 
     // SOUND
@@ -312,8 +301,8 @@ void MenuTestEngine::buildScript() {
     });
     check("F was taken away from FLAPS", 0, [flaps]() { return !hasBinding(flaps, InputType::KEYBOARD, SDL_SCANCODE_F); });
     check("bindings written to ./assets/bindings.cfg", 0, []() {
-        return std::filesystem::exists(enhanced::USER_BINDINGS_FILE) &&
-               Config::getInstance().getString("Input", "bindings_file", "") == enhanced::USER_BINDINGS_FILE;
+        return std::filesystem::exists(gamemenu::USER_BINDINGS_FILE) &&
+               Config::getInstance().getString("Input", "bindings_file", "") == gamemenu::USER_BINDINGS_FILE;
     });
     shot("08_controls_fire_on_f");
     click("right click joystick cell of FIRE WEAPON", 389, 180, true);
@@ -343,12 +332,12 @@ void MenuTestEngine::buildScript() {
 
     // ---- a real flight
     step("start mission MISN-1A", 0, nullptr, [this]() {
-        EnhancedStrike *strike = new EnhancedStrike();
+        SCStrike *strike = new SCStrike();
         strike->init();
         strike->setMission("MISN-1A.IFF");
         this->addActivity(strike);
     });
-    check("flying MISN-1A", 120, [this]() { return this->topIs<EnhancedStrike>(); });
+    check("flying MISN-1A", 120, [this]() { return this->topIs<SCStrike>(); });
     key("ESC in flight", SDL_SCANCODE_ESCAPE);
     check("ESC in flight opens the menu (flight frozen below)", 3, [this]() {
         return this->getState() == State::Open && this->getMenu().currentPage() == GameMenu::Page::Main;
@@ -356,8 +345,8 @@ void MenuTestEngine::buildScript() {
     shot("10_options_in_flight");
     // flight layout: 7 buttons (RESUME .. GAMEPLAY, QUIT MISSION, QUIT GAME), panel top 24, first center y 81, step 27
     click("click RESUME in flight", 240, 81);
-    check("RESUME returns to the flight", 3, [this]() { return this->getState() == State::Running && this->topIs<EnhancedStrike>(); });
-    check("still flying 60 frames later", 60, [this]() { return this->topIs<EnhancedStrike>(); });
+    check("RESUME returns to the flight", 3, [this]() { return this->getState() == State::Running && this->topIs<SCStrike>(); });
+    check("still flying 60 frames later", 60, [this]() { return this->topIs<SCStrike>(); });
     shot("11_flight_after_resume");
     key("ESC in flight", SDL_SCANCODE_ESCAPE);
     check("menu open again in flight", 3, [this]() { return this->getState() == State::Open; });
@@ -383,8 +372,8 @@ int main(int argc, char *argv[]) {
     Config &config = Config::getInstance();
     config.load("./assets/config.ini");
     GameTimer::getInstance().setTimer(std::make_unique<DesktopTimer>());
-    SCRenderer::setInstance(std::make_unique<EnhancedRenderer>());
-    RSScreen::setInstance(std::make_unique<EnhancedScreen>());
+    SCRenderer::setInstance(std::make_unique<SCRenderer>());
+    RSScreen::setInstance(std::make_unique<RSScreen>());
     GameEngine::setInstance(std::make_unique<MenuTestEngine>());
 
     RSScreen &screen = RSScreen::instance();
@@ -450,7 +439,7 @@ int main(int argc, char *argv[]) {
         printf("\n");
     }
     game->buildScript();
-    EnhancedMainMenu *mainMenu = new EnhancedMainMenu();
+    SCMainMenu *mainMenu = new SCMainMenu();
     mainMenu->init();
     game->addActivity(mainMenu);
     game->run();

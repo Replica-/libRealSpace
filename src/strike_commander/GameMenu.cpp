@@ -4,11 +4,11 @@
 #include <cctype>
 #include <cmath>
 #include "../engine/EventManager.h"
-#include "EnhancedInput.h"
-#include "EnhancedSettings.h"
+#include "GameInput.h"
+#include "GameSettings.h"
 #include "../strike_commander/SCFlightOptions.h"
 
-namespace enhanced {
+namespace gamemenu {
 
 namespace {
 
@@ -193,7 +193,7 @@ GameMenu::Result GameMenu::frame(const MenuInput &input) {
         this->scroll -= input.wheel * 2;
     }
 
-    const bool wasFullscreen = EnhancedSettings::get().fullscreen;
+    const bool wasFullscreen = GameSettings::get().fullscreen;
     Result result = Result::None;
     switch (this->page) {
     case Page::Main:
@@ -220,7 +220,7 @@ GameMenu::Result GameMenu::frame(const MenuInput &input) {
     }
     this->ui.end();
     glViewport(savedViewport[0], savedViewport[1], savedViewport[2], savedViewport[3]);
-    if (wasFullscreen != EnhancedSettings::get().fullscreen) {
+    if (wasFullscreen != GameSettings::get().fullscreen) {
         // the window changed size: let the screen place its viewport again
         screen.openScreen();
     }
@@ -323,16 +323,16 @@ GameMenu::Result GameMenu::confirmPage(const char *question, Result yes, const M
 }
 
 void GameMenu::changed() {
-    EnhancedSettings &s = EnhancedSettings::get();
+    GameSettings &s = GameSettings::get();
     s.apply();
     s.save();
 }
 
 // DISPLAY: the original game's graphics are always at their highest, only the window is left to choose from.
 void GameMenu::graphicsPage() {
-    EnhancedSettings &s = EnhancedSettings::get();
+    GameSettings &s = GameSettings::get();
     const int panelW = 360;
-    const int panelH = 172;
+    const int panelH = 145;
     const int panelX = (GameUI::UI_W - panelW) / 2;
     const int panelY = (GameUI::UI_H - panelH) / 2;
     this->ui.panel(panelX, panelY, panelW, panelH);
@@ -343,11 +343,6 @@ void GameMenu::graphicsPage() {
     bool dirty = false;
     if (this->ui.toggle(x, y, w, ROW_H, "FULLSCREEN", s.fullscreen)) {
         s.fullscreen = !s.fullscreen;
-        dirty = true;
-    }
-    y += ROW_STEP;
-    if (this->ui.toggle(x, y, w, ROW_H, "G FORCE VISION", s.gEffects)) {
-        s.gEffects = !s.gEffects;
         dirty = true;
     }
     y += ROW_STEP + 2;
@@ -364,7 +359,7 @@ void GameMenu::graphicsPage() {
 }
 
 void GameMenu::soundPage() {
-    EnhancedSettings &s = EnhancedSettings::get();
+    GameSettings &s = GameSettings::get();
     const int panelW = 380;
     const int panelH = 232;
     const int panelX = (GameUI::UI_W - panelW) / 2;
@@ -412,7 +407,7 @@ bool GameMenu::option(int x, int y, int w, int h, const char *text, int id) {
     }
     SCGameOptions::set(option, !on);
     if (option == SCGameOptions::UNLIMITED_AMMO) {
-        EnhancedSettings::get().infiniteAmmo = !on;
+        GameSettings::get().infiniteAmmo = !on;
     }
     this->gameOptionsChanged = true;
     this->changed();
@@ -420,7 +415,7 @@ bool GameMenu::option(int x, int y, int w, int h, const char *text, int id) {
 }
 
 void GameMenu::gameplayTab(int x, int y, int w) {
-    EnhancedSettings &s = EnhancedSettings::get();
+    GameSettings &s = GameSettings::get();
     const int colW = (w - 8) / 2;
     const int x2 = x + colW + 8;
     const int rowH = 20;
@@ -440,7 +435,6 @@ void GameMenu::gameplayTab(int x, int y, int w) {
             const int level = 2 - i;
             if (this->ui.toggle(x + i * (third + 6), y, third, 22, names[level], SCGameOptions::difficulty() == level)) {
                 SCGameOptions::applyPreset(level);
-                s.difficulty = SCGameOptions::difficulty();
                 s.infiniteAmmo = SCGameOptions::get(SCGameOptions::UNLIMITED_AMMO);
                 this->gameOptionsChanged = true;
                 this->status = "ENEMY SKILL AND OPTIONS CHANGED AT ONCE";
@@ -466,7 +460,7 @@ void GameMenu::gameplayTab(int x, int y, int w) {
             s.invertPitchAxis = !s.invertPitchAxis;
             dirty = true;
         }
-        const std::string text = std::string("THROTTLE RANGE ") + EnhancedSettings::throttleRangeName(s.throttleRange);
+        const std::string text = std::string("THROTTLE RANGE ") + GameSettings::throttleRangeName(s.throttleRange);
         const int step = this->ui.stepper(x2, y + 2 * rowStep, colW, rowH, text.c_str());
         if (step != 0) {
             s.throttleRange = (s.throttleRange + step + 4) % 4;
@@ -507,14 +501,6 @@ void GameMenu::gameplayTab(int x, int y, int w) {
         right(0, "VICTIM VIEW", SCGameOptions::VICTIM_VIEW);
         left(1, "WEAPON CAMERA", SCGameOptions::WEAPON_CAMERA);
         right(1, "TERRAIN IN GUN CAM", SCGameOptions::TERRAIN_GUN_CAMERA);
-        if (this->ui.toggle(x, y + 2 * rowStep, colW, rowH, "MOUSE ORBIT CAMERAS", s.cameraOrbit)) {
-            s.cameraOrbit = !s.cameraOrbit;
-            dirty = true;
-        }
-        if (this->ui.toggle(x2, y + 2 * rowStep, colW, rowH, "INVERT CAMERA MOUSE", s.cameraInvertY)) {
-            s.cameraInvertY = !s.cameraInvertY;
-            dirty = true;
-        }
         break;
     }
     if (dirty) {
@@ -773,16 +759,16 @@ void GameMenu::assign(const BindRow &row, const InputBinding &binding) {
     }
     input.registerAction(row.action);
     input.bindInput(row.action, binding);
-    printf("[enhanced] controls: %s = %s\n", row.name, bindingName(binding).c_str());
+    printf("[menu] controls: %s = %s\n", row.name, bindingName(binding).c_str());
     this->saveBindings();
 }
 
-// An axis assigned or cleared by hand: the ready-made VKB setup (EnhancedGameEngine) stops being applied at the start.
+// An axis assigned or cleared by hand: the ready-made VKB setup (SCGameEngine) stops being applied at the start.
 void GameMenu::markJoystickCustom() {
     Config &cfg = Config::getInstance();
     if (cfg.getString("Input", "joystick_profile", "auto") != "custom") {
         cfg.setString("Input", "joystick_profile", "custom");
-        EnhancedSettings::get().save();
+        GameSettings::get().save();
     }
 }
 
@@ -813,7 +799,7 @@ void GameMenu::saveBindings() {
     Config &cfg = Config::getInstance();
     if (cfg.getString("Input", "bindings_file", "") != USER_BINDINGS_FILE) {
         cfg.setString("Input", "bindings_file", USER_BINDINGS_FILE);
-        EnhancedSettings::get().save();
+        GameSettings::get().save();
     }
 }
 
@@ -825,7 +811,7 @@ void GameMenu::resetBindings() {
     }
     this->saveBindings();
     Config::getInstance().setString("Input", "joystick_profile", "auto");
-    EnhancedSettings::get().save();
+    GameSettings::get().save();
     this->status = "CONTROLS RESET TO THE DEFAULTS";
 }
 
@@ -841,4 +827,4 @@ std::string GameMenu::describe(const BindRow &row, bool joystick) const {
     return "-";
 }
 
-}  // namespace enhanced
+}  // namespace gamemenu
