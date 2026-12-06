@@ -25,7 +25,7 @@ struct MISN_TRAINING {
 };
 
 struct MissionReport {
-    uint8_t exit_code{0};                                                    // EXIT (2 = joueur mort)
+    uint8_t exit_code{0};                                                    // EXIT (1 = normal, 2 = player ejected and alive, 3 = player killed)
     std::string mission_name;                                                // INFO
     std::unordered_map<uint8_t, int16_t> weapons_left;                       // WPNS : nouveau stock, par weapon_ids
     bool weapons_reported{false};                                            // WPNS ecrit (stock pris au depart)

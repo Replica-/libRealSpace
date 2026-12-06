@@ -91,4 +91,20 @@ public:
     virtual void renderUI() override;
     virtual void renderWorkingRegisters();
     void runFrame(void) override;
+
+    // --autotest SCRIPT MISSION: commands run at given frame numbers (see DebugAutotest in DebugStrike.cpp)
+    inline static std::string autotest_script{};
+    inline static std::string autotest_mission{};
+    inline static std::string pending_shot{};
+    std::vector<std::pair<int, std::string>> autotest;
+    int autotest_frame{0};
+    bool autotest_loaded{false};
+    // hold D N: an enemy aircraft held D m ahead for N frames while the gun fires (gun hit test)
+    float hold_distance{0.0f};
+    int hold_frames{0};
+    SCMissionActors *hold_actor{nullptr};
+    float hold_offset{0.0f};
+    bool hold_point_set{false};
+    Vector3D hold_point{0.0f, 0.0f, 0.0f};
+    void autotestTick();
 };

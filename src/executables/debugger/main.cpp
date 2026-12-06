@@ -10,12 +10,46 @@
 #include "DebugGame.h"
 #include "DebugScreen.h"
 #include "DebugEmptyActivity.h"
+#include "DebugStrike.h"
 #include "../../engine/gametimer.h"
 #include "../../engine/desktoptimer.h"
 #define FLOPPY 0
 
 
 int main(int argc, char* argv[]) {
+    // --headless: hidden window and no sound (SDL's dummy audio driver), for scripted test runs
+    for (int i = 1; i < argc; i++) {
+        if (std::string(argv[i]) == "--headless") {
+            DebugScreen::headless = true;
+            SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+            SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
+#ifdef _WIN32
+            // no Windows error dialog if a scripted run crashes
+            SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+            // print the crash address (offset in debugger.exe, for llvm-symbolizer) instead
+            SetUnhandledExceptionFilter([](EXCEPTION_POINTERS *info) -> LONG {
+                uintptr_t address = (uintptr_t) info->ExceptionRecord->ExceptionAddress;
+                uintptr_t base = (uintptr_t) GetModuleHandleA(nullptr);
+                fprintf(stderr, "CRASH: exception 0x%08lX at debugger.exe+0x%llX\n",
+                        (unsigned long) info->ExceptionRecord->ExceptionCode, (unsigned long long) (address - base));
+                // values on the faulting thread's stack that point into debugger.exe's code: likely return addresses
+                IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *) (base + ((IMAGE_DOS_HEADER *) base)->e_lfanew);
+                uintptr_t end = base + nt->OptionalHeader.SizeOfImage;
+                uintptr_t *sp = (uintptr_t *) info->ContextRecord->Rsp;
+                int shown = 0;
+                for (int i = 0; i < 2048 && shown < 24; i++) {
+                    uintptr_t v = sp[i];
+                    if (v > base + 0x1000 && v < end) {
+                        fprintf(stderr, "CRASH stack [rsp+0x%X]: +0x%llX\n", i * 8, (unsigned long long) (v - base));
+                        shown++;
+                    }
+                }
+                fflush(stderr);
+                return EXCEPTION_EXECUTE_HANDLER;
+            });
+#endif
+        }
+    }
     GameTimer::getInstance().setTimer(std::make_unique<DesktopTimer>());
     SCRenderer::setInstance(std::make_unique<SCRenderer>());
     RSScreen::setInstance(std::make_unique<DebugScreen>());
@@ -28,9 +62,16 @@ int main(int argc, char* argv[]) {
     int width = 1200;
     int height = 800;
     screen.init(width,height,0);
+    if (DebugScreen::headless) {
+        const char *audio_driver = SDL_GetCurrentAudioDriver();
+        SDL_Window *window = SDL_GL_GetCurrentWindow();
+        bool shown = window != nullptr && (SDL_GetWindowFlags(window) & SDL_WINDOW_SHOWN) != 0;
+        printf("HEADLESS: window %s, audio driver %s\n", shown ? "SHOWN" : "hidden",
+               audio_driver != nullptr ? audio_driver : "none");
+    }
     assets.SetBase("./assets");
     loader.init();
-    screen.is_spfx_finished = false;
+    screen.is_spfx_finished = DebugScreen::headless;
     while (!screen.is_spfx_finished) {
         screen.fxTurnOnTv();
         screen.refresh();
@@ -73,6 +114,14 @@ int main(int argc, char* argv[]) {
     game->init();
     main->init();
     game->addActivity(main);
+    // --autotest SCRIPT MISSION: fly MISSION at once and run SCRIPT (DebugStrike::autotestTick)
+    for (int i = 1; i + 2 < argc; i++) {
+        if (std::string(argv[i]) == "--autotest") {
+            DebugStrike::autotest_script = argv[i + 1];
+            DebugStrike::autotest_mission = argv[i + 2];
+            static_cast<DebugGame *>(game)->testMissionSC();
+        }
+    }
     game->run();
     return EXIT_SUCCESS;
 }

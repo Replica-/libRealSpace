@@ -60,6 +60,30 @@ void RSSound::init() {
             }
         }
     }
+    // Cockpit voice warnings (STRIKE.EXE sub_15155): DATA\COCKPITS\BETTY.PAK holds one PAK of three VOC clips,
+    // played as entry 0, clip n.
+    tre = Assets.GetEntryByName("..\\..\\DATA\\COCKPITS\\BETTY.PAK");
+    if (tre != nullptr) {
+        PakArchive *pak = new PakArchive();
+        pak->InitFromRAM("BETTY.PAK", tre->data, tre->size);
+        if (pak->IsReady() && pak->GetNumEntries() > 0 && pak->GetEntry(0) != nullptr) {
+            PakArchive *subPak = new PakArchive();
+            subPak->InitFromRAM("betty0", pak->GetEntry(0)->data, pak->GetEntry(0)->size);
+            if (subPak->IsReady()) {
+                for (size_t j = 0; j < subPak->GetNumEntries(); ++j) {
+                    PakEntry *subEntry = subPak->GetEntry(j);
+                    if (subEntry != nullptr) {
+                        MemSound *mem_sound = new MemSound();
+                        mem_sound->data = subEntry->data;
+                        mem_sound->size = subEntry->size;
+                        mem_sound->id = (uint8_t) j;
+                        this->betty.push_back(mem_sound);
+                    }
+                }
+            }
+            delete subPak;
+        }
+    }
     this->initEffects();
 }
 
@@ -74,6 +98,11 @@ void RSSound::initEffects() {
         this->effects[SoundEffectIds::WATER_SPLASH].push_back(this->sounds[SoundEffectIds::EXPLOSION_1]);
     }
     this->fx_effects[SoundEffectIds::GUN_FIRE] = 2;
+    // STRIKE.EXE loads SOUND\SOUNDFX.ADL / .ROL (sub_AB592: 14 sequences, entry i in slot i) and plays an effect by
+    // its slot (sub_59902), so effect n is sequence n. The seeker tones are effects 6 and 7 (sub_15FD3); they have no
+    // digitized clip, so they always use the sequence.
+    this->fx_effects[SoundEffectIds::SEEKER_SEARCH] = 6;
+    this->fx_effects[SoundEffectIds::SEEKER_LOCK] = 7;
 }
 
 // Numéro de la séquence XMIDI de l'effet ; -1 si le jeu n'en a pas.

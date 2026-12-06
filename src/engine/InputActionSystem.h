@@ -64,7 +64,9 @@ enum class InputType {
     GAMEPAD_BUTTON,
     GAMEPAD_AXIS,
     JOYSTICK_BUTTON,
-    JOYSTICK_AXIS
+    JOYSTICK_AXIS,
+    // POV hat of a joystick: code = hat * 4 + direction (0 up, 1 right, 2 down, 3 left)
+    JOYSTICK_HAT
 };
 
 // Touches de modification d'une liaison clavier (bits combinables)
@@ -150,6 +152,8 @@ public:
     bool isActionJustPressed(const InputAction actionId) const;
     bool isActionJustReleased(const InputAction actionId) const;
     float getActionValue(const InputAction actionId) const;  // Pour les axes (-1.0 à 1.0)
+    // Makes the action count as just pressed until the next update (e.g. a menu button that acts like a key).
+    void forceActionPressed(const InputAction actionId);
     void getMouseAbsolutePosition(int& x, int& y) const;
     
     // Sauvegarder/charger des configurations

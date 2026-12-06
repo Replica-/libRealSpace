@@ -454,7 +454,7 @@ void RSArea::InitFromRam(const char *pakFilename, uint8_t *data, size_t size) {
     }
     this->terrain_shadow_lift = config.getInt("Game", "terrain_shadow_lift", 8) / 100.0f;
     this->terrain_shadow_range = config.getInt("Game", "terrain_shadow_range", 35) / 100.0f;
-    this->terrain_flat = config.getBool("Game", "terrain_flat", false);
+    this->terrain_flat = false; // graphics always at their highest: gouraud terrain
     
     this->archive = new PakArchive();
     this->archive->InitFromRAM(pakFilename, data, size);

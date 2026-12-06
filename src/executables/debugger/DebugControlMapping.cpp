@@ -92,6 +92,7 @@ void DebugControlMapping::buildActionList() {
         { "Flare",                  CreateAction(InputAction::SIM_START, S::FLARE)              },
         { "Eyes On Target",         CreateAction(InputAction::SIM_START, S::EYES_ON_TARGET)     },
         { "Single Target Mode",     CreateAction(InputAction::SIM_START, S::SINGLE_TARGET_MODE) },
+        { "Airspeed True/Cal",      CreateAction(InputAction::SIM_START, S::AIRSPEED_MODE)      },
         { "Weapon Mode Toggle",     CreateAction(InputAction::SIM_START, S::WEAPON_MODE_TOGGLE) },
         { "Infinite Ammo Toggle",   CreateAction(InputAction::SIM_START, S::INFINIT_AMMO_TOGGLE)},
 
@@ -131,7 +132,9 @@ void DebugControlMapping::buildActionList() {
         { "Comm Radio M8",          CreateAction(InputAction::SIM_START, S::COMM_RADIO_M8)      },
 
         // --- Touches spéciales ---
-        { "Spec Key 1 (F10)",       CreateAction(InputAction::SIM_START, S::SPEC_KEY_1)         },
+        { "Victim View (F9)",       CreateAction(InputAction::SIM_START, S::VICTIM_VIEW_TOGGLE) },
+        { "Weapon Camera (F10)",    CreateAction(InputAction::SIM_START, S::WEAPON_CAMERA_TOGGLE)},
+        { "Spec Key 1 (Shift+F10)", CreateAction(InputAction::SIM_START, S::SPEC_KEY_1)         },
         { "Spec Key 2 (F11)",       CreateAction(InputAction::SIM_START, S::SPEC_KEY_2)         },
     };
 

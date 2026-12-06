@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include "SCStrike.h"
+#include "SCAIBrain.h"
 #include "../realspace/block_def.h"
 #include "../engine/gametimer.h"
 #define SC_WORLD 1100
@@ -144,6 +145,12 @@ void SCStrike::registerSimulatorInputs() {
     
 }
 void SCStrike::autopilotCompute() {
+    Vector3D jump_start = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    // sub_49242 gives the aircraft 350 m/s along the nose (sub_7A054 passes 0x15E00) and charges the fuel of
+    // distance / 350 s
+    const float jump_speed = 350.0f;
+    // sub_7A054 also drops time compression back to 1x (word_7046E = 1, dword_70468 = 0x100)
+    this->time_compression = 1;
     Vector2D destination = {this->current_mission->waypoints[this->nav_point_id]->spot->position.x,
                             this->current_mission->waypoints[this->nav_point_id]->spot->position.z};
     this->autopilot_target_azimuth = atan2(this->player_plane->x-destination.x, this->player_plane->z-destination.y);
@@ -304,13 +311,27 @@ void SCStrike::autopilotCompute() {
         this->player_plane->x = destination.x;
         this->player_plane->z = destination.y;
     }
-    float dest_min_altitude = this->current_mission->area->getY(this->player_plane->x, this->player_plane->z);
-    if (dest_y<dest_min_altitude) {
-        this->player_plane->y += dest_min_altitude;
-    } else {
-        this->player_plane->y = dest_y;    
+    // STRIKE.EXE sub_7A054+0x2A0: the jump ends at the nav point's altitude, raised to at least 2000 m above the
+    // ground there (sub_378CA, 0x7D000 in 8.8). Before, when the nav point was below the ground, the ground height
+    // was added to the current altitude, so each jump climbed by that much.
+    float ground_y = this->current_mission->area->getY(this->player_plane->x, this->player_plane->z);
+    this->player_plane->y = std::max(dest_y, ground_y + 2000.0f);
+    // IDA sub_49242: the jump costs the fuel of its flight time (distance / speed) at the current burn rate
+    {
+        Vector3D jump_end = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        float distance = (jump_end - jump_start).Length();
+        if (jump_speed > 1.0f) {
+            this->player_plane->burnFuelFor(distance / jump_speed);
+        }
+        // same routine: the speed brake is retracted, and the flaps too unless FLAPS is damaged (stuck)
+        if (this->player_plane->GetSpoilers() != 0) {
+            this->player_plane->SetSpoilers();
+        }
+        if (this->player_plane->GetFlaps() != 0 && !this->player_plane->systemDamaged("FLAPS")) {
+            this->player_plane->SetFlaps();
+        }
     }
-    
+
     
     
     this->player_plane->ptw.Identity();
@@ -320,6 +341,7 @@ void SCStrike::autopilotCompute() {
     this->player_plane->ptw.rotateM(0, 0, 0, 1);
     this->player_plane->Simulate();
     this->player_plane->alignVelocityToNose();
+    this->player_plane->velocity = this->player_plane->forward * jump_speed;
     Vector3D formation_pos_offset{80.0f, 0.0f, 40.0f};
     int team_number = 1;
     Vector3D prev={this->player_plane->x, this->player_plane->y, this->player_plane->z};
@@ -353,6 +375,8 @@ void SCStrike::autopilotCompute() {
     }
     this->camera_mode = View::AUTO_PILOT;
     this->autopilot_timeout = 400;
+    // the jump (sub_7A054) also clears byte_7046C, ending a Time Burst
+    this->endTimeBurst();
 }
 
 /**
@@ -365,38 +389,316 @@ void SCStrike::autopilotCompute() {
  * @return None
  */
 // Appui sur la détente : tir de l'arme choisie.
-void SCStrike::firePrimary() {
-    if (target != nullptr) {
-        // WeaponSystem_FrameUpdate_3F8C0 : le missile ne recoit la cible que si le point d'emport est accroche (+0x0B)
-        SCMissionActors *weapon_target = target;
-        SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
-        if (station != nullptr && station->objct->wdat->weapon_aspec != 0 && !this->player_plane->seekerLocks(station->objct, target)) {
-            weapon_target = nullptr;
+// The trigger fires the selected store with or without a target (gun, bombs and rockets need none; a
+// missile with no lock flies unguided). Before, nothing was fired while no target was selected.
+// ---------------------------------------------------------------------------------------------------------------
+// CCRP. In the original the HUD delivery mode (player +95h, sub_16988) is the selected store's +4Dh, its WDAT
+// weapon category: 4 CCIP, 5 CCRP; W flips it on Mk20 / Mk82 racks (sub_40A33). Here it is the cockpit's weapon
+// mode (WM_HUD_CCIP / WM_HUD_CCRP) on a bomb station (launch class 9).
+// ---------------------------------------------------------------------------------------------------------------
+
+SCWeaponLoadoutHardPoint *SCStrike::ccrpStation() {
+    if (this->player_plane == nullptr || this->cockpit == nullptr ||
+        this->cockpit->weapon_mode != Hud_weapon_mode::WM_HUD_CCRP) {
+        return nullptr;
+    }
+    int sel = this->player_plane->selected_weapon;
+    if (sel < 0 || sel >= (int) this->player_plane->weaps_load.size()) {
+        return nullptr;
+    }
+    SCWeaponLoadoutHardPoint *st = this->player_plane->weaps_load[sel];
+    if (st == nullptr || st->objct == nullptr || st->objct->wdat == nullptr || st->objct->wdat->launch_class != 9) {
+        return nullptr;
+    }
+    return st;
+}
+
+// |roll| > 90 degrees (125445-125481, 127441-127477): no bomb release while inverted
+bool SCStrike::playerInverted() {
+    float r = fmodf(this->player_plane->twist / 10.0f, 360.0f);
+    if (r > 180.0f) {
+        r -= 360.0f;
+    } else if (r < -180.0f) {
+        r += 360.0f;
+    }
+    return fabsf(r) > 90.0f;
+}
+
+// Bomb PredictImpact (Bomb vtable 2460h slot +18h, loc_41311). Modes 4 / 5 (HUD aim point, designation): the
+// ground 3000 ahead along the horizontal velocity (2500 for the Durandal). Mode 2 (release test): time of fall
+// t = (vy + sqrt(vy^2 + 2 g h)) / g, g = 9.797 (dword_6FFD7), h the height above target_y, less 1.0 s for a store
+// in CCRP mode; the impact is the position plus the horizontal velocity times t (no drag). The world here is
+// y-up (z-up in the original).
+Vector3D SCStrike::ccrpPredict(RSEntity *store, int mode, float target_y) {
+    Vector3D pos{this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    Vector3D vel = this->player_plane->worldVelocity();
+    Vector3D p = pos;
+    if (mode >= 4) {
+        float hx = vel.x;
+        float hz = vel.z;
+        float hl = sqrtf(hx * hx + hz * hz);
+        if (hl < 0.01f) {
+            hx = this->player_plane->forward.x;
+            hz = this->player_plane->forward.z;
+            hl = sqrtf(hx * hx + hz * hz);
         }
-        this->player_plane->Shoot(this->player_plane->selected_weapon, weapon_target, this->current_mission);
-        this->cockpit->is_shooting = true;
+        if (hl > 0.0f) {
+            float range = (store != nullptr && store->wdat != nullptr && store->wdat->weapon_id == ID_DURANDAL)
+                              ? 2500.0f : 3000.0f;
+            p.x += hx / hl * range;
+            p.z += hz / hl * range;
+        }
+    } else {
+        const float G = 9.797f;
+        float h = pos.y - target_y;
+        float disc = vel.y * vel.y + 2.0f * G * h;
+        float t = (vel.y + sqrtf((std::max)(0.0f, disc))) / G;
+        if (this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_CCRP) {
+            t -= 1.0f;
+        }
+        p.x += vel.x * t;
+        p.z += vel.z * t;
+    }
+    p.y = this->current_mission->area->getY(p.x, p.z);
+    return p;
+}
+
+// Trigger on a CCRP store (sub_3E744 bomb case, 126624-126936). With a point designated, not inverted and the bomb
+// timer (+28h) run out, the trigger drops the pair at once and ends the designation (the normal fire path does the
+// drop). Otherwise it designates the ground 3000 ahead, resets the miss and sets the bomb timer to 1.0 s, so a held
+// trigger keeps moving the point with the jet and letting go fixes it. Returns true when the trigger was used up.
+bool SCStrike::ccrpTrigger() {
+    SCWeaponLoadoutHardPoint *st = this->ccrpStation();
+    if (st == nullptr) {
+        return false;
+    }
+    int slot = this->player_plane->weaponTimerSlot(st->objct);
+    float cd = slot >= 0 ? this->player_plane->weapon_timers[slot] : 0.0f;
+    if (this->cockpit->ccrp_designated && !this->playerInverted() && cd <= 0.0f) {
+        this->cockpit->ccrp_designated = false;
+        return false;
+    }
+    this->cockpit->ccrp_point = this->ccrpPredict(st->objct, 5, 0.0f);
+    this->cockpit->ccrp_designated = true;
+    this->cockpit->ccrp_miss = 0.0f;
+    if (slot >= 0) {
+        this->player_plane->weapon_timers[slot] = 1.0f;
+    }
+    return true;
+}
+
+// Every tick (sub_3F8C0 127557-127764, sub_9E027): with a point designated, the horizontal miss between the
+// predicted impact and the point must keep shrinking, else the point was overflown and the designation is dropped;
+// once it is under the store's WDAT effective range (Durandal: the hundreds are a lead distance, the rest the
+// tolerance, measured from the point below the jet) and the jet is not inverted, a pair is released at once,
+// without the trigger and without the bomb timer. The HUD symbol shows the designated point, else the aim point.
+void SCStrike::ccrpUpdate() {
+    if (this->cockpit == nullptr || this->player_plane == nullptr || this->current_mission == nullptr ||
+        this->current_mission->area == nullptr) {
+        return;
+    }
+    SCWeaponLoadoutHardPoint *st = this->ccrpStation();
+    this->cockpit->ccrp_visible = st != nullptr;
+    if (st != nullptr) {
+        this->cockpit->ccrp_symbol_point =
+            this->cockpit->ccrp_designated ? this->cockpit->ccrp_point : this->ccrpPredict(st->objct, 4, 0.0f);
+    }
+    if (!this->cockpit->ccrp_designated || st == nullptr || st->nb_weap <= 0 || this->player_plane->crached ||
+        this->player_plane->ejected) {
+        return;
+    }
+    Vector3D pos{this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    if (pos.x == this->ccrp_last_check_pos.x && pos.y == this->ccrp_last_check_pos.y &&
+        pos.z == this->ccrp_last_check_pos.z) {
+        return; // no simulation step since the last check (pause)
+    }
+    this->ccrp_last_check_pos = pos;
+    Vector3D tgt = this->cockpit->ccrp_point;
+    float tol = (float) st->objct->wdat->effective_range;
+    float off = 0.0f;
+    Vector3D imp;
+    if (st->objct->wdat->weapon_id == ID_DURANDAL) {
+        imp = pos;
+        off = floorf(tol / 100.0f) * 100.0f;
+        tol -= off;
+    } else {
+        imp = this->ccrpPredict(st->objct, 2, tgt.y);
+    }
+    float dx = imp.x - tgt.x;
+    float dz = imp.z - tgt.z;
+    float miss = fabsf(sqrtf(dx * dx + dz * dz) - off);
+    float prev = this->cockpit->ccrp_miss == 0.0f ? miss + 10.0f : this->cockpit->ccrp_miss;
+    if (!(miss < prev)) {
+        printf("CCRP: point overflown (miss %.0f), designation dropped\n", miss);
+        this->cockpit->ccrp_designated = false;
+        return;
+    }
+    this->cockpit->ccrp_miss = miss;
+    if (miss < tol && !this->playerInverted()) {
+        printf("CCRP: release, miss %.1f < %.0f\n", miss, tol);
+        this->cockpit->ccrp_designated = false;
+        int slot = this->player_plane->weaponTimerSlot(st->objct);
+        if (slot >= 0) {
+            this->player_plane->weapon_timers[slot] = 0.0f;
+        }
+        size_t launched_before = this->player_plane->weaps_object.size();
+        this->player_plane->Shoot(this->player_plane->selected_weapon, nullptr, this->current_mission);
+        if (this->player_plane->weaps_object.size() > launched_before) {
+            this->onPlayerWeaponLaunched(this->player_plane->weaps_object.back(), this->target);
+        }
+    }
+}
+
+void SCStrike::firePrimary() {
+    // sub_13100: the trigger raises byte_6E4C7 for the frame
+    this->current_mission->player_fired = true;
+    if (this->ccrpTrigger()) {
+        return;
+    }
+    // WeaponSystem_FrameUpdate_3F8C0 : le missile ne recoit la cible que si le point d'emport est accroche (+0x0B)
+    SCMissionActors *weapon_target = target;
+    if (weapon_target != nullptr && weapon_target->is_destroyed) {
+        weapon_target = nullptr;
+    }
+    SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+    if (station != nullptr && weapon_target != nullptr && station->objct->wdat->weapon_aspec != 0 &&
+        !this->player_plane->seekerLocks(station->objct, weapon_target)) {
+        weapon_target = nullptr;
+    }
+    size_t launched_before = this->player_plane->weaps_object.size();
+    this->player_plane->Shoot(this->player_plane->selected_weapon, weapon_target, this->current_mission);
+    this->cockpit->is_shooting = true;
+    if (this->player_plane->weaps_object.size() > launched_before) {
+        this->onPlayerWeaponLaunched(this->player_plane->weaps_object.back(),
+                                     weapon_target != nullptr ? weapon_target : this->target);
+    }
+}
+
+/**
+ * WEAPON CAMERA (byte_72367, toggled in flight by F10 in the original): a store the player launches (not the gun)
+ * takes the view, which follows it (MISSILE_CAM) until it is gone. VICTIM VIEW (byte_72368, F9): if what it was
+ * aimed at is then destroyed, the view looks at the victim for a few seconds. AUTO SWITCHING (byte_7236A): the view
+ * then goes back by itself to the one in use before the launch; without it the last view stays.
+ */
+void SCStrike::onPlayerWeaponLaunched(SCSimulatedObject *weapon, SCMissionActors *aimed_at) {
+    if (weapon == nullptr || weapon->obj == nullptr || weapon->obj->entity_type == EntityType::tracer) {
+        return;
+    }
+    if (!SCGameOptions::get(SCGameOptions::WEAPON_CAMERA)) {
+        return;
+    }
+    if (!this->weapon_cam_active) {
+        this->view_before_weapon_cam = (View) this->camera_mode;
+    }
+    this->weapon_cam_active = true;
+    this->weapon_cam_object = weapon;
+    this->weapon_cam_target = aimed_at;
+    this->victim_actor = nullptr;
+    this->victim_timer = 0.0f;
+    this->camera_mode = View::MISSILE_CAM;
+    // sub_2330B: "Weapon Camera" for 2.0 s once the store's camera has taken the view (sub_23CCC)
+    this->current_mission->showCockpitText("Weapon Camera", 2.0f);
+}
+
+void SCStrike::updateWeaponCamera(float dt) {
+    if (!this->weapon_cam_active) {
+        return;
+    }
+    auto &weapons = this->player_plane->weaps_object;
+    bool weapon_flying = this->weapon_cam_object != nullptr &&
+                         std::find(weapons.begin(), weapons.end(), this->weapon_cam_object) != weapons.end() &&
+                         this->weapon_cam_object->alive;
+    // the player took another view, or the flight is over: the sequence ends here
+    bool own_view = this->camera_mode == View::MISSILE_CAM || this->camera_mode == View::OBJECT;
+    if (!own_view || this->player_plane->crached || this->player_plane->ejected) {
+        this->weapon_cam_active = false;
+        this->weapon_cam_object = nullptr;
+        this->victim_actor = nullptr;
+        return;
+    }
+    if (weapon_flying) {
+        return;
+    }
+    this->weapon_cam_object = nullptr;
+    if (this->victim_actor == nullptr && this->victim_timer <= 0.0f) {
+        SCMissionActors *hit = this->weapon_cam_target;
+        if (SCGameOptions::get(SCGameOptions::VICTIM_VIEW) && hit != nullptr && hit->object != nullptr &&
+            (hit->is_destroyed || !hit->object->alive)) {
+            for (size_t i = 0; i < this->current_mission->actors.size(); i++) {
+                if (this->current_mission->actors[i] == hit) {
+                    this->victim_actor = hit;
+                    this->victim_timer = 3.0f;
+                    this->current_object_to_view = (uint8_t) i;
+                    this->camera_mode = View::OBJECT;
+                    // sub_23241: "Victim Camera" for 2.0 s once the victim's camera has taken the view
+                    this->current_mission->showCockpitText("Victim Camera", 2.0f);
+                    break;
+                }
+            }
+        }
+        if (this->victim_actor == nullptr) {
+            this->victim_timer = -1.0f;
+        }
+    }
+    if (this->victim_actor != nullptr) {
+        this->victim_timer -= dt;
+        if (this->victim_timer > 0.0f) {
+            return;
+        }
+    }
+    // sequence over
+    this->weapon_cam_active = false;
+    this->victim_actor = nullptr;
+    this->victim_timer = 0.0f;
+    if (SCGameOptions::get(SCGameOptions::AUTO_SWITCHING)) {
+        this->camera_mode = this->view_before_weapon_cam;
     }
 }
 
 // Touche des armes : arme suivante et mode du viseur.
 void SCStrike::selectNextWeapon() {
     if (this->cockpit->show_weapons) {
+        // sub_40A33 (129521-129534): on an Mk20 / Mk82 rack the first W switches its delivery mode 4 -> 5 (CCIP ->
+        // CCRP) and stays on it; the next W sets 4 back and moves on to the next store
+        SCWeaponLoadoutHardPoint *cur = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+        if (cur != nullptr && cur->objct != nullptr && cur->objct->wdat != nullptr &&
+            (cur->objct->wdat->weapon_id == weapon_ids::ID_MK20 || cur->objct->wdat->weapon_id == weapon_ids::ID_MK82)) {
+            if (this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_CCIP) {
+                this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCRP;
+                this->mfd_timeout = 400;
+                return;
+            }
+            if (this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_CCRP) {
+                this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCIP;
+            }
+        }
         int nb_hardpoint = this->player_plane->object->entity->hpts.size() / 2 + 1;
         int next_weapon = (this->player_plane->selected_weapon + 1) % nb_hardpoint;
-        if (this->air_weapons_mode) {
-            while (true) {
-                SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[next_weapon];
-                if (station != nullptr) {
-                    int weapon_id = station->objct->wdat->weapon_id;
-                    if (weapon_id == weapon_ids::ID_20MM || weapon_id == weapon_ids::ID_AIM120 ||
-                        weapon_id == weapon_ids::ID_AIM9J || weapon_id == weapon_ids::ID_AIM9M) {
-                        break;
-                    }
-                }
-                next_weapon = (next_weapon + 1) % nb_hardpoint;
-                if (next_weapon == this->player_plane->selected_weapon) {
+        // sub_40A33 / sub_40D3B: the next store type is taken only if a hardpoint still holds one (sub_410AC: rounds
+        // > 0, searched from both ends of the hardpoint list); in the air mode (+56h, G) ground stores (domain 2) are
+        // passed over too. Here a station counts if it or its mirror (which Shoot falls back to) has rounds.
+        auto hasRounds = [&](int i) {
+            auto &load = this->player_plane->weaps_load;
+            SCWeaponLoadoutHardPoint *s = load[i];
+            if (s != nullptr && s->nb_weap > 0) {
+                return true;
+            }
+            int mirror = (int) this->player_plane->object->entity->hpts.size() - i;
+            return i > 0 && mirror > 0 && mirror < (int) load.size() && load[mirror] != nullptr &&
+                   load[mirror]->nb_weap > 0;
+        };
+        while (true) {
+            SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[next_weapon];
+            if (station != nullptr && hasRounds(next_weapon)) {
+                int weapon_id = station->objct->wdat->weapon_id;
+                if (!this->air_weapons_mode || weapon_id == weapon_ids::ID_20MM || weapon_id == weapon_ids::ID_AIM120 ||
+                    weapon_id == weapon_ids::ID_AIM9J || weapon_id == weapon_ids::ID_AIM9M) {
                     break;
                 }
+            }
+            next_weapon = (next_weapon + 1) % nb_hardpoint;
+            if (next_weapon == this->player_plane->selected_weapon) {
+                break;
             }
         }
         if ((this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) && (this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id == weapon_ids::ID_20MM) && (!this->air_weapons_mode && this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_LCOS)) {
@@ -435,6 +737,7 @@ void SCStrike::selectNextWeapon() {
                 }
             }
         }
+        this->syncTargetMode();
 
         this->mfd_timeout = 400;
     } else {
@@ -493,6 +796,7 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     table[SimActionOfst::VIEW_WEAPONS] = { &SCStrike::keyViewWeapons };
     table[SimActionOfst::MDFS_TARGET_CAMERA] = { &SCStrike::keyMfdTargetCamera };
     table[SimActionOfst::PAUSE] = { &SCStrike::keyPause };
+    table[SimActionOfst::TIME_COMPRESSION] = { &SCStrike::keyTimeCompression };
     table[SimActionOfst::EYES_ON_TARGET] = { &SCStrike::keyEyesOnTarget };
     table[SimActionOfst::END_MISSION] = { &SCStrike::keyEndMission, false, true };
     table[SimActionOfst::COMM_RADIO_M6] = { &SCStrike::keyCommRadioM6 };
@@ -507,6 +811,10 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     table[SimActionOfst::RUDDER_LEFT] = { &SCStrike::keyRudderLeft, true };
     table[SimActionOfst::RUDDER_RIGHT] = { &SCStrike::keyRudderRight, true };
     table[SimActionOfst::EJECT] = { &SCStrike::keyEject };
+    table[SimActionOfst::AIRSPEED_MODE] = { &SCStrike::keyAirspeedMode };
+    table[SimActionOfst::THROTTLE_0] = { &SCStrike::keyThrottle0 };
+    table[SimActionOfst::VICTIM_VIEW_TOGGLE] = { &SCStrike::keyVictimViewToggle };
+    table[SimActionOfst::WEAPON_CAMERA_TOGGLE] = { &SCStrike::keyWeaponCameraToggle };
     return table;
 }
 
@@ -528,11 +836,19 @@ void SCStrike::checkKeyboard(void) {
     //Mouse.setPosition({(int)dx, (int)dy});
     // Panneau CONFIGURATION ouvert : les commandes de vol sont ignorées.
     if (this->flight_options != nullptr && this->flight_options->is_open) {
+        this->flight_options->checkKeys(m_keyboard);
         return;
     }
     // ALT+O (Input_AltKeyCommands_26F7E), liaison avec KEY_MOD_ALT.
-    if (m_keyboard->isActionJustPressed(CreateAction(InputAction::SIM_START, SimActionOfst::FLIGHT_OPTIONS))) {
+    // Escape opens the same panel (a remake convenience; the original only has Alt+O)
+    if (m_keyboard->isActionJustPressed(CreateAction(InputAction::SIM_START, SimActionOfst::FLIGHT_OPTIONS)) ||
+        m_keyboard->isKeyJustPressed(SDL_SCANCODE_ESCAPE)) {
         this->openFlightOptions();
+        return;
+    }
+    // Alt+X (sub_26F7E case 2Dh): sub_27F9E asks "exit to DOS?"; YES sets byte_6E345 and the game unwinds to DOS
+    if (m_keyboard->isActionJustPressed(CreateAction(InputAction::SIM_START, SimActionOfst::EXIT_GAME))) {
+        this->openFlightOptions(true);
         return;
     }
     if (this->camera_mode == View::AUTO_PILOT) {
@@ -607,16 +923,61 @@ void SCStrike::checkKeyboard(void) {
 }
 
 void SCStrike::keyEndMission() {
+    // the player's automatic landing (LandingBehavior tick sub_75C18): Esc sets the aircraft down where it is and
+    // ends the flight landed (byte_706AF = 1), without the end-of-flight dialog
+    SCMission *m = this->current_mission;
+    if (m->player_autoland != nullptr && m->player != nullptr && m->player->plane != nullptr &&
+        !m->player->plane->landed && m->player->object->alive) {
+        if (m->player_autoland->skipLanding(m->autoland_approach, m->autoland_touchdown)) {
+            m->player->plane->landed = true;
+            printf("MISSION: automatic landing skipped (Esc)\n");
+        }
+        return;
+    }
     if (!this->confirmEndMission()) {
         return;
     }
-    // Code du jeu pour cette touche non etabli ; regle conservee : ecrasement = 2.
+    // Exit codes of the original (STRIKE.EXE 0x57859..0x578C4): 3 = the player was killed (OPTTEST plays midgame 33
+    // and the game ends), 2 = the player ejected and survived (no kill marks, conversation 253), 1 = normal end.
     if (this->current_mission->exit_code == 0) {
-        this->current_mission->setExitCode(this->player_plane->crached ? 2 : 1, "touche fin de mission");
+        uint8_t code = 1;
+        if (this->player_plane->ejected) {
+            code = 2;
+        } else if (this->player_plane->crached) {
+            code = 3;
+        } else if (!this->player_plane->landed) {
+            // end-of-flight dialog (raw 0x9db75): "EXIT GAME" while not landed ends with exit 1 and halves the score
+            this->current_mission->kill_score *= 0.5f;
+        }
+        this->current_mission->setExitCode(code, "touche fin de mission");
     }
     Mixer.stopSound();
     Mixer.stopSound(5);
     Mixer.stopAllSoundFx();
+}
+
+// End-of-flight dialog (STRIKE.EXE raw 0x9db49..0x9db98, main loop 0x57925): ABORT ends the flight with exit 4,
+// CONTINUE with exit 1 and, when the player has not landed ("EXIT GAME"), half the score; RESTART (exit 6) reloads
+// the mission and flies it again from the start, with no report.
+void SCStrike::endFlightFromDialog(int choice) {
+    SCMission *m = this->current_mission;
+    if (m == nullptr || m->exit_code != 0) {
+        return;
+    }
+    if (choice == 6) {
+        this->restart_pending = true;
+        return;
+    }
+    if (choice == 1 && !this->player_plane->landed && !this->player_plane->ejected && !this->player_plane->crached) {
+        m->kill_score *= 0.5f;
+    }
+    uint8_t code = (uint8_t) choice;
+    if (this->player_plane->ejected) {
+        code = 2;
+    } else if (this->player_plane->crached) {
+        code = 3;
+    }
+    m->setExitCode(code, "dialogue de fin de vol");
 }
 
 void SCStrike::keyRudderLeft() {
@@ -632,7 +993,7 @@ void SCStrike::keyRudderRight() {
 void SCStrike::keyThrottleUp() {
     if (this->player_plane->GetThrottle() == 0) {
         this->player_plane->SetThrottle(21);
-        if (this->current_mission->sound.sounds.size() > 0) {
+        if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
             MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_START_MIL);
             if (engine != nullptr) {
                 Mixer.playSoundVoc(engine->data, engine->size, 5, 0);
@@ -642,7 +1003,7 @@ void SCStrike::keyThrottleUp() {
     if (this->player_plane->GetThrottle() < 100) {
         this->player_plane->SetThrottle(this->player_plane->GetThrottle() + 1);
     }
-    if (this->current_mission->sound.sounds.size() > 0) {
+    if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
         if (!Mixer.isSoundPlaying(5)) {
             if (this->player_plane->GetThrottle() > 0 && this->player_plane->GetThrottle() < 60) {
                 MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL);
@@ -670,7 +1031,7 @@ void SCStrike::keyThrottleDown() {
             if (this->player_plane->GetThrottle() > 0 && this->player_plane->GetThrottle() < 60) {
                 engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL);
                 can_repeat = -1;
-            } else if (this->current_mission->sound.sounds.size() > 0) {
+            } else if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
                 engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL_SHUT_DOWN);
                 can_repeat = 0;
             }
@@ -686,16 +1047,168 @@ void SCStrike::keyFirePrimary() {
 }
 
 void SCStrike::keyToggleMouse() {
+    // Alt+M: music on/off (sub_26F7E case 32h, byte_7236B); plain M stays the remake's mouse control switch
+    if (SDL_GetModState() & KMOD_ALT) {
+        this->toggleAudioOption(SCGameOptions::MUSIC);
+        return;
+    }
     this->mouse_control = !this->mouse_control;
 }
 
+// Alt+M / Alt+S (sub_26F7E): Alt with neither Shift nor Ctrl flips the byte and applies it at once
+void SCStrike::toggleAudioOption(SCGameOptions::Id id) {
+    SDL_Keymod mod = SDL_GetModState();
+    if (mod & (KMOD_SHIFT | KMOD_CTRL)) {
+        return;
+    }
+    SCGameOptions::set(id, !SCGameOptions::get(id));
+    if (this->current_mission != nullptr) {
+        this->current_mission->applyAudioOptions();
+    }
+}
+
+// STRIKE.EXE sub_54503: reasons the autopilot refuses to engage, checked in this order (strings at 0x77DF0).
+const char *SCStrike::autopilotRefusal(bool landing) {
+    SCMission *m = this->current_mission;
+    if (m == nullptr || m->player == nullptr || m->player->plane == nullptr) {
+        return nullptr;
+    }
+    // PROG D0 cleared: refused while air-to-ground stores remain (weapon type mask & 0xF03 == 0, ids 3..8)
+    if (!m->autopilot_with_ordnance) {
+        for (auto w : this->player_plane->weaps_load) {
+            if (w == nullptr || w->nb_weap <= 0 || w->objct == nullptr || w->objct->wdat == nullptr) {
+                continue;
+            }
+            int id = w->objct->wdat->weapon_id;
+            if (id >= ID_AGM65D && id <= ID_GBU15) {
+                return "STAY ON TARGET";
+            }
+        }
+    }
+    // sub_54121(camp 0xFF): an active enemy aircraft within 18520, or one destroyed and still falling
+    Vector3D pos = m->player->plane->position;
+    for (auto a : m->actors) {
+        if (a->team_id != 0xFF || !a->is_active || a->plane == nullptr) {
+            continue;
+        }
+        if (a->is_destroyed || (a->plane->position - pos).Length() < 18520.0f) {
+            return "ENEMIES NEAR";
+        }
+    }
+    if (this->player_plane->GetFuel() <= 0) {
+        return "OUT OF FUEL";
+    }
+    // sub_47FCD: the ENGINE system's health share is 0 (not tested for a landing, mode 1)
+    if (!landing && this->player_plane->systemDestroyed("ENGINE")) {
+        return "ENGINE OUT";
+    }
+    if (!landing && this->nav_point_id < m->waypoints.size() && m->waypoints[this->nav_point_id]->spot != nullptr) {
+        Vector3D dest = m->waypoints[this->nav_point_id]->spot->position;
+        if (m->current_area_id == m->getAreaID(dest) && (dest - pos).Length() < 500.0f) {
+            return "ALREADY NEAR";
+        }
+    }
+    return nullptr;
+}
+
 void SCStrike::keyAutopilot() {
+    SCMission *m = this->current_mission;
+    if (m->player_autoland != nullptr) {
+        return;
+    }
+    // sub_7A79E: the player's current order decides the mode; on the landing nav point (OBJ_LAND, 0xA2) the
+    // autopilot runs in mode 1, which ends in an automatic landing
+    SCMissionWaypoint *wp = this->nav_point_id < m->waypoints.size() ? m->waypoints[this->nav_point_id] : nullptr;
+    // only LAND (0xA2) and the fly-to orders (0xA4..0xA6) start the autopilot: during TAKE_OFF (0xA1) the key does
+    // nothing, the player takes off by hand
+    if (wp != nullptr && wp->objective != nullptr && *wp->objective == "take off") {
+        return;
+    }
+    bool landing = wp != nullptr && wp->objective != nullptr && *wp->objective == "landing" && wp->spot_id != 0xFF;
+    const char *why = this->autopilotRefusal(landing);
+    if (why == nullptr && landing && this->player_plane->systemDestroyed("LANDGEAR")) {
+        // LandingBehavior start (sub_75746), player only: LANDGEAR destroyed -> 5 s message, no landing
+        why = "LANDING GEAR DAMAGED";
+        landing = false;
+        m->showCockpitText(why, 5.0f);
+        this->autopilotCompute();
+        return;
+    }
+    if (why != nullptr) {
+        // sub_54503: autopilot refusals are cockpit text for 5.0 s (500h)
+        m->showCockpitText(why, 5.0f);
+        return;
+    }
+    if (landing && m->startPlayerAutoland(wp->spot_id, wp->touchdown_spot)) {
+        this->setTimeCompression(1, false);
+        // the landing behaviour's tick shows the LANDING camera sequence for the player
+        this->camera_mode = View::CAM_DIRECTOR;
+        this->last_director_view = View::CAM_DIRECTOR;
+        CameraViewRequest landing_cam;
+        landing_cam.view = View::CAM_DIRECTOR;
+        landing_cam.sequence_name = "LANDING";
+        landing_cam.subject = m->player;
+        MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(landing_cam));
+        return;
+    }
     this->autopilotCompute();
+    // sub_7A054+0x740 -> sub_1CBCB: the nav point just flown to is done, the next one becomes current
+    this->advanceNavPoint();
+}
+
+// sub_1CBCB / sub_1CB28: mark the current nav point done and make the next one current (the last one stays)
+void SCStrike::advanceNavPoint() {
+    if (this->nav_point_id + 1 < this->current_mission->waypoints.size()) {
+        this->nav_point_id++;
+    }
+}
+
+// sub_1CBF3, every frame: the player's current nav point is done (and the next one becomes current) when
+// TAKE_OFF: the aircraft is off the ground; LAND: it is on the ground; FLY_TO_WP: it is within 1750 m of the spot
+// horizontally (0x6D600 in 8.8); FLY_TO_AREA: it is inside the spot's area. Before, the nav point changed only from
+// the navigation map, so a second autopilot jump was refused as ALREADY NEAR.
+void SCStrike::updateNavPoint() {
+    SCMission *m = this->current_mission;
+    if (m == nullptr || this->player_plane == nullptr || this->nav_point_id >= m->waypoints.size()) {
+        return;
+    }
+    SCMissionWaypoint *wp = m->waypoints[this->nav_point_id];
+    if (wp == nullptr || wp->objective == nullptr || wp->spot == nullptr) {
+        return;
+    }
+    const std::string &objective = *wp->objective;
+    bool done = false;
+    if (objective == "take off") {
+        done = !this->player_plane->on_ground;
+    } else if (objective == "landing") {
+        done = this->player_plane->on_ground;
+    } else {
+        Vector3D pos = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        AREA *area = nullptr;
+        auto &areas = m->mission->mission_data.areas;
+        if (objective == "Fly to\nWay Area" && wp->spot->area_id >= 0 && wp->spot->area_id < (short) areas.size()) {
+            area = areas[wp->spot->area_id];
+        }
+        if (area != nullptr) {
+            done = area->contains(pos);
+        } else {
+            float dx = pos.x - wp->spot->position.x;
+            float dz = pos.z - wp->spot->position.z;
+            done = dx * dx + dz * dz < 1750.0f * 1750.0f;
+        }
+    }
+    if (done) {
+        this->advanceNavPoint();
+    }
 }
 
 void SCStrike::keyLandingGear() {
+    // flight model (IDA seg103:2C14): the gear does not move once LANDGEAR is destroyed (no message)
+    if (this->player_plane->systemDestroyed("LANDGEAR")) {
+        return;
+    }
     this->player_plane->SetWheel();
-    if (this->current_mission->sound.sounds.size() > 0) {
+    if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
         if (this->player_plane->GetWheel()) {
             MemSound *gears = this->current_mission->sound.effect(SoundEffectIds::GEARS_UP);
             if (gears != nullptr) {
@@ -710,16 +1223,43 @@ void SCStrike::keyLandingGear() {
     }
 }
 
+// sub_13100 cases 1Fh (F) and 2Eh (B): the key only asks the flight model for the change (+1Ch bit 10h / 20h); outside
+// the F1 cockpit view (var_2: byte_72A8E == 4 with the panel up) it also shows "Flaps ON / OFF" or "Brakes ON / OFF"
+// for 2.0 s, read from the state before the change (dynamics +75h bit 1 flaps, bit 0 speed brake), damaged or not.
 void SCStrike::keyToggleBrakes() {
+    if (this->camera_mode != View::FRONT && this->current_mission != nullptr) {
+        this->current_mission->showCockpitText(this->player_plane->GetSpoilers() != 0 ? "Brakes OFF" : "Brakes ON",
+                                               2.0f);
+    }
     this->player_plane->SetSpoilers();
 }
 
 void SCStrike::keyToggleFlaps() {
+    if (this->camera_mode != View::FRONT && this->current_mission != nullptr) {
+        this->current_mission->showCockpitText(this->player_plane->GetFlaps() != 0 ? "Flaps OFF" : "Flaps ON", 2.0f);
+    }
+    // flight model (IDA seg103:2B27): the flaps do not move once FLAPS has taken any damage
+    if (this->player_plane->systemDamaged("FLAPS")) {
+        return;
+    }
     this->player_plane->SetFlaps();
 }
 
+// STRIKE.EXE sub_13100 case T (scancode 14h), tested in this order: Alt+T does nothing; Ctrl+T drops the target
+// (+0x1C bit 0); Shift+T asks for the previous one (+0x1B 0x80); T the next one (+0x1B 0x40). byte_722D3's
+// modifier bits are 0Ch Shift, 30h Ctrl, C0h Alt: the key-state fallbacks they pair with are the bytes of the
+// scancode table at 72DC8h for 2Ah/36h (Shift), 1Dh (Ctrl) and 38h (Alt).
 void SCStrike::keyTargetNearest() {
-    this->findTarget();
+    SDL_Keymod mod = SDL_GetModState();
+    if (mod & KMOD_ALT) {
+        return;
+    } else if (mod & KMOD_CTRL) {
+        this->findTarget(0);
+    } else if (mod & KMOD_SHIFT) {
+        this->findTarget(-1);
+    } else {
+        this->findTarget(1);
+    }
 }
 
 void SCStrike::keyMfdRadar() {
@@ -730,8 +1270,67 @@ void SCStrike::keyMfdDamage() {
     this->cockpit->show_damage = !this->cockpit->show_damage;
 }
 
+// W (sub_13100 case 11h, scancode 11h), modifiers tested in this order (byte_722D3: C0h Alt, 30h Ctrl, 0Ch Shift):
+// Alt+W toggles SHOW WEAPONS (byte_72357, the stores drawn on the jet) at once; Ctrl+W sets control bit
+// +0x1B 0x10, Shift+W +0x1B 0x20, W +0x1B 0x04. The weapon system tick (sub_3F8C0) reads them: 0x04 selects the
+// next store, 0x10 jettisons every store of the selected store's type (not the gun), 0x20 every air-to-ground
+// store (types without 0F03h).
 void SCStrike::keyMfdWeapons() {
-    this->selectNextWeapon();
+    SDL_Keymod mod = SDL_GetModState();
+    if (mod & KMOD_ALT) {
+        SCGameOptions::set(SCGameOptions::SHOW_WEAPONS, !SCGameOptions::get(SCGameOptions::SHOW_WEAPONS));
+        this->player_plane->show_stores = SCGameOptions::get(SCGameOptions::SHOW_WEAPONS);
+    } else if (mod & KMOD_CTRL) {
+        this->jettisonStores(false);
+    } else if (mod & KMOD_SHIFT) {
+        this->jettisonStores(true);
+    } else {
+        this->selectNextWeapon();
+    }
+}
+
+// Jettison (sub_3F8C0 +0x1B bits 0x10 / 0x20). The store type word (object +4Bh) is one bit per weapon id,
+// 1 << (id - 1): 800h is the 20 mm gun, 0F03h the air weapons (AIM-9M, AIM-9J, AIM-120, SA-2, SA-6, gun).
+// Selected type (bit 0x10): every station holding the selected store's type is emptied, unless it is the gun.
+// Ground (bit 0x20): every station whose type has no 0F03h bit is emptied. Each emptied station is cleared by
+// sub_9E651 (type, stores and count to 0; the stores simply go) after its weight is taken off the loadout's
+// total (sub_3F87F; the engine's flight model has no store weight). The selection then goes back to the weapon
+// system's first entry (+6), the gun here.
+void SCStrike::jettisonStores(bool ground) {
+    if (this->player_plane == nullptr) {
+        return;
+    }
+    auto &load = this->player_plane->weaps_load;
+    auto typeOf = [&](size_t i) -> int {
+        if (i >= load.size() || load[i] == nullptr || load[i]->nb_weap <= 0 || load[i]->objct == nullptr ||
+            load[i]->objct->wdat == nullptr) {
+            return 0;
+        }
+        return 1 << (load[i]->objct->wdat->weapon_id - 1);
+    };
+    int selected_type = typeOf((size_t)this->player_plane->selected_weapon);
+    if (!ground && (selected_type == 0 || selected_type == 0x800)) {
+        return;
+    }
+    bool dropped = false;
+    for (size_t i = 1; i < load.size(); i++) {
+        int type = typeOf(i);
+        if (type == 0) {
+            continue;
+        }
+        if (ground ? (type & 0x0F03) == 0 : type == selected_type) {
+            printf("JETTISON: station %zu, %d x %s\n", i, load[i]->nb_weap, load[i]->name.c_str());
+            load[i]->nb_weap = 0;
+            dropped = true;
+        }
+    }
+    if (!dropped) {
+        return;
+    }
+    this->player_plane->selected_weapon = 0;
+    this->cockpit->weapon_mode = (load.size() > 0 && load[0] != nullptr) ? Hud_weapon_mode::WM_HUD_LCOS
+                                                                         : Hud_weapon_mode::WM_HUD_NONE;
+    this->syncTargetMode();
 }
 
 void SCStrike::keyShowNavMap() {
@@ -753,17 +1352,21 @@ void SCStrike::keyFlare() {
 }
 
 void SCStrike::keyRadarZoomIn() {
-    this->cockpit->radar_zoom -= 1;
-    if (this->cockpit->radar_zoom < 1) {
-        this->cockpit->radar_zoom = 1;
+    // radar range keys do nothing once RADAR is damaged (IDA seg030:1303)
+    if (this->player_plane->systemDamaged("RADAR")) {
+        return;
     }
+    // '[' halves the shown radar's range (seg030 sub_1CF1F air, seg030:1337 ground)
+    this->cockpit->radarRangeStep(true);
 }
 
 void SCStrike::keyRadarZoomOut() {
-    this->cockpit->radar_zoom += 1;
-    if (this->cockpit->radar_zoom > 4) {
-        this->cockpit->radar_zoom = 4;
+    // radar range keys do nothing once RADAR is damaged (IDA seg030:1303)
+    if (this->player_plane->systemDamaged("RADAR")) {
+        return;
     }
+    // ']' doubles it (seg030 sub_1CF64 air, seg030:133C ground)
+    this->cockpit->radarRangeStep(false);
 }
 
 void SCStrike::keyCommRadio() {
@@ -772,6 +1375,9 @@ void SCStrike::keyCommRadio() {
 }
 
 void SCStrike::keyEject() {
+    if (this->player_plane->blown_up) {
+        return;
+    }
     this->cockpit->frame = 0;
     this->camera_mode = View::EJECT_VIEW_P1;
     this->player_plane->ejected = true;
@@ -794,10 +1400,20 @@ void SCStrike::keyViewTarget() {
         target_req.subject = player;
         target_req.target  = enemy;
     }
+    // sub_22F53 F7 (view 9): "Target View" for 2.0 s when the view changes (sub_23C82 returns non-zero only when the
+    // camera is new and could be made)
+    if (!already_on_target && enemy != nullptr) {
+        this->current_mission->showCockpitText("Target View", 2.0f);
+    }
     MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(target_req));
 }
 
 void SCStrike::keyViewBehind() {
+    // sub_22F53 F2 (view 3): "Chase Plane" for 2.0 s when the view changes
+    if (this->camera_mode != View::CAM_DIRECTOR ||
+        this->current_mission->camera_director->activeCameraType() != RSCameraType::RSCAM_CHAS) {
+        this->current_mission->showCockpitText("Chase Plane", 2.0f);
+    }
     CameraViewRequest chase;
     this->camera_mode = View::CAM_DIRECTOR;
     chase.camera_type = RSCameraType::RSCAM_CHAS;   // = 3, défini dans RSWorld.h
@@ -828,7 +1444,151 @@ void SCStrike::keyViewWeapons() {
     }
 }
 
+// Cockpit voice warnings (sub_15FD3, once per frame; sub_15155 plays clip n of BETTY.PAK only in the F1 cockpit view,
+// byte_72A8E == 4). In order, the first that applies:
+//  - a missile (object type 8) whose target is the player: clip 1, once until no missile tracks him (byte_6D8AD);
+//  - a dive the player could not pull out of under 4 g (sub_46889 > 0x400), after the first 2 frames: clip 2
+//    (byte_6D8AE);
+//  - the stall flag (dynamics +75h bit 6): clip 0 (byte_6D8AF);
+//  - fuel under 1/8 of the capacity: clip 0 (byte_6D8B0).
+// Each latch is cleared when its own test is reached and fails.
+// AIM-9 seeker tones, the tail of sub_15FD3, run every frame whatever the view. When the selected store's delivery
+// mode (cockpit +95h = WDAT +4Dh) is 1, the I-R missile, and rounds of it are left (+8Fh, sub_40F39): with a target
+// (+5Ch) the seeker has locked (+96h = weapon system +0Bh, the seeker's pick sub_3F7CA is the target) it plays
+// SoundFX effect 7 and stops 6, otherwise it plays 6 and stops 7, both at full volume (distance 0). Any other store
+// stops both.
+void SCStrike::updateSeekerTone(bool active) {
+    if (this->current_mission == nullptr || this->player_plane == nullptr) {
+        return;
+    }
+    int tone = -1;
+    if (active) {
+        SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+        if (station != nullptr && station->objct != nullptr && station->objct->wdat != nullptr &&
+            (station->objct->wdat->weapon_id == weapon_ids::ID_AIM9M ||
+             station->objct->wdat->weapon_id == weapon_ids::ID_AIM9J)) {
+            int rounds = 0;
+            for (auto *w : this->player_plane->weaps_load) {
+                if (w != nullptr && w->objct != nullptr && w->objct->wdat != nullptr &&
+                    w->objct->wdat->weapon_id == station->objct->wdat->weapon_id) {
+                    rounds += w->nb_weap;
+                }
+            }
+            if (rounds > 0) {
+                bool locked = this->target != nullptr && !this->target->is_destroyed &&
+                              this->player_plane->seekerLocks(station->objct, this->target);
+                tone = locked ? SoundEffectIds::SEEKER_LOCK : SoundEffectIds::SEEKER_SEARCH;
+            }
+        }
+    }
+    if (tone != this->seeker_tone) {
+        printf("SEEKER tone %s\n", tone == SoundEffectIds::SEEKER_LOCK ? "lock" : (tone < 0 ? "off" : "search"));
+    }
+    this->seeker_tone = tone;
+    if (tone != SoundEffectIds::SEEKER_SEARCH) {
+        this->current_mission->stopEffect(SoundEffectIds::SEEKER_SEARCH, this);
+    }
+    if (tone != SoundEffectIds::SEEKER_LOCK) {
+        this->current_mission->stopEffect(SoundEffectIds::SEEKER_LOCK, this);
+    }
+    if (tone >= 0) {
+        this->current_mission->playOrUpdateEffect((SoundEffectIds) tone, this, 0.0f);
+    }
+}
+
+void SCStrike::updateBetty() {
+    if (this->player_plane == nullptr || this->current_mission == nullptr || this->current_mission->player == nullptr) {
+        return;
+    }
+    this->betty_frames++;
+    auto play = [this](size_t clip) {
+        RSSound &sound = RSSound::getInstance();
+        printf("BETTY clip %zu (%s, %zu clips loaded)\n", clip, this->camera_mode == View::FRONT ? "cockpit" : "muted",
+               sound.betty.size());
+        // SPEECH off (byte_7236D = 0): sub_5AB09 plays no voice
+        if (this->camera_mode == View::FRONT && clip < sound.betty.size() && sound.betty[clip] != nullptr &&
+            SCGameOptions::get(SCGameOptions::SPEECH)) {
+            Mixer.playSoundVoc(sound.betty[clip]->data, sound.betty[clip]->size);
+        }
+    };
+    SCMissionActors *player = this->current_mission->player;
+    bool missile = false;
+    auto tracks = [player](SCSimulatedObject *w) {
+        return w != nullptr && w->alive && w->target == player && w->obj != nullptr &&
+               w->obj->entity_type == EntityType::missiles;
+    };
+    for (auto *actor : this->current_mission->actors) {
+        if (actor == player || actor == nullptr) {
+            continue;
+        }
+        for (auto *w : actor->weapons_shooted) {
+            missile = missile || tracks(w);
+        }
+        if (actor->plane != nullptr) {
+            for (auto *w : actor->plane->weaps_object) {
+                missile = missile || tracks(w);
+            }
+        }
+        if (missile) {
+            break;
+        }
+    }
+    if (missile) {
+        if (!this->betty_missile) {
+            this->betty_missile = true;
+            play(1);
+        }
+        return;
+    }
+    this->betty_missile = false;
+    if (this->player_plane->pullOutLoadFactor() > 4.0f && this->betty_frames > 2) {
+        if (!this->betty_pullup) {
+            this->betty_pullup = true;
+            play(2);
+        }
+        return;
+    }
+    this->betty_pullup = false;
+    if (this->player_plane->wing_stall > 0) {
+        if (!this->betty_stall) {
+            this->betty_stall = true;
+            play(0);
+        }
+        return;
+    }
+    this->betty_stall = false;
+    auto *jp = dynamic_cast<SCJetpPlane *>(this->player_plane);
+    if (jp != nullptr && jp->fuelKg() < jp->fuelCapacityKg() / 8.0f) {
+        if (!this->betty_fuel) {
+            this->betty_fuel = true;
+            play(0);
+        }
+        return;
+    }
+    this->betty_fuel = false;
+}
+
+// AUTO SWITCHING (byte_7236A) in the damage routine sub_9D910 (loc_9DBE5): when the living player is hit, the view
+// goes to the cockpit (sub_23C82 mode 4, the F1 view). The camera switcher sub_22F53 does the same when the pull-out
+// test (sub_46889 > 4.0) fires, or when an AI has fired a store other than the gun at the player (byte_6E4CC).
+void SCStrike::autoSwitchOnHit() {
+    if (!SCGameOptions::get(SCGameOptions::AUTO_SWITCHING) || this->player_plane == nullptr ||
+        this->player_plane->crached || this->player_plane->ejected || this->camera_mode == View::FRONT) {
+        return;
+    }
+    this->weapon_cam_active = false;
+    this->weapon_cam_object = nullptr;
+    this->victim_actor = nullptr;
+    this->camera_mode = View::FRONT;
+    this->cockpit->is_3d_cockpit = false;
+    this->pilote_lookat.x = 0;
+}
+
 void SCStrike::keyLookForward() {
+    // sub_23C82 with the cockpit view already up runs sub_15B15: target tracking on -> "Target tracking OFF" (1.0 s)
+    if (this->camera_mode == View::EYE_ON_TARGET && this->current_mission != nullptr) {
+        this->current_mission->showCockpitText("Target tracking OFF", 1.0f);
+    }
     this->camera_mode = View::FRONT;
     this->cockpit->is_3d_cockpit = false;
     zoom_cockpit = !zoom_cockpit;
@@ -850,30 +1610,117 @@ void SCStrike::keyLookBehind() {
     this->pilote_lookat.x = 180;
 }
 
+// F9 / F10 (sub_22F53 loc_23193 / loc_231E1): flip VICTIM VIEW (byte_72368) / WEAPON CAMERA (byte_72367) and show
+// "Victim View ON" / "OFF" or "Weapon Camera ON" / "OFF" in the cockpit for 2 s (200h). With Shift held the key
+// belongs to the engine's Shift+F9 / Shift+F10 actions (an unmodified binding also fires under a modifier).
+void SCStrike::keyVictimViewToggle() {
+    if (SDL_GetModState() & KMOD_SHIFT) {
+        return;
+    }
+    bool on = !SCGameOptions::get(SCGameOptions::VICTIM_VIEW);
+    SCGameOptions::set(SCGameOptions::VICTIM_VIEW, on);
+    this->showCockpitText(on ? "Victim View ON" : "Victim View OFF");
+}
+
+void SCStrike::keyWeaponCameraToggle() {
+    if (SDL_GetModState() & KMOD_SHIFT) {
+        return;
+    }
+    bool on = !SCGameOptions::get(SCGameOptions::WEAPON_CAMERA);
+    SCGameOptions::set(SCGameOptions::WEAPON_CAMERA, on);
+    this->showCockpitText(on ? "Weapon Camera ON" : "Weapon Camera OFF");
+}
+
+void SCStrike::showCockpitText(const std::string &text) {
+    if (this->current_mission == nullptr) {
+        return;
+    }
+    // view and camera names (seg 0x699xx..0x703xx callers of sub_6AEF3): 2.0 s (200h)
+    this->current_mission->showCockpitText(text, 2.0f);
+}
+
 void SCStrike::keyMfdTargetCamera() {
     this->cockpit->show_cam = !this->cockpit->show_cam;
 }
 
+// G (sub_13100 case 20h -> control +1Ch bit 3, read by sub_3F8C0): flips the weapon system's air mode (+56h).
+// Entering it with a store that is not an air weapon selected (or nothing left on it), the weapon system selects
+// the gun (sub_40FD8 type 800h, +55h = 1), else an air-to-air missile (type mask 0F03h).
 void SCStrike::keyWeaponModeToggle() {
     this->air_weapons_mode = !this->air_weapons_mode;
+    if (!this->air_weapons_mode || this->player_plane == nullptr) {
+        return;
+    }
+    auto &load = this->player_plane->weaps_load;
+    auto isAir = [](int id) {
+        return id == weapon_ids::ID_20MM || id == weapon_ids::ID_AIM120 || id == weapon_ids::ID_AIM9J ||
+               id == weapon_ids::ID_AIM9M;
+    };
+    int sel = this->player_plane->selected_weapon;
+    SCWeaponLoadoutHardPoint *cur = (sel >= 0 && sel < (int) load.size()) ? load[sel] : nullptr;
+    if (cur != nullptr && cur->nb_weap > 0 && cur->objct != nullptr && cur->objct->wdat != nullptr &&
+        isAir(cur->objct->wdat->weapon_id)) {
+        return;
+    }
+    int pick = -1;
+    if (!load.empty() && load[0] != nullptr && load[0]->nb_weap > 0) {
+        pick = 0;
+    } else {
+        for (size_t i = 1; i < load.size(); i++) {
+            if (load[i] != nullptr && load[i]->nb_weap > 0 && load[i]->objct != nullptr &&
+                load[i]->objct->wdat != nullptr && isAir(load[i]->objct->wdat->weapon_id)) {
+                pick = (int) i;
+                break;
+            }
+        }
+    }
+    if (pick < 0) {
+        return;
+    }
+    this->player_plane->selected_weapon = pick;
+    switch (load[pick]->objct->wdat->weapon_id) {
+    case weapon_ids::ID_20MM:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LCOS;
+        break;
+    case weapon_ids::ID_AIM120:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LRM;
+        break;
+    default:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_SRM;
+        break;
+    }
+    this->syncTargetMode();
 }
 
 void SCStrike::keyInfiniteAmmoToggle() {
     this->player_plane->infinite_ammo = !this->player_plane->infinite_ammo;
 }
 
+// S (sub_13100 loc_13949, command 1Fh): byte_72366 = !byte_72366, the airspeed tape switches between true and
+// calibrated airspeed and the HUD's CALA tag between "T" and "C".
+void SCStrike::keyAirspeedMode() {
+    // Alt+S is the sound on/off command (sub_26F7E case 1Fh, byte_7236C), handled before the flight keys
+    if (SDL_GetModState() & KMOD_ALT) {
+        this->toggleAudioOption(SCGameOptions::SOUND_FX);
+        return;
+    }
+    SCGameOptions::set(SCGameOptions::CALIBRATED_AIRSPEED, !SCGameOptions::get(SCGameOptions::CALIBRATED_AIRSPEED));
+}
+
+// K, air radar key handler (loc_1CFA7, key 25h): with a target the radar goes to single-target track (+1Bh = 1,
+// sweep period 0, only the target drawn); K again goes back to search. The ground radar ignores the key.
 void SCStrike::keySingleTargetMode() {
-    if (this->cockpit->radar_mode != RadarMode::ASST && this->target != nullptr) {
-        this->cockpit->radar_mode = RadarMode::ASST;
-    } else {
+    if (this->cockpit->radar_mode == RadarMode::ASST) {
         this->cockpit->radar_mode = RadarMode::AARD;
+    } else if (this->cockpit->radar_mode == RadarMode::AARD && this->target != nullptr && this->target->plane != nullptr) {
+        this->cockpit->radar_mode = RadarMode::ASST;
     }
 }
 
 // Cran de manette des gaz : son moteur militaire sous 60 %, postcombustion au-delà.
 void SCStrike::setThrottlePreset(int throttle) {
     this->player_plane->SetThrottle(throttle);
-    if (this->current_mission->sound.sounds.size() > 0) {
+    if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
         MemSound *engine = this->current_mission->sound.effect(throttle < 60 ? SoundEffectIds::ENGINE_MIL : SoundEffectIds::ENGINE_AFB);
         if (engine != nullptr) {
             Mixer.playSoundVoc(engine->data, engine->size, 5, -1);
@@ -882,6 +1729,11 @@ void SCStrike::setThrottlePreset(int throttle) {
 }
 
 // Les crans 10 à 50 partagent leurs touches avec les messages radio : inactifs quand le menu radio est ouvert.
+// ` (sub_13100 case 27h): throttle notch 0. Its key is not shared with the radio messages.
+void SCStrike::keyThrottle0() {
+    this->setThrottlePreset(0);
+}
+
 void SCStrike::keyThrottle10() {
     if (!this->cockpit->show_comm) {
         this->setThrottlePreset(10);
@@ -937,6 +1789,12 @@ void SCStrike::sendCommRadioMessage(int message) {
     if (!this->cockpit->show_comm) {
         return;
     }
+    // comm menu (IDA seg016:0045): with RADIO damaged nothing can be sent, the menu only closes
+    if (this->player_plane->systemDamaged("RADIO")) {
+        this->cockpit->show_comm = false;
+        this->cockpit->comm_target = 0;
+        return;
+    }
     if (this->cockpit->comm_target == 0) {
         this->cockpit->SetCommActorTarget(message);
         return;
@@ -985,6 +1843,103 @@ void SCStrike::keyPause() {
     this->pause_simu = !this->pause_simu;
 }
 
+// sub_4FBF1, Shift+Tab: word_7046E cycles 1 -> 2 -> 4 -> 1, dword_70468 = factor << 8 scales the frame time, and the
+// cockpit shows "Time Compression %dx"
+void SCStrike::keyTimeCompression() {
+    int next = this->time_compression >= 4 ? 1 : this->time_compression * 2;
+    this->setTimeCompression(next, true);
+}
+
+void SCStrike::setTimeCompression(int factor, bool announce) {
+    // Shift+Tab (loc_4FCA5) and the 1x resets (loc_4FFAE, autopilot) clear byte_7046C / 7046D as well
+    this->endTimeBurst();
+    this->time_burst_message = false;
+    this->time_compression = factor;
+    // loc_4FD11: entering 2x / 4x restarts the pacing counter
+    if (factor > 1) {
+        this->compression_frame = 0;
+    }
+    if (announce && this->current_mission != nullptr) {
+        // sub_4FBF1: "Time Compression %dx" for 2.0 s (200h)
+        this->current_mission->showCockpitText("Time Compression " + std::to_string(factor) + "x", 2.0f);
+    }
+}
+
+// End of a Time Burst (sub_500F6 loc_50256, loc_4FFAE): byte_7046C cleared and the cockpit message slot emptied
+// (byte_72B34 / dword_72B35 / 72B39 cleared, byte_72B41 set).
+void SCStrike::endTimeBurst() {
+    if (!this->time_burst) {
+        return;
+    }
+    this->time_burst = false;
+    if (this->current_mission != nullptr) {
+        // the cockpit text slot is emptied, whatever it holds
+        this->current_mission->clearCockpitText();
+    }
+}
+
+// Time Burst keys (sub_4FBF1). The Tab key state is byte_72DD7 (scancode table 72DC8h + 0Fh); Shift is byte_722D3
+// & 0Ch or the Shift key states 72DF2h / 72DFEh.
+// - Tab pressed (loc_4FC6D): byte_7046D = 1; without Shift (loc_4FD78) the burst window dword_72A65 = 5.0 s and the
+//   pause dword_72A69 = -1.0 (burst allowed).
+// - Tab held without Shift: if the pause is negative, the burst runs (dword_70468 = 600h, byte_7046C = 1, timer
+//   59B0h = 2 frames); otherwise the window is set back to 5.0 s and byte_7046D = 1.
+// - byte_7046D with the burst running shows "Time Burst" (loc_4FF80).
+void SCStrike::updateTimeBurstKeys() {
+    bool shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
+    const Uint8 *keys = SDL_GetKeyboardState(nullptr);
+    bool tab = (keys != nullptr && keys[SDL_SCANCODE_TAB]) || this->tab_hold_override > 0;
+    if (this->tab_hold_override > 0) {
+        this->tab_hold_override--;
+    }
+    bool pressed = tab && !this->tab_was_down;
+    this->tab_was_down = tab;
+    if (pressed && !shift) {
+        this->time_burst_message = true;
+        this->burst_window = 5.0f;
+        this->burst_pause = -1.0f;
+    }
+    if (tab && !shift) {
+        if (this->burst_pause < 0.0f) {
+            this->time_burst = true;
+            this->burst_hold = 2;
+        } else {
+            this->burst_window = 5.0f;
+            this->time_burst_message = true;
+        }
+    }
+    if (this->time_burst_message && this->time_burst && this->current_mission != nullptr) {
+        // sub_4FBF1+3A9: "Time Burst" for 3600 s (0E1000h), i.e. until the burst's end clears the slot
+        this->current_mission->showCockpitText("Time Burst", 3600.0f);
+        this->time_burst_message = false;
+    }
+}
+
+// Time Burst frame timing (sub_500F6), once per drawn frame with the frame's real time:
+// - the pause dword_72A69 counts down while it is not negative;
+// - at 1x with no burst nothing else happens; otherwise the burst's timer 59B0h counts down one per frame and the
+//   burst ends when it runs out, and the window dword_72A65 counts down; once it is negative the pause is set to
+//   4Ch / 256 = 0.297 s, so a held Tab bursts for 5 s, stops for 0.3 s and starts again.
+void SCStrike::updateTimeBurstFrame() {
+    float dt = 1.0f / (float) (std::max)(1, (int) this->player_plane->tps);
+    if (this->burst_pause >= 0.0f) {
+        this->burst_pause -= dt;
+    }
+    if (this->time_compression == 1 && !this->time_burst) {
+        return;
+    }
+    if (this->time_burst) {
+        this->burst_hold--;
+        if (this->burst_hold <= 0) {
+            this->endTimeBurst();
+        }
+    }
+    this->burst_window -= dt;
+    if (this->burst_window < 0.0f) {
+        this->burst_pause = 0x4C / 256.0f;
+    }
+}
+
 void SCStrike::keyPitchUp() {
     this->player_plane->control_stick_y = -this->max_stick_y;
     this->mouse_control = false;
@@ -1005,13 +1960,20 @@ void SCStrike::keyRollRight() {
     this->mouse_control = false;
 }
 
+// seg015:05B6 (cockpit key 15h): with a target the key flips target tracking (cockpit +1BBh) and shows "Eyes locked
+// on target" or "Target tracking OFF" for 1.0 s (100h); with no target it does nothing.
 void SCStrike::keyEyesOnTarget() {
     if (this->camera_mode != View::EYE_ON_TARGET) {
+        if (this->current_mission->player->target == nullptr) {
+            return;
+        }
         this->camera_mode = View::EYE_ON_TARGET;
         this->cockpit->is_3d_cockpit = true;
+        this->current_mission->showCockpitText("Eyes locked on target", 1.0f);
     } else {
         this->camera_mode = View::FRONT;
         this->cockpit->is_3d_cockpit = false;
+        this->current_mission->showCockpitText("Target tracking OFF", 1.0f);
     }
 }
 
@@ -1025,65 +1987,335 @@ void SCStrike::keySpecKey2() {
     this->current_mission->gameflow_registers[0] = 0;
     this->current_mission->setExitCode(1, "touche de mise au point SPEC_KEY_2");
 }
-void SCStrike::findTarget() {
-    const float target_range = 30000.0f;
-    const float target_range_sq = target_range * target_range;
+// STRIKE.EXE WeaponSystem_FrameUpdate (IDA sub_3F8C0+0xC01): the target keys act only when the selected store
+// can be aimed (WDAT aspect != 0) or is the gun. The search mode follows the store (sub_40A33): gun and
+// air-to-air stores search aircraft, air-to-ground stores search ground objects; each mode keeps its own target.
+int SCStrike::targetSearchMode(RSEntity **weapon_out) {
+    if (weapon_out != nullptr) {
+        *weapon_out = nullptr;
+    }
+    if (this->player_plane == nullptr || this->player_plane->selected_weapon < 0 ||
+        this->player_plane->selected_weapon >= (int) this->player_plane->weaps_load.size()) {
+        return 0;
+    }
+    SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+    if (station == nullptr || station->objct == nullptr || station->objct->wdat == nullptr) {
+        return 0;
+    }
+    RSEntity *weapon = station->objct;
+    if (weapon_out != nullptr) {
+        *weapon_out = weapon;
+    }
+    if (weapon->wdat->weapon_id == ID_20MM) {
+        return 1;
+    }
+    if (weapon->wdat->weapon_aspec == 0) {
+        return 0;
+    }
+    return weapon->wdat->target_domain == 2 ? 2 : 1;
+}
 
-    // 1. Collecter tous les ennemis valides dans la portée
-    std::vector<int> candidates;
-    for (int i = 0; i < (int)this->current_mission->enemies.size(); i++) {
-        auto enemy = this->current_mission->enemies[i];
-        if (enemy->team_id == this->current_mission->player->team_id) {
-            continue;
-        }
-        if (!enemy->is_active || enemy->is_destroyed) {
-            continue;
-        }
-        float dx = enemy->object->position.x - this->player_plane->x;
-        float dy = enemy->object->position.y - this->player_plane->y;
-        float dz = enemy->object->position.z - this->player_plane->z;
-        float distSq = dx * dx + dy * dy + dz * dz;
-        if (distSq <= target_range_sq) {
-            candidates.push_back(i);
+// Switch the kept target when the search mode changes (sub_40A33 swaps weapon system +0x0D and +0x0F).
+void SCStrike::syncTargetMode() {
+    int mode = this->targetSearchMode(nullptr);
+    if (mode == 0 || mode == this->target_mode) {
+        return;
+    }
+    std::swap(this->target, this->other_mode_target);
+    this->target_mode = mode;
+    if (this->target != nullptr && this->target->is_destroyed) {
+        this->target = nullptr;
+    }
+    this->current_target = -1;
+    for (int i = 0; i < (int) this->current_mission->actors.size(); i++) {
+        if (this->current_mission->actors[i] == this->target) {
+            this->current_target = i;
         }
     }
+    this->current_mission->player->target = this->target;
+    this->cockpit->target = this->target != nullptr ? this->target->object : nullptr;
+}
 
-    if (candidates.empty()) {
-        // Aucune cible disponible
-        this->current_target = -1;
+namespace {
+// FADE chunk of the cockpit (read by sub_86B53 into the player record +1BFh..+1EEh): 8.8 fixed-point dwords and
+// colour bytes. Defaults are the ones sub_86B53 sets before reading the chunk.
+struct GFade {
+    float onset{7.0f};          // +1BFh: positive G where the tolerance starts to drain
+    float full{8.0f};           // second dword: rate = scale / (full - onset)
+    float neg_onset{-2.0f};     // +1C7h
+    float neg_full{-3.0f};
+    float scale{1.0f};
+    float recovery{3.0f};       // +1CFh: tolerance regained per second
+    float tolerance{10.0f};     // +1D3h
+    float grey_floor{5.0f};     // +1DBh: above it the picture greys, below it goes black
+    uint8_t red[3]{0x20, 5, 0}; // +1E1h: redout colour (VGA 6-bit)
+    float glare_strength{0.0f}; // +1E8h
+    float glare_angle{0.0f};    // +1ECh: degrees off the sun where the glare starts
+    uint8_t glare[3]{63, 63, 63}; // +1E5h: glare colour (VGA 6-bit)
+};
+
+GFade readGFade(const std::vector<uint8_t> &d) {
+    GFade f;
+    auto fixed = [&d](size_t at) {
+        int32_t v = (int32_t) ((uint32_t) d[at] | ((uint32_t) d[at + 1] << 8) | ((uint32_t) d[at + 2] << 16) |
+                               ((uint32_t) d[at + 3] << 24));
+        return (float) v / 256.0f;
+    };
+    if (d.size() < 46) {
+        return f;
+    }
+    f.onset = fixed(0);
+    f.full = fixed(4);
+    f.neg_onset = fixed(8);
+    f.neg_full = fixed(12);
+    f.scale = fixed(16);
+    f.recovery = fixed(20);
+    f.tolerance = fixed(24);
+    f.grey_floor = fixed(28);
+    f.red[0] = d[32];
+    f.red[1] = d[33];
+    f.red[2] = d[34];
+    f.glare_strength = fixed(35);
+    f.glare_angle = fixed(39);
+    f.glare[0] = d[43];
+    f.glare[1] = d[44];
+    f.glare[2] = d[45];
+    return f;
+}
+
+const GFade &playerGFade(SCCockpit *cockpit) {
+    static GFade fade;
+    static const void *read_from = nullptr;
+    if (cockpit != nullptr && cockpit->cockpit != nullptr && read_from != cockpit->cockpit) {
+        fade = readGFade(cockpit->cockpit->fadeData());
+        read_from = cockpit->cockpit;
+    }
+    return fade;
+}
+}
+
+/**
+ * G EFFECTS option (byte_72364), STRIKE.EXE sub_15B67 with the cockpit's FADE values (F-16: drain from 8.5 G and
+ * under -2.5 G, tolerance 100). Above the positive onset the tolerance drains by scale / (full - onset) x the excess
+ * G per second; at 0 the pilot is blacked out. Under the negative onset it drains the same way into a redout. Back
+ * inside the limits it comes back at the recovery rate (sub_8523B) and the screen clears once it is full again.
+ * A redout must clear before a blackout can start, and the other way round.
+ */
+void SCStrike::updateGEffects(float dt) {
+    if (this->player_plane == nullptr) {
+        return;
+    }
+    if (!SCGameOptions::get(SCGameOptions::G_EFFECTS) || this->player_plane->ejected || this->player_plane->crached) {
+        this->g_blackout = false;
+        this->g_redout = false;
+        this->g_tolerance = playerGFade(this->cockpit).tolerance;
+        return;
+    }
+    const GFade &f = playerGFade(this->cockpit);
+    float g = this->g_load_override != 0.0f ? this->g_load_override : this->player_plane->g_load;
+    auto recover = [&]() {
+        if (this->g_tolerance < f.tolerance) {
+            this->g_tolerance = (std::min)(f.tolerance, this->g_tolerance + f.recovery * dt);
+        } else {
+            this->g_blackout = false;
+            this->g_redout = false;
+        }
+    };
+    if (g > f.onset) {
+        if (this->g_redout) {
+            recover();
+        } else if (f.full != f.onset) {
+            this->g_tolerance -= f.scale / (f.full - f.onset) * (g - f.onset) * dt;
+            this->g_tolerance = (std::max)(0.0f, this->g_tolerance);
+            this->g_blackout = true;
+        }
+    } else if (g < f.neg_onset) {
+        if (this->g_blackout) {
+            recover();
+        } else if (f.neg_full != f.neg_onset) {
+            this->g_tolerance -= f.scale / (f.neg_full - f.neg_onset) * (g - f.neg_onset) * dt;
+            this->g_tolerance = (std::max)(0.0f, this->g_tolerance);
+            this->g_redout = true;
+        }
+    } else if (this->g_blackout || this->g_redout) {
+        recover();
+    }
+}
+
+/**
+ * The original fades the whole palette (sub_85103 / sub_851D5); here a quad is blended over the finished frame.
+ * Blackout: down to the grey floor the picture greys ((max - t) / (max - floor)), below it fades to black
+ * (1 - t / floor). Redout: fades towards the FADE red colour by (max - t) / max. Sun glare washes the picture
+ * towards the glare colour.
+ */
+void SCStrike::renderGEffects() {
+    const GFade &f = playerGFade(this->cockpit);
+    // SUN GLARE (byte_72365, loc_15E83): with a sun in the sky (SKYS, byte_70477) and no blackout or redout, a view
+    // within the FADE glare angle of the sun (F-16: 15 deg) is washed towards the glare colour by
+    // strength x (1 - angle / limit) (F-16: 0.75 looking straight at it)
+    this->sun_glare = 0.0f;
+    if (SCGameOptions::get(SCGameOptions::SUN_GLARE) && !this->g_blackout && !this->g_redout &&
+        this->current_mission != nullptr && this->current_mission->world != nullptr &&
+        this->current_mission->world->has_sun && this->camera != nullptr && f.glare_angle > 0.0f &&
+        this->player_plane != nullptr && !this->player_plane->crached) {
+        const int32_t *s = this->current_mission->world->sun_position;
+        // file axes (x, y, z up) -> world (x, z, -y), as for the LGHT direction (SCRenderer::setObjectLight)
+        Vector3D sun = {(float) s[0], (float) s[2], (float) -s[1]};
+        Vector3D forward = this->camera->getForward();
+        float angle = forward.AngleBetween(sun);
+        if (angle < f.glare_angle) {
+            this->sun_glare = f.glare_strength * (1.0f - angle / f.glare_angle);
+        }
+    }
+    struct Layer {
+        float r, g, b, a;
+    };
+    std::vector<Layer> layers;
+    if (this->g_blackout && f.tolerance > 0.0f) {
+        float t = this->g_tolerance;
+        if (t >= f.grey_floor) {
+            float grey = f.tolerance > f.grey_floor ? (f.tolerance - t) / (f.tolerance - f.grey_floor) : 1.0f;
+            layers.push_back({0.35f, 0.35f, 0.35f, 0.6f * grey});
+        } else {
+            layers.push_back({0.35f, 0.35f, 0.35f, 0.6f});
+            layers.push_back({0.0f, 0.0f, 0.0f, f.grey_floor > 0.0f ? 1.0f - t / f.grey_floor : 1.0f});
+        }
+    }
+    if (this->g_redout && f.tolerance > 0.0f) {
+        layers.push_back({f.red[0] / 63.0f, f.red[1] / 63.0f, f.red[2] / 63.0f,
+                          (f.tolerance - this->g_tolerance) / f.tolerance});
+    }
+    if (this->sun_glare > 0.0f) {
+        layers.push_back({f.glare[0] / 63.0f, f.glare[1] / 63.0f, f.glare[2] / 63.0f, this->sun_glare});
+    }
+    if (layers.empty()) {
+        return;
+    }
+    int width = 0;
+    int height = 0;
+    SDL_Window *window = SDL_GL_GetCurrentWindow();
+    if (window == nullptr) {
+        return;
+    }
+    SDL_GL_GetDrawableSize(window, &width, &height);
+    glViewport(0, 0, width, height);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, 1, 0, 1, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    glDisable(GL_TEXTURE_2D);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_LIGHTING);
+    glDisable(GL_FOG);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    for (const Layer &l : layers) {
+        glColor4f(l.r, l.g, l.b, (std::clamp)(l.a, 0.0f, 1.0f));
+        glBegin(GL_QUADS);
+        glVertex2f(0, 0);
+        glVertex2f(1, 0);
+        glVertex2f(1, 1);
+        glVertex2f(0, 1);
+        glEnd();
+    }
+    glColor4f(1, 1, 1, 1);
+}
+
+// T: next target (farther than the current one, else the nearest); Ctrl+T: previous (nearer, else the
+// farthest); Alt+T: no target. STRIKE.EXE sub_22795: every object of the searched class (aircraft for the
+// air mode, ground objects for the ground mode) other than the player, closer than the range and within the
+// half cone off the nose (no cone test at 180). Air mode: the aircraft's WEAP INFO (F-16: 80 km, 90 degrees);
+// ground mode: the store's WDAT range and cone (AGM-65D: 6 km, 25 degrees). Friend or foe is tested only with
+// the SMART TARGETING option. With no candidate the target is kept.
+void SCStrike::findTarget(int direction) {
+    if (direction == 0) {
         this->target = nullptr;
+        this->current_target = -1;
         this->current_mission->player->target = nullptr;
         this->cockpit->target = nullptr;
         return;
     }
+    this->syncTargetMode();
+    RSEntity *weapon = nullptr;
+    int mode = this->targetSearchMode(&weapon);
+    if (mode == 0) {
+        return;
+    }
+    float range = 0.0f;
+    float cone = 180.0f;
+    if (mode == 1) {
+        RSEntity *jet = this->player_plane->object != nullptr ? this->player_plane->object->entity : nullptr;
+        range = jet != nullptr ? (float) jet->air_target_range : 0.0f;
+        cone = jet != nullptr ? (float) jet->air_target_cone : 180.0f;
+    } else {
+        range = (float) weapon->wdat->target_range;
+        cone = (float) weapon->wdat->tracking_cone;
+    }
+    if (this->target != nullptr && this->target->is_destroyed) {
+        this->target = nullptr;
+    }
+    Vector3D own = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    auto positionOf = [](SCMissionActors *a) {
+        return a->plane != nullptr ? a->plane->position : a->object->position;
+    };
+    float current_distance = this->target != nullptr ? (positionOf(this->target) - own).Length() : 0.0f;
+    bool smart = SCGameOptions::get(SCGameOptions::SMART_TARGETING);
 
-    // 2. Trier les candidats par distance croissante
-    std::sort(candidates.begin(), candidates.end(), [&](int a, int b) {
-        auto ea = this->current_mission->enemies[a];
-        auto eb = this->current_mission->enemies[b];
-        float dxa = ea->object->position.x - this->player_plane->x;
-        float dya = ea->object->position.y - this->player_plane->y;
-        float dza = ea->object->position.z - this->player_plane->z;
-        float dxb = eb->object->position.x - this->player_plane->x;
-        float dyb = eb->object->position.y - this->player_plane->y;
-        float dzb = eb->object->position.z - this->player_plane->z;
-        return (dxa*dxa + dya*dya + dza*dza) < (dxb*dxb + dyb*dyb + dzb*dzb);
-    });
-
-    // 3. Trouver la position de la cible actuelle dans la liste
-    int nextIndex = 0; // Par défaut: premier candidat (le plus proche)
-    for (int i = 0; i < (int)candidates.size(); i++) {
-        if (candidates[i] == this->current_target) {
-            // Cycler vers le suivant
-            nextIndex = (i + 1) % (int)candidates.size();
-            break;
+    SCMissionActors *nearest = nullptr, *farthest = nullptr, *best = nullptr;
+    float nearest_d = range, farthest_d = 0.0f;
+    float best_gap = direction > 0 ? range - current_distance : -current_distance;
+    for (auto actor : this->current_mission->actors) {
+        if (actor == this->current_mission->player || actor == this->target || actor->object == nullptr) {
+            continue;
+        }
+        if (!actor->is_active || actor->is_destroyed) {
+            continue;
+        }
+        if ((mode == 1) != (actor->plane != nullptr)) {
+            continue;
+        }
+        // SMART TARGETING (byte_7235A, sub_3F8C0+0xA50): a candidate whose team byte (+50h) is neither enemy (FFh)
+        // nor neutral (0) is passed over and the search goes on to the next one
+        if (smart && actor->team_id != 255 && actor->team_id != 0) {
+            continue;
+        }
+        Vector3D delta = positionOf(actor) - own;
+        float d = delta.Length();
+        if (d >= range) {
+            continue;
+        }
+        if (cone != 180.0f && this->player_plane->forward.AngleBetween(delta) > cone) {
+            continue;
+        }
+        if (d < nearest_d) {
+            nearest_d = d;
+            nearest = actor;
+        }
+        if (d > farthest_d) {
+            farthest_d = d;
+            farthest = actor;
+        }
+        float gap = d - current_distance;
+        if (direction > 0 ? (gap > 0.0f && gap < best_gap) : (gap < 0.0f && gap > best_gap)) {
+            best_gap = gap;
+            best = actor;
         }
     }
-
-    // 4. Appliquer la nouvelle cible
-    int selectedEnemyIndex = candidates[nextIndex];
-    this->current_target = selectedEnemyIndex;
-    this->target = this->current_mission->enemies[selectedEnemyIndex];
+    if (best == nullptr) {
+        best = direction > 0 ? nearest : farthest;
+    }
+    if (best == nullptr) {
+        return;
+    }
+    this->target = best;
+    this->current_target = -1;
+    for (int i = 0; i < (int) this->current_mission->actors.size(); i++) {
+        if (this->current_mission->actors[i] == best) {
+            this->current_target = i;
+        }
+    }
     this->current_mission->player->target = this->target;
     this->cockpit->target = this->target->object;
 }
@@ -1176,12 +2408,31 @@ void SCStrike::setMission(char const *missionName) {
 
     camera = Renderer.getCamera();
     camera->SetPosition(&new_position);
-    this->current_target = 0;
-    this->target = this->current_mission->enemies[this->current_target];
+    // The flight starts with no target (weapon system +0x0D cleared; the "auto target" option is off by default).
+    this->current_target = -1;
+    this->target = nullptr;
+    this->other_mode_target = nullptr;
+    this->time_compression = 1;
+    // mission start: byte_7046C cleared, dword_72A69 = 0
+    this->time_burst = false;
+    this->time_burst_message = false;
+    this->burst_pause = 0.0f;
+    this->burst_window = 0.0f;
+    this->burst_hold = 0;
+    this->betty_frames = 0; // word_70466 cleared at mission start
+    this->betty_missile = this->betty_pullup = this->betty_stall = this->betty_fuel = false;
+    this->target_mode = 1;
+    if (this->cockpit != nullptr) {
+        this->cockpit->target = nullptr;
+        // the radars are built with each flight, at their longest range
+        this->cockpit->air_range_nm = 0;
+        this->cockpit->gnd_range = 0.0f;
+    }
     this->nav_point_id = 0;
     this->player_plane = this->current_mission->player->plane;
     this->player_plane->yaw = (360 - playerCoord->azymuth) * 10.0f;
     this->player_plane->object = playerCoord;
+    this->applyGameOptions();
     float ground = this->area->getY(new_position.x, new_position.z);
     if (fabs(ground - new_position.y) > 10.0f) {
         this->player_plane->SetThrottle(100);
@@ -1390,22 +2641,200 @@ void SCStrike::setCameraLookat(Vector3D obj_pos) {
  * - Managing the display of cockpit elements like communication and weapons.
  */
 void SCStrike::runFrame(void) {
+    if (this->restart_pending) {
+        // exit 6: the mission is loaded again and flown from the start (raw 0x5792c -> 0x57807)
+        this->restart_pending = false;
+        for (auto obj : this->simulated_objects) {
+            delete obj;
+        }
+        this->simulated_objects.clear();
+        this->ejected_object = nullptr;
+        std::string name = this->miss_file_name;
+        printf("STRIKE: mission relancee %s\n", name.c_str());
+        this->setMission(name.c_str());
+    }
     Mixer.setVolume(this->engine_channel_volume, 5);
     this->checkKeyboard();
     this->afterInput();
+    // sub_3F8C0+0xEF6 -> sub_42D8C: the target is dropped once it is beyond the aircraft's search range (WEAP INFO,
+    // F-16 80 km) or, without the 360 TARGET LOCK option (byte_7235D), more than the search cone (90 deg) off the
+    // nose; not while the eyes-on-target view tracks it (byte_6D8AC)
+    if (this->target != nullptr && this->player_plane != nullptr && this->player_plane->object != nullptr &&
+        this->player_plane->object->entity != nullptr && this->camera_mode != View::EYE_ON_TARGET) {
+        RSEntity *jet = this->player_plane->object->entity;
+        Vector3D own = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        Vector3D tp = this->target->plane != nullptr ? this->target->plane->position : this->target->object->position;
+        Vector3D delta = tp - own;
+        bool keep = jet->air_target_range <= 0 || delta.Length() < (float) jet->air_target_range;
+        if (keep && !SCGameOptions::get(SCGameOptions::TARGET_LOCK_360) && jet->air_target_cone != 180 &&
+            this->player_plane->forward.AngleBetween(delta) > (float) jet->air_target_cone) {
+            keep = false;
+        }
+        if (!keep) {
+            this->findTarget(0);
+        }
+    }
+    // AUTO TARGET (byte_72363, sub_3F8C0+0x938): with no current target and a store that can be aimed (or the gun),
+    // the weapon system runs the T search by itself every tick
+    if (SCGameOptions::get(SCGameOptions::AUTO_TARGET) && this->target == nullptr && this->player_plane != nullptr &&
+        !this->player_plane->crached && !this->player_plane->ejected && this->targetSearchMode(nullptr) != 0) {
+        this->findTarget(1);
+    }
+    this->updateWeaponCamera(1.0f / (float) (std::max)(1, (int) this->player_plane->tps));
+    this->ccrpUpdate();
+    // loc_1CFA7: with no current target the air radar leaves single-target track (+1Bh = 0)
+    if (this->cockpit->radar_mode == RadarMode::ASST && (this->target == nullptr || this->target->plane == nullptr)) {
+        this->cockpit->radar_mode = RadarMode::AARD;
+    }
     View director_view = this->current_mission->camera_director->currentView();
     if (director_view != this->last_director_view) {
         this->camera_mode = director_view;
         this->last_director_view = director_view;
     }
     Renderer.setLight(&this->light);
+    this->cockpit->paused = this->pause_simu;
     if (!this->pause_simu && this->camera_mode!=View::AUTO_PILOT) {
         this->mfd_timeout--;
+        this->updateTimeBurstKeys();
+        // loc_4FFAE: a hit on the player (byte_6E4CF) drops time compression back to 1x and ends a Time Burst,
+        // without a message
+        if (this->current_mission->player_hit) {
+            this->current_mission->player_hit = false;
+            if (this->time_compression > 1 || this->time_burst) {
+                this->setTimeCompression(1, false);
+            }
+            this->autoSwitchOnHit();
+        }
+        // loc_4FFAE too: so does a dive the player could no longer pull out of under 4 g (sub_46889 on the
+        // player's object > 0x400, the load factor needed before the ground)
+        bool pull_up = this->player_plane->pullOutLoadFactor() > 4.0f;
+        if ((this->time_compression > 1 || this->time_burst) && pull_up) {
+            this->setTimeCompression(1, false);
+        }
+        this->updateTimeBurstFrame();
+        // sub_28F08: the frame's events are latched (byte_6E4C0 -> byte_6E4CC) and cleared
+        bool fired_at_player = this->current_mission->fired_at_player;
+        this->current_mission->fired_at_player = false;
+        bool player_hit_friendly = this->current_mission->player_hit_friendly;
+        this->current_mission->player_hit_friendly = false;
+        bool player_fired = this->current_mission->player_fired;
+        this->current_mission->player_fired = false;
+        bool player_team_kill = this->current_mission->player_team_kill;
+        this->current_mission->player_team_kill = false;
+        bool player_gun_kill = this->current_mission->player_gun_kill;
+        this->current_mission->player_gun_kill = false;
+        bool player_collided = this->current_mission->player_collided;
+        this->current_mission->player_collided = false;
+        SCMissionActors *cross_side_killer = this->current_mission->cross_side_killer;
+        this->current_mission->cross_side_killer = nullptr;
+        // byte_6E4C1: an enemy (team FFh) AI pilot was updated (sub_814C); byte_6E4C2: an enemy ground weapon searched
+        bool enemy_air = false;
+        for (auto actor : this->current_mission->actors) {
+            if (actor->brain != nullptr && actor->plane != nullptr && actor->team_id == 255 && actor->is_active &&
+                !actor->is_destroyed) {
+                enemy_air = true;
+                break;
+            }
+        }
+        this->current_mission->enemy_air_up = enemy_air;
+        for (auto actor : this->current_mission->friendlies) {
+            if (actor != this->current_mission->player && actor->brain != nullptr) {
+                actor->brain->wingmanStatus(this->current_mission->player, this->current_mission->wing_in_formation,
+                                            this->current_mission->wing_state2, this->current_mission->wing_silent);
+            }
+        }
+        bool enemy_ground = this->current_mission->enemy_ground_active;
+        this->current_mission->enemy_ground_active = false;
+        // sub_BE76 loc_C14E: the AI whose aircraft made the kill says 0Dh, on any side
+        if (cross_side_killer != nullptr && cross_side_killer != this->current_mission->player &&
+            cross_side_killer->brain != nullptr) {
+            cross_side_killer->brain->killerCall();
+        }
+        // byte_6E4D8 test (loc_C05E): the player's current target, with a store other than the gun selected
+        SCMissionActors *fired_on = nullptr;
+        if (player_fired && this->target != nullptr && this->player_plane != nullptr &&
+            !this->player_plane->weaps_load.empty()) {
+            SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+            if (station == nullptr || station->objct->wdat->weapon_id != ID_20MM) {
+                fired_on = this->target;
+            }
+        }
+        // sub_BE76 (from every AI pilot's update): byte_6E4C9, the friendly the player hit says "What th...!"; then
+        // the team kill and the friendly the player fires on
+        for (auto actor : this->current_mission->friendlies) {
+            if (actor != this->current_mission->player && actor->brain != nullptr) {
+                if (player_hit_friendly) {
+                    actor->brain->friendlyFireCall(this->current_mission->player);
+                }
+                if (enemy_air || enemy_ground) {
+                    actor->brain->enemyActivityCall(enemy_air, enemy_ground);
+                }
+                if (player_gun_kill || player_collided) {
+                    actor->brain->gunKillCall(this->current_mission->player, player_gun_kill, player_collided);
+                }
+                if (player_team_kill || fired_on == actor || this->current_mission->team_kill_pending) {
+                    actor->brain->playerConductReaction(this->current_mission->player, player_team_kill,
+                                                        fired_on == actor);
+                }
+            }
+        }
+        // camera switcher (sub_22F53): with AUTO SWITCHING, after the first frame and outside the end-of-flight
+        // sequences and the flight menu, the same test, or a store fired at the player (byte_6E4CC), brings the view
+        // back to the cockpit (sub_23C82 mode 4)
+        if ((pull_up || fired_at_player) && this->betty_frames > 1) {
+            this->autoSwitchOnHit();
+        }
+        // sub_BD3F (from the wingman update): the player's wingman calls "Incoming missile!"
+        if (fired_at_player) {
+            for (auto actor : this->current_mission->friendlies) {
+                if (actor != this->current_mission->player && actor->brain != nullptr) {
+                    actor->brain->incomingMissileCall(this->current_mission->player);
+                }
+            }
+        }
+        if (!this->player_plane->crached && !this->player_plane->ejected) {
+            this->updateBetty();
+        }
+        this->updateSeekerTone(!this->player_plane->crached && !this->player_plane->ejected);
+        // time compression: the original multiplies the frame time by the factor (dword_70468); the simulation
+        // here is stepped that many times per frame instead, so the flight model keeps its usual step
+        int sim_steps = this->time_burst ? 6 : this->time_compression;
+        // sub_500F6 loc_502C7: under 2x / 4x (no burst) word_70495 counts 0..12 and frames 11 and 12 run at 1x
+        if (!this->time_burst && this->time_compression > 1) {
+            if (++this->compression_frame > 12) {
+                this->compression_frame = 0;
+            }
+            if (this->compression_frame > 10) {
+                sim_steps = 1;
+            }
+        }
+        this->current_mission->frame_steps = sim_steps;
+        for (int step = 0; step < sim_steps; step++) {
+        if (step > 0) {
+            this->current_mission->updateEjections(this->player_plane->tps, false);
+            for (auto objs: this->simulated_objects) {
+                if (objs->alive) {
+                    objs->Simulate(this->player_plane->tps);
+                }
+            }
+        }
         this->player_plane->Simulate();
+        this->updateGEffects(1.0f / (float) (std::max)(1, (int) this->player_plane->tps));
+        this->updateNavPoint();
         this->current_mission->update();
+        if (this->current_mission->player_hit && (this->time_compression > 1 || this->time_burst)) {
+            this->current_mission->player_hit = false;
+            this->setTimeCompression(1, false);
+            this->autoSwitchOnHit();
+            sim_steps = 1;
+        }
         if (this->current_mission->mission_ended) {
             // Compte rendu de vol pour SCGameFlow (misn2op.iff du jeu).
             GameState.mission_report = this->current_mission->buildReport(this->miss_file_name);
+            printf("MISSION ENDED %s: exit %d, score %d, landed %d, crashed %d, ejected %d\n",
+                   this->miss_file_name.c_str(), (int) this->current_mission->exit_code,
+                   (int) GameState.mission_report.score, this->player_plane->landed ? 1 : 0,
+                   this->player_plane->crached ? 1 : 0, this->player_plane->ejected ? 1 : 0);
             Renderer.clear();
             Screen->refresh();
             Renderer.clear();
@@ -1414,6 +2843,7 @@ void SCStrike::runFrame(void) {
             }
             Game->stopTopActivity();
             return;
+        }
         }
     }
     if (this->camera_mode == View::CAM_DIRECTOR) {
@@ -1458,7 +2888,7 @@ void SCStrike::runFrame(void) {
     Renderer.initRenderToTexture();
     Renderer.verticalOffset = 0.0f;
     Renderer.initRenderCameraView();
-    Renderer.renderWorldToTexture(area);
+    Renderer.renderWorldToTexture(area, SCGameOptions::get(SCGameOptions::TERRAIN_GUN_CAMERA));
     
     if (this->target != nullptr) {
         if (this->target->plane != nullptr) {
@@ -1554,11 +2984,12 @@ void SCStrike::runFrame(void) {
     case View::EJECT_VIEW_P2:
         {
             if (this->ejected_object == nullptr) {
-                this->ejected_object = new EjectionSeatSimulatedObject();
-                this->ejected_object->x = this->player_plane->position.x;
-                this->ejected_object->y = this->player_plane->position.y;
-                this->ejected_object->z = this->player_plane->position.z;
-                this->ejected_object->mission = this->current_mission;
+                // sub_A6DF2: the seat leaves along the jet's up axis with the jet's velocity plus its launch speed
+                EjectionSeatSimulatedObject *seat = new EjectionSeatSimulatedObject();
+                seat->mission = this->current_mission;
+                seat->launch(this->player_plane->position, this->player_plane->worldVelocity(),
+                             this->player_plane->upAxis());
+                this->ejected_object = seat;
                 this->simulated_objects.push_back(this->ejected_object);
             }
             Vector3D pos = {
@@ -1566,12 +2997,17 @@ void SCStrike::runFrame(void) {
                 this->ejected_object->y,
                 this->ejected_object->z
             };
-            if (this->ejected_object->vy < 0.0f) {
+            if (static_cast<EjectionSeatSimulatedObject *>(this->ejected_object)->readyForChute()) {
+                // loc_4F412: the chute replaces the seat, keeping its position and velocity
                 SCSimulatedObject *pilot = this->ejected_object;
                 this->ejected_object = new EjectedPilotSimulatedObject();
                 this->ejected_object->x = pilot->x;
                 this->ejected_object->y = pilot->y;
                 this->ejected_object->z = pilot->z;
+                this->ejected_object->vx = pilot->vx;
+                this->ejected_object->vy = pilot->vy;
+                this->ejected_object->vz = pilot->vz;
+                pilot->alive = false;
                 this->ejected_object->mission = this->current_mission;
                 this->simulated_objects.push_back(this->ejected_object);
                 this->camera_mode = View::EJECT_VIEW_P3;
@@ -1633,6 +3069,12 @@ void SCStrike::runFrame(void) {
             break;
         }
         SCSimulatedObject *missile = this->player_plane->weaps_object.back();
+        // the weapon camera follows the store it was started for
+        if (this->weapon_cam_object != nullptr &&
+            std::find(this->player_plane->weaps_object.begin(), this->player_plane->weaps_object.end(),
+                      this->weapon_cam_object) != this->player_plane->weaps_object.end()) {
+            missile = this->weapon_cam_object;
+        }
         if (missile == nullptr) {
             this->camera_mode = View::FRONT;
             break;
@@ -1814,11 +3256,12 @@ void SCStrike::runFrame(void) {
 
         this->cockpit->cam = camera;
 
-        Vector3D centerPoint = {0,0,-10};
-        
-        centerPoint = camera->getPosition()+camera->getForward()*10.0f;
-        Renderer.drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
-        Renderer.drawPoint(this->cockpit->targetImpactPointWorld, {0.0f, 1.0f, 1.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
+        if (this->show_bbox) {
+            // debug markers: 10 m ahead of the camera, and the gun's predicted impact point
+            Vector3D centerPoint = camera->getPosition() + camera->getForward() * 10.0f;
+            Renderer.drawPoint(centerPoint, {0.0f, 1.0f, 0.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
+            Renderer.drawPoint(this->cockpit->targetImpactPointWorld, {0.0f, 1.0f, 1.0f}, {0,0,0}, {0.0f, 0.0f, 0.0f});
+        }
         this->player_plane->RenderSimulatedObject();
         for (auto objs: this->simulated_objects) {
             if (objs->alive) {
@@ -1826,6 +3269,7 @@ void SCStrike::runFrame(void) {
                 objs->Render();
             }
         }
+        this->current_mission->updateEjections(this->player_plane->tps, true);
         switch (this->camera_mode) {
         case View::CAM_DIRECTOR:
         case View::MISSILE_CAM:
@@ -1956,16 +3400,53 @@ void SCStrike::runFrame(void) {
 
     renderScene(Renderer.width, Renderer.height, verticalOffset, false);
     this->afterFrameRendered();
+    this->renderGEffects();
     if (this->flight_options != nullptr && this->flight_options->is_open) {
         this->renderFlightOptions();
+    } else if (this->pause_simu && this->cockpit != nullptr) {
+        this->renderPauseBox();
     }
 }
 
+// Alt+P (sub_4FBF1): "game paused" over the frozen view, in every view (drawn into the view buffer word_70E62)
+void SCStrike::renderPauseBox() {
+    bool upscale = VGA.upscale;
+    bool wide_screen = VGA.wide_screen;
+    VGA.upscale = false;
+    VGA.wide_screen = false;
+    VGA.activate();
+    VGA.setPalette(&this->cockpit->palette);
+    FrameBuffer *fb = VGA.getFrameBuffer();
+    fb->clear();
+    this->cockpit->RenderPauseBox(fb);
+    VGA.vSync();
+    VGA.upscale = upscale;
+    VGA.wide_screen = wide_screen;
+}
+
 // ALT+O (Input_AltKeyCommands_26F7E) : effets sonores coupés (SoundFX_StopAll_5AA95), vol figé, curseur des menus.
-void SCStrike::openFlightOptions() {
+void SCStrike::applyGameOptions() {
+    if (this->current_mission != nullptr) {
+        // sub_12FC9 rescales the enemy skills from word_7235F, so a new difficulty acts at once
+        this->current_mission->difficulty = SCGameOptions::difficulty();
+        this->current_mission->applyDifficulty();
+        this->current_mission->applyAudioOptions();
+    }
+    if (this->player_plane != nullptr) {
+        this->player_plane->infinite_ammo = SCGameOptions::get(SCGameOptions::UNLIMITED_AMMO);
+        this->player_plane->show_stores = SCGameOptions::get(SCGameOptions::SHOW_WEAPONS);
+        SCJetpPlane *jet = dynamic_cast<SCJetpPlane *>(this->player_plane);
+        if (jet != nullptr) {
+            jet->setRealisticStall(SCGameOptions::get(SCGameOptions::STALLS));
+        }
+    }
+}
+
+void SCStrike::openFlightOptions(bool exit_confirm) {
     if (this->flight_options == nullptr) {
         this->flight_options = new SCFlightOptions();
         this->flight_options->init();
+        this->flight_options->on_options_changed = [this]() { this->applyGameOptions(); };
     }
     this->flight_options->area = this->area;
     this->options_pause_before = this->pause_simu;
@@ -1975,7 +3456,14 @@ void SCStrike::openFlightOptions() {
     Mixer.stopSound();
     Mixer.stopSound(5);
     Mixer.stopAllSoundFx();
-    this->flight_options->open();
+    if (exit_confirm) {
+        this->flight_options->openExitConfirm();
+        if (!this->flight_options->is_open) {
+            this->closeFlightOptions();
+        }
+    } else {
+        this->flight_options->open();
+    }
 }
 
 void SCStrike::closeFlightOptions() {
@@ -1998,6 +3486,13 @@ void SCStrike::renderFlightOptions() {
     this->flight_options->applyPending();
     if (!this->flight_options->is_open) {
         this->closeFlightOptions();
+        int choice = this->flight_options->exit_choice;
+        this->flight_options->exit_choice = 0;
+        if (choice == SCFlightOptions::EXIT_TO_DOS) {
+            Game->terminate("Alt+X: exit to DOS.");
+        } else if (choice != 0) {
+            this->endFlightFromDialog(choice);
+        }
     }
     Mouse.draw();
     VGA.vSync();

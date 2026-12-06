@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <string>
 #include <vector>
 #include "../engine/Texture.h"
@@ -15,9 +16,11 @@ namespace enhanced {
  */
 class GameUI {
 public:
-    static constexpr int UI_W = 400;
-    static constexpr int UI_H = 250;
+    static constexpr int UI_W = 480;
+    static constexpr int UI_H = 300;
 
+    /** Whole-number enlargement of the menu picture for a window of that height (in pixels). */
+    static float menuScale(float viewHeight);
     /** Loads board, palette and font from the game data once; false if they are not available. */
     bool init();
     /**
@@ -29,12 +32,27 @@ public:
     void panel(int x, int y, int w, int h);
     /** @param scale whole-number enlargement of the text (1 = font size) */
     void label(const char *text, int centerX, int y, int scale = 1);
+    /** Whole-number enlargement of the text of the buttons, toggles and steppers that follow (1 = font size). */
+    void setButtonTextScale(int scale) { this->buttonTextScale = (std::max)(1, scale); }
     /** @return true if the button was clicked in this frame */
     bool button(int x, int y, int w, int h, const char *text);
     /** Debug aid: draws all images of a game .SHP file (fonts, buttons, dialogs) as a sheet, e.g. "CHKEXIT". */
     void sheet(const char *name);
     /** A button that stays pressed (sunken, green) while @p on is set. @return true if it was clicked in this frame */
     bool toggle(int x, int y, int w, int h, const char *text, bool on);
+    /** Left aligned text at font size. */
+    void text(const char *text, int x, int y);
+    /** Width of a text at font size. */
+    int measure(const char *text) const;
+    /** A value with arrow buttons at both ends. @return -1 (left arrow), +1 (right arrow or the middle) or 0 */
+    int stepper(int x, int y, int w, int h, const char *text);
+    /** Sunken frame without text (background of a list). */
+    void well(int x, int y, int w, int h);
+    /** True while the mouse is over the rectangle. */
+    bool hovered(int x, int y, int w, int h) const;
+    /** Right button went down in this frame (set after begin). */
+    void setRightPressed(bool pressed) { this->rightPressed = pressed; }
+    bool rightClicked(int x, int y, int w, int h) const { return this->rightPressed && this->hovered(x, y, w, h); }
     /** Uploads the picture and draws it with the cursor over the current frame. */
     void end(bool menu = true);
     /** Small text box in the top left corner of the screen, no menu around it (drawn and uploaded at once, e.g. FPS counter). */
@@ -47,7 +65,9 @@ private:
     void drawCursor(float scale) const;
     int textWidth(const std::string &text) const;
     void drawText(FrameBuffer *target, int x, int y, const std::string &text);
+    void drawScaledText(const std::string &text, int centerX, int y, int scale);
 
+    int buttonTextScale{1};
     bool tried{false};
     bool ready{false};
     RSFont *font{nullptr};
@@ -75,6 +95,8 @@ private:
     int mouseY{-1};
     bool mouseDown{false};
     bool mousePressed{false};
+    bool rightPressed{false};
+    void arrow(int x, int y, int size, bool right);
 };
 
 }  // namespace enhanced

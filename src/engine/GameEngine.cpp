@@ -189,18 +189,34 @@ void GameEngine::initKeyboard() {
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::VIEW_BEHIND), SDL_SCANCODE_F2);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::VIEW_COCKPIT), SDL_SCANCODE_F6);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::VIEW_WEAPONS), SDL_SCANCODE_F8);
-    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::MDFS_TARGET_CAMERA), SDL_SCANCODE_F9);
-    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::SPEC_KEY_1), SDL_SCANCODE_F10);
+    // F9 / F10 (sub_22F53, scancodes 43h / 44h): VICTIM VIEW and WEAPON CAMERA on/off, as in the original. The
+    // engine's MFD target camera and its debug "mission won" key move to Shift+F9 / Shift+F10.
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::VICTIM_VIEW_TOGGLE), SDL_SCANCODE_F9);
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::WEAPON_CAMERA_TOGGLE), SDL_SCANCODE_F10);
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::MDFS_TARGET_CAMERA), SDL_SCANCODE_F9,
+                                KEY_MOD_SHIFT);
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::SPEC_KEY_1), SDL_SCANCODE_F10,
+                                KEY_MOD_SHIFT);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::SPEC_KEY_2), SDL_SCANCODE_F11);
-    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::PAUSE), SDL_SCANCODE_P);
+    // Alt+P (sub_4FBF1, scancode 19h with byte_722D3 & C0h, else the Alt key state 72E00h): "game paused".
+    // Plain P does nothing in the original.
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::PAUSE), SDL_SCANCODE_P,
+                                KEY_MOD_ALT);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EYES_ON_TARGET), SDL_SCANCODE_Y);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::END_MISSION), SDL_SCANCODE_ESCAPE);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::RUDDER_LEFT), SDL_SCANCODE_COMMA);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::RUDDER_RIGHT), SDL_SCANCODE_PERIOD);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EJECT), SDL_SCANCODE_E);
+    // Alt+X (sub_26F7E case 2Dh): the "exit to DOS?" dialog
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EXIT_GAME), SDL_SCANCODE_X,
+                                KEY_MOD_ALT);
     // ALT+O (Input_AltKeyCommands_26F7E) : ALT seul, sans MAJ ni CTRL.
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::FLIGHT_OPTIONS), SDL_SCANCODE_O,
                                 KEY_MOD_ALT);
+    // Shift+Tab (sub_4FBF1, scancode 0Fh with byte_722D3 & 0Ch, else the Shift key states 72DF2h / 72DFEh =
+    // scancodes 2Ah / 36h): time compression 1x -> 2x -> 4x -> 1x
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::TIME_COMPRESSION), SDL_SCANCODE_TAB,
+                                KEY_MOD_SHIFT);
     m_keyboard->bindMousePositionToAction(CreateAction(InputAction::SIM_START, SimActionOfst::MOUSE_X), 0, 1.0f);
     m_keyboard->bindMousePositionToAction(CreateAction(InputAction::SIM_START, SimActionOfst::MOUSE_Y), 1, 1.0f);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::COMM_RADIO_M6),SDL_SCANCODE_6);
@@ -210,6 +226,10 @@ void GameEngine::initKeyboard() {
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::WEAPON_MODE_TOGGLE), SDL_SCANCODE_G);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::INFINIT_AMMO_TOGGLE), SDL_SCANCODE_I);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::SINGLE_TARGET_MODE), SDL_SCANCODE_K);
+    // S (sub_13100, command 1Fh = scancode 1Fh): airspeed tape true <-> calibrated (byte_72366)
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::AIRSPEED_MODE), SDL_SCANCODE_S);
+    // ` (sub_13100 command 29h = scancode 29h): throttle notch +1Eh = 0, idle (1..0 give notches 1..10)
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::THROTTLE_0), SDL_SCANCODE_GRAVE);
     
     m_keyboard->bindGamepadButtonToAction(CreateAction(InputAction::SIM_START, SimActionOfst::FIRE_PRIMARY), 0, SDL_CONTROLLER_BUTTON_A);
     m_keyboard->bindGamepadButtonToAction(CreateAction(InputAction::SIM_START, SimActionOfst::TARGET_NEAREST), 0, SDL_CONTROLLER_BUTTON_B);

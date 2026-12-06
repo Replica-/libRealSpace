@@ -120,11 +120,20 @@ protected:
     void updatePosition() override;
     void updateSpeedOfSound() override;
     void checkStatus() override;
+    // false for an AI aircraft in flight outside the player's detailed terrain patch (original sub_44BD5)
+    bool terrainContact();
     void updatePlaneStatus() override;
     void syncKinematicVelocity(float dt) override;
     void onPlaneWreck(const PlaneWreckEvent &event) override;
 
 public:
+    // STALLS option (byte_72354)
+    void setRealisticStall(bool on) { this->realistic_stall = on; }
+    float fuelBurnPerSecond();
+    void burnFuelFor(float seconds) override;
+    float fuelKg() const { return fuel_kg; }
+    float fuelCapacityKg() const { return fuel_capacity_kg; }
+    void setFuelKg(float kg) { this->fuel_kg = kg; this->fuel = (int) kg; } // debug scripts
     SCJetpPlane();
     SCJetpPlane(float LmaxDEF, float LminDEF, float Fmax, float Smax, float ELEVF_CSTE, float ROLLFF_CSTE, float s,
                 float W, float fuel_weight, float Mthrust, float b, float ie_pi_AR, int MIN_LIFT_SPEED,

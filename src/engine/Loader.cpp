@@ -71,7 +71,15 @@ void Loader::runFrame() {
     if (this->isLoadingComplete()) {
         return;
     }
-    SDL_Surface* loadingSurface = SDL_CreateRGBSurface(0, 1920, 1080, 32, 
+    if (!this->show_loading_screen) {
+        // a black frame while the files load; the text screen re-opened its font and uploaded a 1920x1080 texture
+        // every frame
+        glClearColor(0.f, 0.f, 0.0f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        SDL_Delay(5);
+        return;
+    }
+    SDL_Surface* loadingSurface =SDL_CreateRGBSurface(0, 1920, 1080, 32, 
                                   0x00FF0000, 0x0000FF00, 0x000000FF, 0xFF000000);
     
     if (!loadingSurface) {

@@ -45,9 +45,11 @@ void SCState::Load(std::string filename) {
         018D - 018E - Amount of money lost
         0189 - 018A - Bank balance
     */
-    this->proj_cash = (0 | (buffer[0x18A] << 8) | buffer[0x189]) * 1000;
+    // bank, overhead, purchases and jet cost are signed dwords in thousands (OPTTEST save 0x5C9D2)
+    this->proj_cash = (int32_t)((uint32_t)buffer[0x189] | ((uint32_t)buffer[0x18A] << 8) | ((uint32_t)buffer[0x18B] << 16) | ((uint32_t)buffer[0x18C] << 24)) * 1000;
     this->cash = this->proj_cash;
-    this->over_head = (0 | (buffer[0x18E] << 8) | buffer[0x18D]) * 1000;
+    this->over_head = (int32_t)((uint32_t)buffer[0x18D] | ((uint32_t)buffer[0x18E] << 8) | ((uint32_t)buffer[0x18F] << 16) | ((uint32_t)buffer[0x190] << 24)) * 1000;
+    this->f16_replacements = (int32_t)((uint32_t)buffer[0x195] | ((uint32_t)buffer[0x196] << 8) | ((uint32_t)buffer[0x197] << 16) | ((uint32_t)buffer[0x198] << 24)) * 1000;
     /*
         0191 - 0194 - Achats du catalogue pas encore payes, en milliers (Gameflow_SaveGameFile_4DAE8 : dword [partie+643])
     */
@@ -144,10 +146,18 @@ void SCState::Save(std::string filename) {
     }
 
     // Money values
-    buffer[0x189] = (this->proj_cash / 1000) & 0xFF;
-    buffer[0x18A] = ((this->proj_cash / 1000) >> 8) & 0xFF;
-    buffer[0x18D] = (this->over_head / 1000) & 0xFF;
-    buffer[0x18E] = ((this->over_head / 1000) >> 8) & 0xFF;
+    buffer[0x189] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 0) & 0xFF);
+    buffer[0x18A] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 8) & 0xFF);
+    buffer[0x18B] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 16) & 0xFF);
+    buffer[0x18C] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 24) & 0xFF);
+    buffer[0x18D] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 0) & 0xFF);
+    buffer[0x18E] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 8) & 0xFF);
+    buffer[0x18F] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 16) & 0xFF);
+    buffer[0x190] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 24) & 0xFF);
+    buffer[0x195] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 0) & 0xFF);
+    buffer[0x196] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 8) & 0xFF);
+    buffer[0x197] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 16) & 0xFF);
+    buffer[0x198] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 24) & 0xFF);
     int32_t purchases = this->weapons_costs / 1000;
     buffer[0x191] = purchases & 0xFF;
     buffer[0x192] = (purchases >> 8) & 0xFF;
@@ -251,9 +261,11 @@ void SCState::LoadTO(std::string filename) {
         018D - 018E - Amount of money lost
         0189 - 018A - Bank balance
     */
-    this->proj_cash = (0 | (buffer[0x18A] << 8) | buffer[0x189]) * 1000;
+    // bank, overhead, purchases and jet cost are signed dwords in thousands (OPTTEST save 0x5C9D2)
+    this->proj_cash = (int32_t)((uint32_t)buffer[0x189] | ((uint32_t)buffer[0x18A] << 8) | ((uint32_t)buffer[0x18B] << 16) | ((uint32_t)buffer[0x18C] << 24)) * 1000;
     this->cash = this->proj_cash;
-    this->over_head = (0 | (buffer[0x18E] << 8) | buffer[0x18D]) * 1000;
+    this->over_head = (int32_t)((uint32_t)buffer[0x18D] | ((uint32_t)buffer[0x18E] << 8) | ((uint32_t)buffer[0x18F] << 16) | ((uint32_t)buffer[0x190] << 24)) * 1000;
+    this->f16_replacements = (int32_t)((uint32_t)buffer[0x195] | ((uint32_t)buffer[0x196] << 8) | ((uint32_t)buffer[0x197] << 16) | ((uint32_t)buffer[0x198] << 24)) * 1000;
     /*
         0191 - 0194 - Achats du catalogue pas encore payes, en milliers (Gameflow_SaveGameFile_4DAE8 : dword [partie+643])
     */
@@ -355,10 +367,18 @@ void SCState::SaveTO(std::string filename) {
     }
 
     // Money values
-    buffer[0x189] = (this->proj_cash / 1000) & 0xFF;
-    buffer[0x18A] = ((this->proj_cash / 1000) >> 8) & 0xFF;
-    buffer[0x18D] = (this->over_head / 1000) & 0xFF;
-    buffer[0x18E] = ((this->over_head / 1000) >> 8) & 0xFF;
+    buffer[0x189] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 0) & 0xFF);
+    buffer[0x18A] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 8) & 0xFF);
+    buffer[0x18B] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 16) & 0xFF);
+    buffer[0x18C] = (uint8_t)(((uint32_t)(int32_t)(this->proj_cash / 1000) >> 24) & 0xFF);
+    buffer[0x18D] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 0) & 0xFF);
+    buffer[0x18E] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 8) & 0xFF);
+    buffer[0x18F] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 16) & 0xFF);
+    buffer[0x190] = (uint8_t)(((uint32_t)(int32_t)(this->over_head / 1000) >> 24) & 0xFF);
+    buffer[0x195] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 0) & 0xFF);
+    buffer[0x196] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 8) & 0xFF);
+    buffer[0x197] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 16) & 0xFF);
+    buffer[0x198] = (uint8_t)(((uint32_t)(int32_t)(this->f16_replacements / 1000) >> 24) & 0xFF);
     int32_t purchases = this->weapons_costs / 1000;
     buffer[0x191] = purchases & 0xFF;
     buffer[0x192] = (purchases >> 8) & 0xFF;

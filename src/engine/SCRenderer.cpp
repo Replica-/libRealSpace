@@ -319,7 +319,8 @@ void SCRenderer::setPlayerPosition(Point3D *position) { camera.SetPosition(posit
 void SCRenderer::init(int width, int height) {
     AssetManager &assets = AssetManager::instance();
     Config &config = Config::instance();
-    this->max_view_distance = config.getInt("Game", "max_view_distance", 160000);
+    // Graphics always at their highest (no options): the original's FAR haze distance
+    this->max_view_distance = 160000;
     this->overlay_offset = config.getInt("Video", "overlay_offset", 200);
     this->overlay_offset_distance = (std::max)(1, config.getInt("Video", "overlay_offset_distance", 250));
     this->counter = 0;
@@ -334,10 +335,10 @@ void SCRenderer::init(int width, int height) {
     }
     this->setObjectLight(3, 5, -10, -25, 100);
     
-    this->lodLevel = config.getInt("Game", "object_detail", 0);
-    this->show_textured = config.getBool("Game", "show_texture", true);
-    this->object_gouraud = config.getBool("Game", "object_gouraud", true);
-    this->show_fog = config.getBool("Game", "show_fog", true);
+    this->lodLevel = 0;
+    this->show_textured = true;
+    this->object_gouraud = true;
+    this->show_fog = true;
     this->terrain_detail = config.getInt("Video", "terrain_detail", 0);
     
     this->show_clouds = config.getBool("Game", "clouds_enabled", false);
@@ -1869,7 +1870,7 @@ void SCRenderer::renderObjects(RSArea *area, size_t blockID) {
         glPopMatrix();
     }
 }
-void SCRenderer::renderWorldToTexture(RSArea *area) {
+void SCRenderer::renderWorldToTexture(RSArea *area, bool terrain) {
     
 
     Vector3D pos = camera.getPosition();
@@ -1886,6 +1887,10 @@ void SCRenderer::renderWorldToTexture(RSArea *area) {
     glDepthFunc(GL_LESS);
 
     this->renderWorldSkyAndGround();
+    // TERRAIN IN GUN CAMERA option off (byte_72369 -> byte_6EB46, sub_861E0): sky and ground only, no relief
+    if (!terrain) {
+        return;
+    }
     /**/
     bool save_is_textured = this->show_textured;
     this->show_textured = false;

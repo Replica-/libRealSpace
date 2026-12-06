@@ -99,20 +99,51 @@ cell below are sea (`type == 0`), the explosion is marked finished and a splash 
 puffs and droplets that rise, fall back and fade out (about 1.3 s). Hits at the coast keep the normal explosion. Drawing happens
 in `afterPlaneRendered()` once per frame. There is no splash sound, the original impact sound is unchanged.
 
-## End-mission question (`EndMissionPrompt`, `GameUI`)
-ESC in a mission ends it at once, which is easy to hit by mistake instead of F2. `neosc_enhanced` always asks: `EnhancedStrike::confirmEndMission()` pauses the simulation and shows a panel with the
-two buttons "END MISSION" and "STAY IN COCKPIT". Mouse (own cursor, hover, click) and keys work: Enter ends the mission, ESC or N
-goes back. If the game menu assets cannot be loaded the question is skipped and ESC behaves as before.
+## ESC options menu (`EnhancedGameEngine`, `GameMenu`, `EnhancedSettings`)
+In `neosc_enhanced` ESC opens the same options menu on every screen (main menu, gameflow, conversations, flight); ALT+O opens it on
+the DISPLAY page, and a joystick button can be bound to OPTIONS MENU. It replaces the game's own CONFIGURATION panel (the old
+ALT+O panel), whose flight options are now the GAMEPLAY page. The menu picture is 480x300 and covers 88 % of the window height at a
+whole-number scale; the main page and the confirmations use double size text. `EnhancedGameEngine` replaces the activity loop of
+`GameEngine`: while the menu is open the screen below is frozen (its last picture is kept in a texture) and the activity does not
+run, so a flight is paused and sounds are paused. Pages:
+
+- CONTROLS: keyboard key and joystick button, hat or axis for each flight command. Click a cell and press the key or button (or move
+  the axis), right click clears, DEFAULTS restores the core defaults. A key or button moves away from the action that had it. Axes:
+  roll, pitch, throttle lever (10..100 %), rudder, look. Saved to `./assets/bindings.cfg` (`[Input] bindings_file`). Joystick
+  bindings name the device by its index in SDL's list, so they survive a restart.
+- DISPLAY: fullscreen and G-force vision only. The graphics have no options: `EnhancedSettings::load` forces the original game's
+  graphics at their highest (8x MSAA, falling back to none if the card has no 8x; vsync, fog, 160 km view distance, clouds,
+  gouraud terrain and objects, textures, highest level of detail) and switches every HD addition off whatever `config.ini` holds:
+  HD F-16 model and its thrust flame, HD runways, terrain detail, water waves and splashes, sunlit clouds, the 3D cockpit, the HD
+  cockpit images (`hd_textures`). The code for those is still there; only the switches are fixed.
+- SOUND: music, effects and speech switches (the game's AUDIO screen) and music, effects and engine volume.
+- GAMEPLAY, five tabs: SKILL (ROOKIE / VETERAN / ACE presets, which set the enemy skill and the options of the game's own presets,
+  and a reset to the original values), FLIGHT (stalls, easy landings, midair collisions, show weapons, inverted stick pitch,
+  throttle range), WEAPONS (unlimited ammunition, easy gun hits, targeting options), COCKPIT (pitch ladder, tapes, sun glare, G
+  effects, radars) and CAMERAS (the camera options, mouse orbit and its inversion). They are the game's `SCGameOptions`, kept in
+  `config.ini`; when the menu closes `EnhancedStrike::applyOptions` hands them to the flight in progress.
+- Depending on the screen: SKIP SCENE / SKIP CONVERSATION / CLOSE NAV MAP / EXIT TO MAIN MENU (what ESC did there before), and in a
+  flight QUIT MISSION (asks first). QUIT GAME asks first.
+
+### VKB sticks
+`applyVkbProfile` (`EnhancedGameEngine.cpp`) finds a VKB Gunfighter and a VKB Sim Gladiator NXT by the name SDL gives them and binds
+the Gunfighter's X axis to roll and Y to pitch, the Gladiator's Y axis to the throttle and X (strafe) to the rudder. It runs at every
+start, so the USB order does not matter, until an axis is assigned by hand in CONTROLS (`[Input] joystick_profile = custom`);
+DEFAULTS in CONTROLS brings it back.
+
+Every change is applied at once (`EnhancedSettings::apply`, and `EnhancedStrike::syncSettings` every frame of a flight) and written
+to `./assets/config.ini` (a copy `config.ini.bak` is made on the first save).
+
+`src/executables/menu_check` is a headless test: it runs the real game loop in a hidden window with the dummy audio driver and a
+scripted input (ESC, clicks at fixed positions of the 480x300 picture, key presses), flies MISN-1A, checks menu state, settings,
+bindings and the activity stack, and writes screenshots to `menu_shots/`. Run it from a folder with `./SC.DAT` and `./assets`; it
+changes that folder's `config.ini` and `bindings.cfg`.
 
 `GameUI` is a small immediate-mode UI in the look of the main menu: a panel of any size cut from the silver board of
 `MAINMENU.PAK` (corners and edges from its clean margins), bevelled buttons with free text in `OPTFONT.SHP`, labels with whole-number
-scaling and a cursor. It draws into a 320x200 palette picture (main menu palette), uploads it as one texture and draws it over the
+scaling and a cursor. It draws into a 480x300 palette picture (main menu palette), uploads it as one texture and draws it over the
 finished frame. `NEOSC_UI_SHEET=NAME` shows all images of `DATA\FONTS\NAME.SHP` in the dialog (debug aid to look at the game's own UI art).
 
-## Options screen (ALT+O, `OptionsPanel`)
-ALT+O pauses the mission and opens a panel with the switches of the enhanced module: "Enhanced Water" (`water_splash` and `water_waves`), "Enhanced Terrain Textures" (`terrain_detail`), "Enhanced Cockpit"
-(`cockpit = 3d`, with the cockpit glass) "Enhanced Outside Camera" (`camera_mouse_orbit`, mouse orbit of the external cameras) and "Enhanced F-16 Model" (`enhanced_f16_model`: the OBJ airframe from `assets/models` and the thrust dependent exhaust flame, off = original model and flame; `EnhancedEntity` keeps both geometries and swaps them at run time). A click
-flips the switch at once and writes it to `./assets/config.ini` (a copy `config.ini.bak` is made on the first save). ESC or CLOSE leaves.
 
 ## Pacific Strike enhanced (`neops_enhanced`)
 `src/executables/ps_enhanced` builds `neops_enhanced`: Pacific Strike like `neops`, but with the `EnhancedRenderer` and the `EnhancedScreen`, so the

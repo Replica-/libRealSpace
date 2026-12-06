@@ -183,6 +183,10 @@ protected:
     bool gun_firing{false};
 public:
     std::unordered_map<std::string, std::unordered_map<std::string, uint16_t>> system_health;
+    // IDA sub_43D9B: the named system has taken all its points (false when the aircraft has no such system)
+    bool systemDestroyed(const std::string &name) const;
+    // IDA sub_43D43: the named system has taken any damage
+    bool systemDamaged(const std::string &name) const;
     short alive;
     unsigned int status;
     float flare_timer{0.0f};
@@ -301,6 +305,8 @@ public:
     float elevator{0.0f};
     RSArea *area{nullptr};
     bool infinite_ammo{false};
+    // SHOW WEAPONS option (byte_72357, sub_9F92A): the player's stores are drawn on the hardpoints only when it is on
+    bool show_stores{true};
     float lift{0.0f};
     std::vector <SCWeaponLoadoutHardPoint *> weaps_load;
     std::vector <SCSimulatedObject *> weaps_object;
@@ -310,6 +316,10 @@ public:
     bool takeoff{false};
     bool landed{false};
     bool crached{false};
+    // damage at 80% of the JINF destruction threshold: the plane trails smoke while it still flies (sub_9D910)
+    bool damaged_smoking{false};
+    // the aircraft blew up at once when it was destroyed (JINF explode chance): no fall, no ejection
+    bool blown_up{false};
     bool ejected{false};
     float pitch{0.0f};
     float roll{0.0f};
@@ -331,7 +341,12 @@ public:
     ~SCPlane();
     virtual void init();
     virtual Vector3D worldVelocity();
+    // fuel the current throttle would burn in this many seconds (autopilot jump, IDA sub_49242)
+    virtual void burnFuelFor(float seconds) { (void) seconds; }
     float indicatedAirspeed();
+    // load factor needed to pull out of the current dive before the ground (sub_46889 / sub_466BC):
+    // v^2 (1 - cos g) / (9.8 h) + cos g, g = dive angle; 0 when climbing, 2000 at or under the ground
+    float pullOutLoadFactor();
     virtual int isOnRunWay();
     void SetThrottle(int throttle);
     int GetThrottle();
@@ -365,6 +380,12 @@ public:
     // Visualisation de la trajectoire projetée
     void RenderWeaponTrajectories();
     Vector3D getWeaponIntialVector(float speedFactor);
+    // world velocity from the last step's displacement, and the nose-up axis of the ptw matrix
+    Vector3D worldVelocity() const {
+        return {(this->x - this->last_px) * this->tps, (this->y - this->last_py) * this->tps,
+                (this->z - this->last_pz) * this->tps};
+    }
+    Vector3D upAxis() const { return {this->ptw.v[1][0], this->ptw.v[1][1], this->ptw.v[1][2]}; }
     bool kinematicMode() const { return kinematic_mode; }
     int GetFuel() const { return fuel; }
     virtual float forwardSpeedPerTick() { return vz; }

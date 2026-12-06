@@ -35,85 +35,51 @@ void SCZone::onAction(void){
     }
 }
 
-bool  SCZone::isActive(std::unordered_map<uint8_t, bool> *requierd_flags) {
+// Requirement list of a clickable sprite, as in the original (OPTTEST 05b3:011B): the result starts true and a latch
+// starts clear. op 0 fails when the flag is set and op 1 when it is clear, unless the latch is on; both then clear the
+// latch. op 2 turns the latch on when the flag is clear, op 3 when it is set, so a holding op 2/3 waives the next 0/1
+// test. Other ops are ignored, and a flag that was never set counts as clear.
+bool SCZone::isActive(std::unordered_map<uint8_t, bool> *requierd_flags) {
     if (this->sprite == nullptr || this->sprite->requ == nullptr) {
         this->active = true;
         return this->active;
     }
-    bool isActive = true;
-    bool nextOpIsOr = false;
-    bool isFirst = true;
-    for (auto requ_flag: *this->sprite->requ) {
+    auto flagSet = [requierd_flags](uint8_t index) {
+        auto found = requierd_flags->find(index);
+        return found != requierd_flags->end() && found->second;
+    };
+    bool result = true;
+    bool latch = false;
+    for (auto requ_flag : *this->sprite->requ) {
+        const bool set = flagSet((uint8_t)requ_flag->value);
         switch (requ_flag->op) {
-            case 0:
-                if (requierd_flags->find(requ_flag->value) != requierd_flags->end()) {
-                    if (isFirst) {
-                        isActive = !requierd_flags->at(requ_flag->value);
-                        isFirst = false;
-                    } else {
-                        if (nextOpIsOr) {
-                            isActive = isActive || !requierd_flags->at(requ_flag->value);
-                        } else {
-                            isActive = isActive && !requierd_flags->at(requ_flag->value);
-                        }
-                    }
-                    nextOpIsOr = false;
-                }
-                break;
-            case 1:
-                if (requierd_flags->find(requ_flag->value) != requierd_flags->end()) {
-                    if (isFirst) {
-                        isActive = requierd_flags->at(requ_flag->value);
-                        isFirst = false;
-                    } else {
-                        if (nextOpIsOr) {
-                            isActive = isActive || requierd_flags->at(requ_flag->value);
-                        } else {
-                            isActive = isActive && requierd_flags->at(requ_flag->value);
-                        }
-                    }
-                    nextOpIsOr = false;
-                }
-                break;
-            case 2:
-                if (requierd_flags->find(requ_flag->value) != requierd_flags->end()) {
-                    if (isFirst) {
-                        isActive = !requierd_flags->at(requ_flag->value);
-                        isFirst = false;
-                    } else {
-                        if (nextOpIsOr) {
-                            isActive = isActive || !requierd_flags->at(requ_flag->value);
-                        } else {
-                            isActive = isActive && !requierd_flags->at(requ_flag->value);
-                        }
-                    }
-                    nextOpIsOr = true;
-                }
-                break;
-            case 3:
-                if (requierd_flags->find(requ_flag->value) != requierd_flags->end()) {
-                    if (isFirst) {
-                        isActive = requierd_flags->at(requ_flag->value);
-                        isFirst = false;
-                    } else {
-                        if (nextOpIsOr) {
-                            isActive = isActive || requierd_flags->at(requ_flag->value);
-                        } else {
-                            isActive = isActive && requierd_flags->at(requ_flag->value);
-                        }
-                    }
-                    nextOpIsOr = true;
-                }
-                break;
-            default:
-                break;
-        }
-        if (!isActive && !nextOpIsOr) {
-            // Not sure about it
+        case 0:
+            if (set && !latch) {
+                result = false;
+            }
+            latch = false;
+            break;
+        case 1:
+            if (!set && !latch) {
+                result = false;
+            }
+            latch = false;
+            break;
+        case 2:
+            if (!set) {
+                latch = true;
+            }
+            break;
+        case 3:
+            if (set) {
+                latch = true;
+            }
+            break;
+        default:
             break;
         }
     }
-    this->active = isActive;
+    this->active = result;
     return this->active;
 }
 void SCZone::draw(void) {

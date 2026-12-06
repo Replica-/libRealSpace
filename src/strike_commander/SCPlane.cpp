@@ -469,8 +469,10 @@ void SCPlane::ShootWithPrediction(int weapon_hard_point_id, SCMissionActors *tar
     weap->weight = this->weaps_load[weapon_hard_point_id]->objct->weight_in_kg;
     weap->target = target;
     
-    // Décrémenter le nombre d'armes disponibles
-    this->weaps_load[weapon_hard_point_id]->nb_weap--;
+    // Décrémenter le nombre d'armes disponibles (not with UNLIMITED AMMO, byte_72358 in sub_3E744)
+    if (!this->infinite_ammo) {
+        this->weaps_load[weapon_hard_point_id]->nb_weap--;
+    }
     
     // Ajouter à la liste des objets simulés
     this->weaps_object.push_back(weap);
@@ -663,6 +665,10 @@ void SCPlane::init() {
 }
 
 void SCPlane::Simulate() {
+    // blown up in the air (kill handler raw 0xa5ff0): nothing left to fly or draw
+    if (this->blown_up) {
+        return;
+    }
     int itemp;
     float elevtemp = 0.0f;
 
@@ -1320,6 +1326,10 @@ void SCPlane::getPosition(Point3D *position) {
  * 
  */
 void SCPlane::Render() {
+    // blown up in the air (kill handler raw 0xa5ff0): nothing left to fly or draw
+    if (this->blown_up) {
+        return;
+    }
     
     if (this->object != nullptr) {
         Vector3D pos = {
@@ -1332,6 +1342,9 @@ void SCPlane::Render() {
         };
         std::vector<std::tuple<Vector3D, RSEntity*>> weapons;
         for (auto weaps:this->weaps_load) {
+            if (!this->show_stores) {
+                break;
+            }
             float decy=0.5f;
             if (weaps == nullptr) {
                 continue;  
@@ -1375,6 +1388,17 @@ void SCPlane::Render() {
 void SCPlane::updateSmoke() {
     int rate = this->tps > 0 ? this->tps : 25;
     float dt = 1.0f / (float)rate;
+    if (this->object->alive && this->damaged_smoking && !this->on_ground) {
+        RSEntity *entity = this->object->entity;
+        if (this->smoke_set->getModel() != entity->fall_smoke) {
+            this->smoke_set->setModel(entity->fall_smoke);
+        }
+        Vector3D position = {this->x, this->y, this->z};
+        Vector3D orientation = {tenthOfDegreeToRad(this->yaw + 900), tenthOfDegreeToRad(this->pitch),
+                                -tenthOfDegreeToRad(this->roll)};
+        Vector3D local = {entity->smoke.x, entity->smoke.y, entity->smoke.z};
+        this->smoke_set->emitTrail(smokeEmissionPoint(position, orientation, local), this->worldVelocity(), dt);
+    }
     if (this->object->alive == false) {
         RSEntity *entity = this->object->entity;
         if (!this->smoke_falling) {
@@ -1707,6 +1731,10 @@ void SCPlane::InitLoadout() {
     for (int i=0; i < this->weaps_load.size(); i++) {
         this->weaps_load[i] = nullptr;
     }
+    // chaff and flares come from the WEAP form's DCOY chunk (sub_9F07F), none without it (MiG-21, Su-27, Mirage,
+    // Tornado... in their own files, M21LOADA, TU20LOAD); before, every aircraft had 30 of each
+    this->chaffs = this->object->entity->decoy_chaff;
+    this->flares = this->object->entity->decoy_flare;
     std::unordered_map<int, std::vector<int>> weap_map = {
         {ID_20MM, {0}},
         {ID_AIM9J, {4, 1, 2}},
@@ -1814,6 +1842,9 @@ void SCPlane::renderPlaneLined() {
         };
         std::vector<std::tuple<Vector3D, RSEntity*>> weapons;
         for (auto weaps:this->weaps_load) {
+            if (!this->show_stores) {
+                break;
+            }
             float decy=0.5f;
             if (weaps == nullptr) {
                 continue;  
@@ -2018,6 +2049,11 @@ void SCPlane::onPlaneKinematic(const PlaneKinematicEvent &event) {
     if (event.plane != this) {
         return;
     }
+    if (event.engaged && (!std::isfinite(event.velocity.x) || !std::isfinite(event.velocity.y) ||
+                          !std::isfinite(event.velocity.z) || !std::isfinite(event.yaw) || !std::isfinite(event.pitch))) {
+        printf("NAN kinematic event: v=(%f %f %f) yaw=%f pitch=%f roll=%f set_position=%d\n", event.velocity.x,
+               event.velocity.y, event.velocity.z, event.yaw, event.pitch, event.roll, (int) event.set_position);
+    }
     this->kinematic_mode = event.engaged;
     this->kinematic_velocity = event.velocity;
     this->kinematic_yaw = event.yaw;
@@ -2066,6 +2102,23 @@ Vector3D SCPlane::worldVelocity() {
     return Vector3D(this->x - this->last_px, this->y - this->last_py, this->z - this->last_pz) * rate;
 }
 
+float SCPlane::pullOutLoadFactor() {
+    Vector3D velocity = this->worldVelocity();
+    float speed = velocity.Length();
+    if (velocity.y >= 0.0f || speed <= 0.0f) {
+        return 0.0f;
+    }
+    float height = this->y - this->groundlevel;
+    if (height <= 0.0f) {
+        return 2000.0f;
+    }
+    float dive = asinf((std::min)(-velocity.y / speed, 1.0f));
+    float pull = 1.0f - cosf(dive);
+    if (pull <= 0.0f) {
+        return 0.0f;
+    }
+    return speed * speed * pull / (9.8f * (std::max)(height, 1.0f)) + cosf(dive);
+}
 float SCPlane::indicatedAirspeed() {
     float altitude = (std::max)(0.0f, this->y);
     float sigma = powf((std::max)(0.0f, 1.0f - 2.2558e-5f * altitude), 4.2559f);
@@ -2113,4 +2166,44 @@ void SCPlane::DeployCountermeasure(bool chaff) {
     decoy_obj->vz = velocity.z;
     decoy_obj->lifetime_left = decoy->decoy_lifetime;
     this->weaps_object.push_back(decoy_obj);
+}
+
+bool SCPlane::systemDestroyed(const std::string &name) const {
+    if (this->object == nullptr || this->object->entity == nullptr) {
+        return false;
+    }
+    for (auto &zone : this->object->entity->sysm) {
+        auto it = zone.second.find(name);
+        if (it == zone.second.end() || it->second == 0) {
+            continue;
+        }
+        auto hz = this->system_health.find(zone.first);
+        if (hz == this->system_health.end()) {
+            return false;
+        }
+        auto hs = hz->second.find(name);
+        return hs != hz->second.end() && hs->second == 0;
+    }
+    return false;
+}
+
+bool SCPlane::systemDamaged(const std::string &name) const {
+    if (this->object == nullptr || this->object->entity == nullptr) {
+        return false;
+    }
+    for (auto &zone : this->object->entity->sysm) {
+        auto it = zone.second.find(name);
+        if (it == zone.second.end()) {
+            continue;
+        }
+        auto hz = this->system_health.find(zone.first);
+        if (hz == this->system_health.end()) {
+            continue;
+        }
+        auto hs = hz->second.find(name);
+        if (hs != hz->second.end() && hs->second < it->second) {
+            return true;
+        }
+    }
+    return false;
 }

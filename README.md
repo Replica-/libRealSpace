@@ -39,6 +39,34 @@ A cross-platform open-source project aimed at recreating the RealSpace engine or
 - Performance profiling and monitoring
 - Asset browser and inspector
 
+## Programs
+
+| Target | What it is |
+| --- | --- |
+| `neosc` | Strike Commander (the original game's remake) |
+| `neosc_enhanced` | the same with the extras of `src/enhanced`: the ESC options menu (controls, sound, gameplay), effects, VKB joystick setup |
+| `neops`, `neops_enhanced` | Pacific Strike |
+| `debugger` | ImGui debugger and a scripted autotest (`--headless --autotest SCRIPT.txt MISN-XX.IFF`) |
+| `campaign_check` | headless campaign and mission checker (`--mission MISN-XX --strike`), see `src/executables/campaign_check` |
+| `menu_check` | headless test of the ESC menu of `neosc_enhanced`, with screenshots |
+
+Run the tests headless and silent: `SDL_AUDIODRIVER=dummy`, and the debugger's `--headless` switch (hidden window).
+
+### Accuracy against the original
+
+The flight model, AI, collisions, weapons and mission scripts are checked against a disassembly of the original `STRIKE.EXE`
+(`doc/decomp`). Recent work: the terrain patch limit that keeps wingmen from crashing into distant hills, the original's
+collision part test for bombs (box, sphere and line parts, tilted vehicles, the bomb's own orientation) and its collision
+broad phase. Each change is checked with `campaign_check`, which flies the campaign's missions without a window.
+
+### Options and graphics
+
+In `neosc_enhanced`, ESC opens one options menu everywhere: CONTROLS (keyboard and joystick assignment), DISPLAY, SOUND and
+GAMEPLAY (the game's flight options in five tabs). In flight, the standard `neosc` also opens its own CONFIGURATION panel with
+ESC (as ALT+O does). The graphics have no options: the original game's graphics are always at their highest detail and the HD
+additions of the enhanced build (HD F-16 model and flame, HD runways, terrain detail, water, sunlit clouds, 3D cockpit) are off.
+A VKB Gunfighter (roll, pitch) and a VKB Sim Gladiator NXT (throttle, rudder) are set up by name; see `src/enhanced/README.md`.
+
 ## Platform Support
 - Windows
 - Linux

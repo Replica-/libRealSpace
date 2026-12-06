@@ -147,6 +147,11 @@ protected:
     
     std::vector<uint8_t> FADE;
 
+public:
+    // FADE chunk: G effect and sun glare values (read by SCStrike::updateGEffects)
+    const std::vector<uint8_t> &fadeData() const { return FADE; }
+
+protected:
     // Chunks du FORM CKPT ; Pacific Strike a les siens (PSCockpitDef).
     virtual void parseCKPT(uint8_t* data, size_t size);
     void parseINFO(uint8_t* data, size_t size);

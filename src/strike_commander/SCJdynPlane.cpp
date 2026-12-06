@@ -84,6 +84,10 @@ SCJdynPlane::~SCJdynPlane() {
 
 }
 void SCJdynPlane::Simulate() {
+    // blown up in the air (kill handler raw 0xa5ff0): nothing left to fly or draw
+    if (this->blown_up) {
+        return;
+    }
     int itemp;
     float elevtemp = 0.0f;
     float dt = GameTimer::getInstance().getDeltaTime();

@@ -29,6 +29,8 @@ public:
     
     // Vérifie si l'application doit se terminer
     bool shouldQuit() const { return m_quit; }
+    // Alt+Enter: borderless fullscreen at the desktop resolution <-> a resizable window
+    void toggleFullscreen();
     
     // État du clavier
     bool isKeyPressed(SDL_Scancode key) const;

@@ -182,6 +182,21 @@ enum prog_op {
     OP_PACIFY_TARGET = 190,
     OP_SET_OBJ_PATROL_POSITION = 191,
     OP_SELECT_FLAG_208 = 208,
+    // Opcodes of the original interpreter (STRIKE.EXE 4c6a:02aa) that the mission data uses
+    OP_MOVE_RANDOM_TO_WORK_REGISTER = 0x15,
+    OP_ADD_VALUE_TO_WORK = 0x20,
+    OP_ADD_FLAG_TO_WORK = 0x21,
+    OP_SUB_VALUE_FROM_WORK = 0x24,
+    OP_SUB_FLAG_FROM_WORK = 0x25,
+    OP_AND_FLAG_WITH_WORK = 0x2B,
+    OP_MUL_FLAG_WITH_WORK = 0x2F,
+    OP_BRANCH_IF_LESS_EQUAL = 0x4C,
+    OP_GOTO = 0x4E,
+    OP_IF_SCENE_ENABLED = 0x82,
+    OP_SET_OBJ_ATTACK_AREA = 0xAC,
+    OP_SET_PATROL_ALTITUDE = 0xB1,
+    OP_SET_PATROL_SPEED = 0xB2,
+    OP_SET_ESCORT_OF = 0xB5,
 };
 
 static std::unordered_map<prog_op, std::string> prog_op_names = {

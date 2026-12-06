@@ -46,7 +46,7 @@ void EnhancedScreen::init(int width, int height, bool fullscreen){
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
 
     // [Video] msaa: 0 = off (default), 2/4/8 = multisample anti-aliasing of the window framebuffer
-    int msaa = Config::getInstance().getInt("Video", "msaa", 0);
+    int msaa = 8; // graphics always at their highest; falls back to none below if the card has no 8x
     if (msaa > 1) {
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, msaa);
@@ -54,7 +54,8 @@ void EnhancedScreen::init(int width, int height, bool fullscreen){
 
     SDL_WindowFlags window_flags = (SDL_WindowFlags)(SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
     if (fullscreen) {
-        window_flags = (SDL_WindowFlags)(SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI);
+        // borderless fullscreen at the desktop resolution: no display mode change, sharp on any monitor
+        window_flags = (SDL_WindowFlags)(SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI);
     }
 
     // 3. UNE seule création de fenêtre

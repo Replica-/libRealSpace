@@ -12,6 +12,58 @@
 #include "precomp.h"
 #include "../engine/SCPanel.h"
 
+// STRIKE.EXE options record (bytes 0x72354.. of this listing; OPTIONS.CFG / OPTDFLT.CFG from file offset 0x15). Each
+// option button of the CONFIGURATION panel points at one byte of it (sub_90097, sub_92E60, sub_93295, sub_93BA5:
+// [button+1Eh] = record + 64h..7Ah). Kept in config.ini, [Options] (easy landings and difficulty keep their
+// [Gameplay] keys).
+class SCGameOptions {
+public:
+    enum Id {
+        STALLS,             // +64h byte_72354, flight model departures (sub_4812B)
+        EASY_LANDINGS,      // +65h byte_72355, the player's touchdowns always hold (loc_49050)
+        MIDAIR_COLLISIONS,  // +66h byte_72356
+        SHOW_WEAPONS,       // +67h byte_72357
+        UNLIMITED_AMMO,     // +68h byte_72358, weapon system (sub_3E744)
+        EASY_GUN_HITS,      // +69h byte_72359
+        SMART_TARGETING,    // +6Ah byte_7235A, target search (sub_3F8C0)
+        AA_RADAR_360,       // +6Bh byte_7235B, air radar (sub_1CF64)
+        SMART_RADAR,        // +6Ch byte_7235C
+        TARGET_LOCK_360,    // +6Dh byte_7235D
+        SMART_RAW_SCOPE,    // +6Eh byte_7235E, ground radar
+        LADDER,             // +71h byte_72361
+        TAPES,              // +72h byte_72362
+        AUTO_TARGET,        // +73h byte_72363
+        G_EFFECTS,          // +74h byte_72364
+        SUN_GLARE,          // +75h byte_72365
+        WEAPON_CAMERA,      // +77h byte_72367
+        VICTIM_VIEW,        // +78h byte_72368
+        TERRAIN_GUN_CAMERA, // +79h byte_72369
+        AUTO_SWITCHING,     // +7Ah byte_7236A
+        // +76h byte_72366: the airspeed tape reads calibrated airspeed (HUD tag CALA "C") instead of true airspeed
+        // ("T"). No button: the S key toggles it in flight (sub_13100, command 1Fh). Last so the debug scripts'
+        // numeric ids stay the same.
+        CALIBRATED_AIRSPEED,
+        // AUDIO screen (sub_9416A: buttons on record +7Bh..+7Eh); set by the original at start-up from the sound
+        // drivers found (sub_27477), not by OPTDFLT.CFG, so DEFAULT leaves them alone.
+        MUSIC,      // +7Bh byte_7236B, Alt+M (sub_26F7E case 32h)
+        SOUND_FX,   // +7Ch byte_7236C, Alt+S (case 1Fh); every SoundFX play / stop tests it (sub_5A906 / sub_5A95E)
+        SPEECH,     // +7Dh byte_7236D, digitized voices: Betty (sub_5AB09) and radio (sub_5AAB2)
+        DIGITAL_FX, // +7Eh byte_7236E, digitized sound effects instead of the SOUNDFX sequences
+        COUNT
+    };
+    static bool get(Id id);
+    static void set(Id id, bool value);
+    // +6Fh word_7235F: 0 ace, 1 veteran, 2 rookie (enemy skills >> n, sub_12FC9)
+    static int difficulty();
+    static void setDifficulty(int level);
+    // ROOKIE / VETERAN / ACE buttons (sub_91B2C / sub_91AE9 / sub_91AA6): level 2 / 1 / 0
+    static void applyPreset(int level);
+    // DEFAULT: the shipped OPTDFLT.CFG values
+    static void resetDefaults();
+    // sub_53D92: realism factor in 1/256 applied to kill points, 256 less a fixed amount per easy option, floored at 0
+    static int realism();
+};
+
 class SCFlightOptions {
 public:
     enum Screen {
@@ -23,10 +75,17 @@ public:
         SCREEN_CAMERAS,
         SCREEN_AUDIO,
         SCREEN_EXIT_GAME,
+        // Alt+X (sub_26F7E case 2Dh -> sub_27F9E): FONTS\CHKEXIT.SHP, "exit to DOS?" with YES / NO
+        SCREEN_CHKEXIT,
         SCREEN_TOTAL
     };
+    // exit_choice of a YES in the Alt+X dialog: sub_26F7E sets byte_6E345, which unwinds the game back to DOS
+    static const int EXIT_TO_DOS = 99;
 
     bool is_open{ false };
+    // EXIT GAME dialog (STRIKE.EXE end-of-flight dialog, raw 0x9d500): RESTART -> exit 6 (the mission restarts),
+    // ABORT -> exit 4, CONTINUE -> exit 1; 0 while nothing was chosen. Read and cleared by SCStrike.
+    int exit_choice{ 0 };
     // Terrain du vol en cours (TERRAIN GOURAUD), donné par SCStrike à l'ouverture.
     RSArea *area{ nullptr };
 
@@ -49,6 +108,10 @@ public:
     void init();
     // Ouvre le panneau sur l'écran principal.
     void open();
+    void openExitConfirm();
+    // the Alt+X dialog's keys (sub_6C946 hotkeys): Y = YES, N or Esc = NO
+    void checkKeys(Keyboard *keyboard);
+    void answerExitConfirm(bool yes);
     // Souris sur les boutons de l'écran affiché (SCPanel::checkButtons).
     void checkButtons();
     // Bandeau, fond et boutons de l'écran affiché.
@@ -158,8 +221,7 @@ private:
         FLIGHT_STALLS_DOWN = 37,
         FLIGHT_EXIT_UP = 38,
         FLIGHT_EXIT_DOWN = 39,
-        FLIGHT_CALIBRATE_JOYSTICK_UP = 40,
-        FLIGHT_CALIBRATE_JOYSTICK_DOWN = 41,
+        // 40 / 41: the CALIBRATE JOYSTICK button, removed
     };
     // GAMEOPT.SHP
     enum GameplayImage {
@@ -238,6 +300,7 @@ private:
         RLEShape title;
         SCPanel panel;
         bool loaded{ false };
+        bool has_title{ true };
     };
     OptionsScreen screens[SCREEN_TOTAL];
     Screen current{ SCREEN_MAIN };
@@ -255,6 +318,23 @@ private:
     std::vector<SCToggleButton *> hazing_buttons;
     static const int HAZING_DISTANCES[5];
 
+    // Option buttons of FLIGHT, GAMEPLAY, COCKPIT and CAMERAS, each bound to one byte of the options record, and the
+    // ROOKIE / VETERAN / ACE buttons (shown pressed when the difficulty word matches).
+    std::vector<std::pair<SCToggleButton *, SCGameOptions::Id>> option_buttons;
+    std::vector<SCToggleButton *> preset_buttons;
+    void addOptionButton(Screen screen, int x, int y, int width, int height, int up, int down, SCGameOptions::Id id);
+    void onOption(SCGameOptions::Id id);
+    void onPreset(int level);
+    void onDefault();
+    void refreshOptions();
+
+public:
+    // Called after an option changed, so the flight in progress can apply it (set by SCStrike).
+    std::function<void()> on_options_changed;
+    // debug: open a sub-screen directly
+    void showScreen(Screen screen) { this->goTo(screen); }
+
+private:
     void onSave();
     void onTerrainGouraud();
     void onObjectGouraud();
@@ -273,7 +353,9 @@ private:
     static const int HAZING_DOWN_IMAGES[5];
 
     void loadScreen(Screen screen, const char *file);
+    void loadExitConfirm();
     void drawDetailPreview(FrameBuffer *frameBuffer);
+    void coverJoystickPlate(FrameBuffer *frameBuffer);
     void drawPreviewImage(FrameBuffer *frameBuffer, int image);
     SCButton *addButton(Screen screen, int x, int y, int width, int height, int up, int down,
                         std::function<void()> action);
@@ -281,6 +363,7 @@ private:
                                     std::function<void()> action);
     void goTo(Screen screen);
     void requestClose();
+    void chooseExit(int code);
     // Bouton posé, sans action pour l'instant.
     void noAction();
 };

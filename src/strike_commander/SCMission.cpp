@@ -10,7 +10,9 @@ SCMission::SCMission() {
     this->last_tick = 0;
     this->tick_counter = 0;
     this->tps = 0;
-    this->digital_fx = Config::getInstance().getBool("Sound", "digital_fx", false);
+    this->digital_fx = SCGameOptions::get(SCGameOptions::DIGITAL_FX);
+    this->music_applied = SCGameOptions::get(SCGameOptions::MUSIC);
+    this->sound_applied = SCGameOptions::get(SCGameOptions::SOUND_FX);
 }
 SCMission::SCMission(std::string mission_name, std::unordered_map<std::string, RSEntity *> *objCache) {
     this->camera_director = new SCCameraDirector();
@@ -20,6 +22,9 @@ SCMission::SCMission(std::string mission_name, std::unordered_map<std::string, R
     this->last_tick = 0;
     this->tick_counter = 0;
     this->tps = 0;
+    this->digital_fx = SCGameOptions::get(SCGameOptions::DIGITAL_FX);
+    this->music_applied = SCGameOptions::get(SCGameOptions::MUSIC);
+    this->sound_applied = SCGameOptions::get(SCGameOptions::SOUND_FX);
     this->loadMission();
     subscription_id = this->messageBus.subscribeEvent(std::bind(&SCMission::onEvent, this, std::placeholders::_1));
 }
@@ -53,7 +58,79 @@ void SCMission::cleanup() {
     }
     this->waypoints.clear();
     this->waypoints.shrink_to_fit();
+    for (auto &ejection : this->ai_ejections) {
+        delete ejection.seat;
+        delete ejection.chute;
+    }
+    this->ai_ejections.clear();
     this->messageBus.reset();
+}
+
+// Autopilot on the player's OBJ_LAND nav point (STRIKE.EXE sub_7A79E case 0xA2 -> sub_7A054 mode 1): after the jump
+// to the approach point, the player gets the same landing behaviour as the AI (start sub_75746, tick sub_75C18):
+// placed on the approach, flown down the glide path to the touchdown spot, rolled out and stopped.
+bool SCMission::startPlayerAutoland(uint8_t approach, uint8_t touchdown) {
+    SCMissionActors *p = this->player;
+    if (p == nullptr || p->plane == nullptr || p->profile == nullptr || this->player_autoland != nullptr) {
+        return false;
+    }
+    if (p->pilot == nullptr) {
+        p->pilot = new SCPilot();
+        p->pilot->actor = p;
+        p->pilot->plane = p->plane;
+    }
+    this->player_autoland = new SCAIBrain(p);
+    // LandingBehavior start (raw 0x7c518): the player's automatic landing costs 35 points
+    this->kill_score -= 35.0f;
+    this->autoland_approach = approach;
+    this->autoland_touchdown = touchdown;
+    if (p->plane->GetWheel() == 0) {
+        p->plane->SetWheel();
+    }
+    printf("MISSION: atterrissage automatique, approche %d, toucher %d\n", approach, touchdown);
+    return true;
+}
+
+// An AI pilot who bails out leaves the jet on an ejection seat (sub_A6DF2: the EJEC object named by the jet, launched
+// along the jet's up axis), then the seat is replaced by a parachute (loc_4F351), like the player's own ejection.
+void SCMission::spawnEjection(Vector3D position, Vector3D velocity, Vector3D up) {
+    AIEjection ejection;
+    ejection.seat = new EjectionSeatSimulatedObject();
+    ejection.seat->mission = this;
+    ejection.seat->launch(position, velocity, up);
+    this->ai_ejections.push_back(ejection);
+}
+
+void SCMission::updateEjections(int tps, bool render) {
+    if (tps <= 0) {
+        return;
+    }
+    for (auto &ejection : this->ai_ejections) {
+        if (ejection.seat->alive) {
+            ejection.seat->Simulate(tps);
+            if (render) {
+                ejection.seat->Render();
+            }
+        }
+        if (ejection.chute == nullptr && ejection.seat->alive && ejection.seat->readyForChute()) {
+            // loc_4F412: the chute takes the seat's position and velocity, and the seat is no longer drawn
+            ejection.chute = new EjectedPilotSimulatedObject();
+            ejection.chute->x = ejection.seat->x;
+            ejection.chute->y = ejection.seat->y;
+            ejection.chute->z = ejection.seat->z;
+            ejection.chute->vx = ejection.seat->vx;
+            ejection.chute->vy = ejection.seat->vy;
+            ejection.chute->vz = ejection.seat->vz;
+            ejection.chute->mission = this;
+            ejection.seat->alive = false;
+        }
+        if (ejection.chute != nullptr && ejection.chute->alive) {
+            ejection.chute->Simulate(tps);
+            if (render) {
+                ejection.chute->Render();
+            }
+        }
+    }
 }
 // Cockpit_ReadControlsFrame_8F720 : avions du camp ennemi (+0x50 == 0xFF) -> PilotProfile_RescaleSkillByDifficulty_12FC9,
 // FL, AG, AA du fichier decales a droite de word_7235F (0 = intacts, 1 = moitie, 2 = quart)
@@ -101,6 +178,7 @@ void SCMission::respawnActor(SCMissionActors *actor) {
     actor->team_id = part->team;
     actor->target = nullptr;
     actor->attacker = nullptr;
+    actor->escort_of = nullptr;
     actor->last_hit_by = nullptr;
     actor->weapon_shooted_at_me = nullptr;
     actor->current_target = SCMissionActors::NO_TARGET;
@@ -187,6 +265,11 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
         }
     }
     if (!actor->plane->on_ground) {
+        // spawned in flight: gear up (the pilot no longer raises it by itself once airborne)
+        actor->pilot->CmdGearUp();
+        if (actor->plane->GetWheel() != 0) {
+            actor->plane->SetWheel();
+        }
         actor->plane->SetThrottle(100);
         actor->pilot->target_climb = (int)(part->position.y);
         actor->plane->vz = -20;
@@ -385,6 +468,7 @@ void SCMission::loadMission() {
         actor->profile = nullptr;
         actor->is_active = true;
         actor->is_hidden = false;
+        actor->area_object = true;
         actor->team_id = 255; // by default set it to enemy
         if (area_actor.entity == nullptr) {
             continue;
@@ -474,6 +558,10 @@ void SCMission::startMusic() {
 // SoundFX_PlayOrUpdate : son numérisé de l'effet avec digital_fx, ou quand l'effet n'a pas de séquence XMIDI ; sinon sa
 // séquence XMIDI.
 void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, float distance) {
+    // SOUND FX off (byte_7236C = 0): sub_5A906 starts nothing
+    if (!this->sound_applied) {
+        return;
+    }
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
     if (sound != nullptr && (this->digital_fx || fx < 0)) {
@@ -485,6 +573,9 @@ void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, float
 
 // Effet ponctuel à une position : volume selon la distance à la caméra, même choix que playOrUpdateEffect.
 void SCMission::playEffect(SoundEffectIds id, Vector3D position) {
+    if (!this->sound_applied) {
+        return;
+    }
     float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
@@ -534,6 +625,501 @@ RSEntity * SCMission::LoadEntity(std::string name) {
     }
     return nullptr;
 }
+// The original changes the camp counters at the moment a part is activated (sub_51EDC, not when it was already
+// destroyed), deactivated without being destroyed (sub_5242A) or destroyed (sub_53A94, once per part), and resets
+// them when the player enters a new area (sub_544DC: activated = active undestroyed parts, destroyed = 0). The
+// engine changes those states in many places, so the events are detected here once per frame.
+void SCMission::updateCampCounters(bool reset) {
+    if (reset) {
+        camp_activated[0] = camp_activated[1] = 0;
+        camp_destroyed[0] = camp_destroyed[1] = 0;
+    }
+    for (auto actor : this->actors) {
+        if (actor->area_object) {
+            continue;
+        }
+        int i = campIndex(actor->team_id);
+        if (reset) {
+            actor->camp_counted = actor->is_active && !actor->is_destroyed;
+            if (actor->camp_counted && i >= 0) {
+                camp_activated[i]++;
+            }
+            if (actor->is_destroyed) {
+                actor->camp_destroy_counted = true;
+            }
+            continue;
+        }
+        if (!actor->camp_counted && actor->is_active && !actor->is_destroyed && !actor->camp_destroy_counted) {
+            actor->camp_counted = true;
+            if (i >= 0) {
+                camp_activated[i]++;
+            }
+        } else if (actor->camp_counted && !actor->is_active && !actor->is_destroyed) {
+            actor->camp_counted = false;
+            if (i >= 0) {
+                camp_activated[i]--;
+            }
+        }
+        if (actor->is_destroyed && !actor->camp_destroy_counted) {
+            actor->camp_destroy_counted = true;
+            if (i >= 0) {
+                camp_destroyed[i]++;
+            }
+        }
+    }
+}
+
+void SCMission::areaBlast(const Vector3D &center, int radius, int damage, SCMissionActors *attacker,
+                          SCMissionActors *skip, EntityType weapon_type, RSEntity *expl_obj) {
+    if (radius <= 0 || damage <= 0 || radius > 2000 || attacker == nullptr) {
+        return;
+    }
+    RSEntity blast_entity;
+    std::remove_pointer_t<decltype(blast_entity.wdat)> blast_data;
+    blast_data.damage = (uint16_t) damage;
+    blast_data.radius = (uint16_t) radius;
+    // the blast falls off like a bomb's; the kill is scored under weapon_type
+    blast_entity.entity_type = EntityType::bomb;
+    blast_entity.wdat = &blast_data;
+    SCSimulatedObject blast;
+    blast.obj = &blast_entity;
+    blast.x = center.x;
+    blast.y = center.y;
+    blast.z = center.z;
+    blast.shooter = attacker;
+    blast.mission = this;
+    blast.score_type = weapon_type == EntityType::bomb ? 0 : (int) weapon_type;
+    // the blast object is the explosion model (EXPLODE2...): with no EXTE parts it is one sphere of its EXTE radius
+    blast.part_radius = expl_obj != nullptr && expl_obj->exte_radius > 0.0f ? expl_obj->exte_radius : -1.0f;
+    Vector3D c = center;
+    // copy: a kill can chain into another blast
+    std::vector<SCMissionActors *> in_range;
+    for (auto actor : this->actors) {
+        // the player's actor is never flagged active (its part is not activated by a program), but it is in the
+        // world like any other object and the blast reaches it
+        if (actor == skip || actor->object == nullptr || !actor->object->alive ||
+            (!actor->is_active && actor != this->player) || actor->is_destroyed) {
+            continue;
+        }
+        float distance = actor->object->position.Distance(&c);
+        if (!(distance <= (float) radius + 100.0f)) {
+            continue;
+        }
+        // the explosion object meets the actor only if the broad phase pairs them
+        float blast_radius = expl_obj != nullptr && expl_obj->exte_radius > 0.0f ? expl_obj->exte_radius : (float) radius;
+        Vector3D actor_pos = actor->plane != nullptr ? actor->plane->position : actor->object->position;
+        if (!this->broadPhasePair(c, blast_radius, actor_pos, collisionRadius(actor->object->entity))) {
+            continue;
+        }
+        // The blast acts through the collision pass (sub_441DC, damage asked by the pair handlers loc_383DF /
+        // sub_9C9A0, one pass only): it reaches an object only when the two EXTE spheres overlap, the explosion
+        // model's radius plus the object's (model +10h). The damage radius R only scales the damage.
+        if (expl_obj != nullptr && expl_obj->exte_radius > 0.0f && actor->object->entity != nullptr) {
+            float target_radius = actor->object->entity->exte_radius;
+            if (target_radius <= 0.0f) {
+                BoudingBox *bb = actor->object->entity->GetBoudingBpx();
+                if (bb != nullptr) {
+                    target_radius = (std::max)((std::max)(fabsf(bb->min.x), fabsf(bb->max.x)),
+                                               (std::max)(fabsf(bb->min.z), fabsf(bb->max.z)));
+                }
+            }
+            if (distance >= expl_obj->exte_radius + target_radius) {
+                continue;
+            }
+        }
+        in_range.push_back(actor);
+    }
+    for (auto actor : in_range) {
+        if (actor->object->alive) {
+            printf("BLAST r=%d dmg=%d obj=%s exte=%.0f hits %s#%d at %.0f\n", radius, damage,
+                   expl_obj != nullptr ? expl_obj->name.c_str() : "-", expl_obj != nullptr ? expl_obj->exte_radius : -1.0f,
+                   actor->actor_name.c_str(), actor->actor_id, actor->object->position.Distance(&c));
+            actor->hasBeenHit(&blast, attacker);
+        }
+    }
+    blast_entity.wdat = nullptr;
+}
+
+float SCMission::collisionRadius(RSEntity *model) {
+    if (model == nullptr) {
+        return 0.0f;
+    }
+    if (model->exte_radius > 0.0f) {
+        return model->exte_radius;
+    }
+    BoudingBox *bb = model->GetBoudingBpx();
+    if (bb == nullptr) {
+        return 0.0f;
+    }
+    return (std::max)({fabsf(bb->min.x), fabsf(bb->max.x), fabsf(bb->min.y), fabsf(bb->max.y), fabsf(bb->min.z),
+                       fabsf(bb->max.z)});
+}
+
+// The collision pass's broad phase, decoded:
+// - sub_44B39 centres a grid on the player (word_722E6, copied to +80Eh) and enters every collidable object (+4 bit
+//   2) through sub_4479D.
+// - sub_4479D: an object whose model radius (shape +8 -> +10h) is over 256 goes into the "big" list. Any other goes
+//   into cell (cx, cy), cx = clamp((x - px) + 480h, 0, 7FFh) >> 8, the same for y: an 8 x 8 grid of 256-unit cells,
+//   the player in cell (4, 4), and objects farther out clamped into the edge cells.
+// - sub_44917 walks the cells by rows (y), then columns (x). Each object in a cell is paired with every big object,
+//   with the objects after it in its cell, and with the cells to the right (x + 1), below-right (x + 1, y + 1) and
+//   below (y + 1). Nothing pairs a cell with the one below-left: two objects in cells (x, y) and (x + 1, y - 1)
+//   are never tested. Two big objects are never paired either.
+// The original's y is the engine's -z.
+bool SCMission::broadPhasePair(const Vector3D &a, float ra, const Vector3D &b, float rb) const {
+    if (this->player == nullptr || this->player->object == nullptr) {
+        return true;
+    }
+    Vector3D p = this->player->plane != nullptr ? this->player->plane->position : this->player->object->position;
+    bool big_a = ra > 256.0f;
+    bool big_b = rb > 256.0f;
+    if (big_a && big_b) {
+        return false;
+    }
+    if (big_a || big_b) {
+        return true;
+    }
+    auto cell = [](float d) {
+        float v = floorf(d) + 1152.0f;
+        v = (std::clamp)(v, 0.0f, 2047.0f);
+        return (int) v >> 8;
+    };
+    int ax = cell(a.x - p.x);
+    int ay = cell(p.z - a.z);
+    int bx = cell(b.x - p.x);
+    int by = cell(p.z - b.z);
+    int dx = bx - ax;
+    int dy = by - ay;
+    if (abs(dx) > 1 || abs(dy) > 1) {
+        return false;
+    }
+    if (dx * dy == -1) {
+        // the below-left neighbour (x + 1, y - 1) the original never pairs
+        return false;
+    }
+    return true;
+}
+
+// STRIKE.EXE: the player's plane is destroyed at once when it collides in flight with any object that is not a
+// weapon (another aircraft, with the MIDAIR COLLISIONS option on, a building, a ship). The engine has no per-part collision: the test is the player's
+// position inside the other object's box (shrunk a little, as the box ignores the object's heading).
+// Collision test (sub_44DB9 / sub_441DC): when the objects are apart but closing, their closest approach within the
+// frame is tested, so a head-on pass (20 m and more per step) cannot step through the other aircraft. a0 -> a1 and
+// b0 -> b1 are the two objects' moves over the last step; the test is point a inside b's box (shrunk by k) at the
+// end of the step or at the closest approach. A move over 100 m in one step is a jump (autopilot, debugger), not a
+// flight, and gets the end test only.
+bool SCMission::sweptInsideBox(const Vector3D &a0, const Vector3D &a1, const Vector3D &b0, const Vector3D &b1,
+                               BoudingBox *bb, float k) {
+    auto inside = [bb, k](const Vector3D &r) {
+        return r.x >= bb->min.x * k && r.x <= bb->max.x * k && r.y >= bb->min.y * k && r.y <= bb->max.y * k &&
+               r.z >= bb->min.z * k && r.z <= bb->max.z * k;
+    };
+    Vector3D r1 = a1 - b1;
+    if (inside(r1)) {
+        return true;
+    }
+    Vector3D r0 = a0 - b0;
+    Vector3D d = r1 - r0;
+    float dd = d.DotProduct(&d);
+    if (dd <= 0.0f || (a1 - a0).Length() > 100.0f || (b1 - b0).Length() > 100.0f) {
+        return false;
+    }
+    float t = -r0.DotProduct(&d) / dd;
+    if (t <= 0.0f || t >= 1.0f) {
+        return false;
+    }
+    return inside(r0 + d * t);
+}
+
+// Length in seconds of a Creative Voice file: block 1 (sound data: rate byte, codec byte, samples at
+// 1000000 / (256 - rate) Hz) and block 2 (more samples at the last rate). The original waits for the voice channel
+// (sub_5AB2C channel 2) before it delivers the next radio message; the length stands in for that test.
+static float vocSeconds(const MemSound *sound) {
+    if (sound == nullptr || sound->data == nullptr || sound->size < 26) {
+        return 0.0f;
+    }
+    const uint8_t *d = sound->data;
+    size_t pos = d[20] | (d[21] << 8);
+    float seconds = 0.0f;
+    float rate = 0.0f;
+    while (pos + 4 <= sound->size && d[pos] != 0) {
+        uint8_t type = d[pos];
+        size_t len = d[pos + 1] | (d[pos + 2] << 8) | (d[pos + 3] << 16);
+        const uint8_t *body = d + pos + 4;
+        if (type == 1 && len >= 2 && pos + 6 <= sound->size) {
+            rate = 1000000.0f / (float) (256 - body[0]);
+            seconds += (float) (len - 2) / rate;
+        } else if (type == 2 && rate > 0.0f) {
+            seconds += (float) len / rate;
+        }
+        pos += 4 + len;
+    }
+    return seconds;
+}
+
+// sub_1EAC5: a free slot if there is one (8 at most), else the slot with the least time left; 8.0 s of life
+void SCMission::queueRadio(RadioMessages *msg) {
+    if (msg == nullptr) {
+        return;
+    }
+    msg->life = 8.0f;
+    if (this->radio_messages.size() < 8) {
+        this->radio_messages.push_back(msg);
+        return;
+    }
+    size_t oldest = 0;
+    for (size_t i = 1; i < this->radio_messages.size(); i++) {
+        if (this->radio_messages[i]->life < this->radio_messages[oldest]->life) {
+            oldest = i;
+        }
+    }
+    printf("RADIO queue full: \"%s\" replaced by \"%s\"\n", this->radio_messages[oldest]->message.c_str(),
+           msg->message.c_str());
+    delete this->radio_messages[oldest];
+    this->radio_messages[oldest] = msg;
+}
+
+// sub_1EA36 (every slot loses the frame time; at 0 it is dropped, the last slot moving into its place), sub_1EFFE
+// (the message on show for 4.0 s), sub_1EC46 (delivery to the player when nothing is on show and, with SPEECH on, the
+// voice channel is free: the slot with the least time left; it leaves the queue), sub_146A8 (cockpit text time)
+void SCMission::updateRadio(float dt, bool radio_out) {
+    for (size_t i = 0; i < this->radio_messages.size();) {
+        this->radio_messages[i]->life -= dt;
+        if (this->radio_messages[i]->life <= 0.0f) {
+            printf("RADIO dropped unheard: \"%s\"\n", this->radio_messages[i]->message.c_str());
+            delete this->radio_messages[i];
+            this->radio_messages[i] = this->radio_messages.back();
+            this->radio_messages.pop_back();
+        } else {
+            i++;
+        }
+    }
+    if (this->radio_on_show != nullptr) {
+        this->radio_show_left -= dt;
+        if (this->radio_show_left < 0.0f) {
+            delete this->radio_on_show;
+            this->radio_on_show = nullptr;
+            this->radio_show_left = 0.0f;
+        }
+    }
+    if (this->radio_voice_left > 0.0f) {
+        this->radio_voice_left -= dt;
+    }
+    bool voice_busy = SCGameOptions::get(SCGameOptions::SPEECH) && this->radio_voice_left > 0.0f;
+    if (!radio_out && this->radio_on_show == nullptr && !voice_busy && !this->radio_messages.empty()) {
+        size_t oldest = 0;
+        for (size_t i = 1; i < this->radio_messages.size(); i++) {
+            if (this->radio_messages[i]->life < this->radio_messages[oldest]->life) {
+                oldest = i;
+            }
+        }
+        this->radio_on_show = this->radio_messages[oldest];
+        this->radio_messages[oldest] = this->radio_messages.back();
+        this->radio_messages.pop_back();
+        this->radio_show_left = 4.0f;
+        this->radio_voice_left = vocSeconds(this->radio_on_show->sound);
+        printf("RADIO shown: \"%s\" (voice %.1f s, %d waiting)\n", this->radio_on_show->message.c_str(),
+               this->radio_voice_left, (int) this->radio_messages.size());
+    }
+    if (this->cockpit_text_active) {
+        this->cockpit_text_elapsed += dt;
+        if (this->cockpit_text_elapsed > this->cockpit_text_duration) {
+            this->clearCockpitText();
+        }
+    }
+}
+
+// sub_80467: the slot is emptied, then set to the new text with the caller's duration
+void SCMission::showCockpitText(const std::string &text, float seconds) {
+    this->cockpit_text = text;
+    this->cockpit_text_duration = seconds;
+    this->cockpit_text_elapsed = 0.0f;
+    this->cockpit_text_active = true;
+}
+
+void SCMission::clearCockpitText() {
+    this->cockpit_text.clear();
+    this->cockpit_text_duration = 0.0f;
+    this->cockpit_text_elapsed = 0.0f;
+    this->cockpit_text_active = false;
+}
+
+// Generic object hit handler (loc_383DF, every non-aircraft object class): with a partner other than TERRAIN and
+// type byte +3 clear (DAMG 0xFFFF sets it), the damage the partner's slot +84h returns is added to the object's
+// damage word (+2Ah); the handler answers "destroyed" once that reaches the type's +6 (DAMG, 10 when absent) and the
+// pair resolution (sub_44F08) then runs the object's kill with the partner as the killer.
+// Slot +84h is sub_38210 in both the static and the mobile vtables (loc_37CF4 + 84h): the approximate length
+// (sub_5828E) of the sum of the two objects' velocities, squared and divided by 200, capped at 10, times the striker's
+// type +6. An aircraft's DAMG is a FORM (SYSM), which the chunk lookup of the type loader (sub_9BA85) does not
+// match, so its +6 is the default 10 (at more than 45 m/s a jet deals 100) unless its file also has a plain DAMG
+// chunk (MiG-29: 29, so 290). RSEntity::type_damg holds that value.
+void SCMission::ramObject(SCMissionActors *object_actor, SCMissionActors *aircraft, const Vector3D &aircraft_velocity) {
+    if (object_actor == nullptr || object_actor->object == nullptr || object_actor->object->entity == nullptr ||
+        !object_actor->object->alive || object_actor->object->entity->indestructible || aircraft == nullptr ||
+        aircraft->object == nullptr || aircraft->object->entity == nullptr) {
+        return;
+    }
+    float a = std::fabs(aircraft_velocity.x), b = std::fabs(aircraft_velocity.y), c = std::fabs(aircraft_velocity.z);
+    if (a < b) std::swap(a, b);
+    if (b < c) std::swap(b, c);
+    if (a < b) std::swap(a, b);
+    float speed = a + b * 11.0f / 32.0f + c / 4.0f;
+    float factor = speed * speed / 200.0f;
+    if (factor > 10.0f) {
+        factor = 10.0f;
+    }
+    int damage = (int) (factor * (float) aircraft->object->entity->type_damg);
+    object_actor->health -= damage;
+    printf("COLLISION: %s#%d rammed by %s#%d at %.0f: damage %d, %d left\n", object_actor->actor_name.c_str(),
+           object_actor->actor_id, aircraft->actor_name.c_str(), aircraft->actor_id, speed, damage,
+           object_actor->health);
+    if (object_actor->health <= 0) {
+        object_actor->destroyedBy(aircraft, nullptr);
+    }
+}
+
+void SCMission::checkPlayerCollision() {
+    if (this->player == nullptr || this->player->plane == nullptr || this->player->object == nullptr ||
+        !this->player->object->alive) {
+        return;
+    }
+    SCPlane *pp = this->player->plane;
+    if (pp->on_ground || pp->ejected || pp->crached) {
+        return;
+    }
+    Vector3D p = {pp->x, pp->y, pp->z};
+    for (auto actor : this->actors) {
+        if (actor == this->player || actor->object == nullptr || actor->object->entity == nullptr ||
+            !actor->object->alive || !actor->is_active) {
+            continue;
+        }
+        RSEntity *e = actor->object->entity;
+        // MIDAIR COLLISIONS option (byte_72356, collide pass sub_44A70): with it off every pair of the player and
+        // another aircraft is skipped
+        if (actor->plane != nullptr && !SCGameOptions::get(SCGameOptions::MIDAIR_COLLISIONS)) {
+            continue;
+        }
+        if (e->entity_type == EntityType::rnwy || e->entity_type == EntityType::explosion ||
+            e->entity_type == EntityType::debris || e->entity_type == EntityType::lson ||
+            e->entity_type == EntityType::carr) {
+            continue;
+        }
+        Vector3D c = actor->plane != nullptr ? Vector3D(actor->plane->x, actor->plane->y, actor->plane->z)
+                                              : actor->object->position;
+        BoudingBox *bb = e->GetBoudingBpx();
+        if (bb == nullptr) {
+            continue;
+        }
+        const float k = 0.7f;
+        if (!this->broadPhasePair(p, collisionRadius(this->player->object->entity), c, collisionRadius(e))) {
+            continue;
+        }
+        Vector3D p0 = {pp->last_px, pp->last_py, pp->last_pz};
+        Vector3D c0 = actor->plane != nullptr
+                          ? Vector3D(actor->plane->last_px, actor->plane->last_py, actor->plane->last_pz)
+                          : c;
+        if (sweptInsideBox(p0, p, c0, c, bb, k)) {
+            printf("COLLISION: player hit %s\n", actor->actor_name.c_str());
+            this->player_collided = true;
+            // loc_A002 -> loc_A1AF: an aircraft of the player's side (flight object +50h == 1) struck by the player's
+            // own aircraft says message 6 through the talk gate (sub_CB45 flag 0)
+            if (actor->plane != nullptr && actor->brain != nullptr && actor->team_id == 1) {
+                actor->brain->say(6);
+            }
+            this->player->object->alive = false;
+            this->player->last_hit_by = actor;
+            if (this->player->object->entity->explos != nullptr) {
+                this->explosions.push_back(
+                    new SCExplosion(this->player->object->entity->explos->objct, this->player->object->position));
+            }
+            // sub_44F08 gives both objects their hit handler. The aircraft's (sub_9D910) takes the ramming damage
+            // min(|v1 + v2|^2 / 200, 10) x the striker's hit points (sub_38210), which at flight speeds is the x10
+            // cap and more than any aircraft holds: the other aircraft goes down too, killed by the player's
+            // aircraft (kill handler with owner == object == player)
+            if (actor->plane != nullptr && !actor->plane->on_ground) {
+                actor->destroyedBy(this->player, nullptr);
+            } else if (actor->plane == nullptr) {
+                this->ramObject(actor, this->player, pp->worldVelocity());
+            }
+            return;
+        }
+    }
+}
+
+// The same pass (sub_44B39 / sub_44F08) runs for every pair, not only those with the player: the MIDAIR COLLISIONS
+// option only skips aircraft pairs that include the player (sub_44A70). Two AI aircraft that collide in flight both
+// go down, each killed by the other. Same box test as the player's.
+void SCMission::checkAICollisions() {
+    std::vector<SCMissionActors *> flying;
+    for (auto actor : this->actors) {
+        if (actor == this->player || actor->plane == nullptr || actor->object == nullptr ||
+            actor->object->entity == nullptr || !actor->object->alive || !actor->is_active || actor->plane->on_ground ||
+            actor->object->entity->GetBoudingBpx() == nullptr) {
+            continue;
+        }
+        flying.push_back(actor);
+    }
+    const float k = 0.7f;
+    for (size_t i = 0; i < flying.size(); i++) {
+        for (size_t j = i + 1; j < flying.size(); j++) {
+            SCMissionActors *a = flying[i];
+            SCMissionActors *b = flying[j];
+            if (!a->object->alive || !b->object->alive) {
+                continue;
+            }
+            Vector3D pa = {a->plane->x, a->plane->y, a->plane->z};
+            Vector3D pb = {b->plane->x, b->plane->y, b->plane->z};
+            Vector3D pa0 = {a->plane->last_px, a->plane->last_py, a->plane->last_pz};
+            Vector3D pb0 = {b->plane->last_px, b->plane->last_py, b->plane->last_pz};
+            if (!this->broadPhasePair(pa, collisionRadius(a->object->entity), pb, collisionRadius(b->object->entity))) {
+                continue;
+            }
+            if (sweptInsideBox(pa0, pa, pb0, pb, b->object->entity->GetBoudingBpx(), k) ||
+                sweptInsideBox(pb0, pb, pa0, pa, a->object->entity->GetBoudingBpx(), k)) {
+                printf("COLLISION: %s#%d and %s#%d\n", a->actor_name.c_str(), a->actor_id, b->actor_name.c_str(),
+                       b->actor_id);
+                a->destroyedBy(b, nullptr);
+                b->destroyedBy(a, nullptr);
+            }
+        }
+    }
+    // an AI aircraft striking a non-mobile object (building, ground target, ship) is destroyed by it, like the
+    // player's (aircraft hit handler sub_9D910, the partner as the killer), and the object takes the ramming damage
+    // (ramObject). Airborne aircraft only: the boxes ignore heading, and aircraft parked by a hangar would otherwise
+    // touch it.
+    for (auto a : flying) {
+        if (!a->object->alive) {
+            continue;
+        }
+        Vector3D pa = {a->plane->x, a->plane->y, a->plane->z};
+        Vector3D pa0 = {a->plane->last_px, a->plane->last_py, a->plane->last_pz};
+        for (auto b : this->actors) {
+            if (b == a || b == this->player || b->plane != nullptr || b->object == nullptr ||
+                b->object->entity == nullptr || !b->object->alive || !b->is_active || b->is_destroyed) {
+                continue;
+            }
+            RSEntity *e = b->object->entity;
+            if (e->entity_type == EntityType::rnwy || e->entity_type == EntityType::explosion ||
+                e->entity_type == EntityType::debris || e->entity_type == EntityType::lson ||
+                e->entity_type == EntityType::carr || e->GetBoudingBpx() == nullptr) {
+                continue;
+            }
+            Vector3D c = b->object->position;
+            if (!this->broadPhasePair(pa, collisionRadius(a->object->entity), c, collisionRadius(e))) {
+                continue;
+            }
+            if (sweptInsideBox(pa0, pa, c, c, e->GetBoudingBpx(), k)) {
+                printf("COLLISION: %s#%d flew into %s#%d\n", a->actor_name.c_str(), a->actor_id,
+                       b->actor_name.c_str(), b->actor_id);
+                Vector3D v = a->plane->worldVelocity();
+                a->destroyedBy(b, nullptr);
+                this->ramObject(b, a, v);
+                break;
+            }
+        }
+    }
+}
+
 void SCMission::update() {
     
     this->messageBus.processEvents();
@@ -543,15 +1129,22 @@ void SCMission::update() {
     }
     this->tick_counter++;
     uint8_t area_id = this->getAreaID({this->player->plane->x, this->player->plane->y, this->player->plane->z});
+    bool area_changed = !this->camp_counters_ready || area_id != this->current_area_id;
     if (area_id != this->current_area_id) {
         this->current_area_id = area_id;
     }
+    this->updateCampCounters(area_changed);
+    this->camp_counters_ready = true;
     MissionUpdateEvent mission_update_event;
     mission_update_event.delta_time = GameTimer::getInstance().getDeltaTime();
     mission_update_event.tick = this->tick_counter;
     mission_update_event.area_id = area_id;
     mission_update_event.mission = this;
     this->messageBus.publish(std::make_unique<MissionUpdateEvent>(mission_update_event));
+    this->checkPlayerCollision();
+    this->checkAICollisions();
+    this->updateRadio(mission_update_event.delta_time,
+                      this->player->plane != nullptr && this->player->plane->systemDamaged("RADIO"));
     for (auto actor : this->actors) {
         actor->updateSmoke(mission_update_event.delta_time);
     }
@@ -569,6 +1162,15 @@ void SCMission::update() {
         AIRefreshEvent ai_refresh_event;
         ai_refresh_event.mission = this;
         this->messageBus.publish(std::make_unique<AIRefreshEvent>(ai_refresh_event));
+        // the player's automatic landing ticks with the AI (LandingBehavior tick 75C18); the stop phase
+        // (Landing_Phase5_Stop_76E67) leaves the aircraft landed, which ends the mission with exit 1
+        if (this->player_autoland != nullptr && this->player != nullptr && this->player->plane != nullptr &&
+            !this->player->plane->landed && this->player->object->alive) {
+            if (this->player_autoland->runLanding(this->autoland_approach, this->autoland_touchdown)) {
+                this->player->plane->landed = true;
+                printf("MISSION: atterrissage automatique termine\n");
+            }
+        }
     }
 
     this->music_accumulator += mission_update_event.delta_time;
@@ -762,13 +1364,128 @@ MissionReport SCMission::buildReport(const std::string &report_name) {
            report.mission_name.c_str(), report.exit_code, report.planes_lost, report.died.size(), report.results[0],
            report.results[1], report.results[2], report.results[3], report.results[4], report.results[5],
            report.results[6], report.results[7]);
+    // SCOR (raw 0x57956..0x579eb, read back at 0x547f7): +350 when STAT[0] (low byte) is set; -100 when STAT[7]
+    // (low byte) is set, or when both STAT[0] and STAT[7] are zero. The total, kill points included, is floored at 0.
+    float score = this->kill_score;
+    if ((report.results[0] & 0xFF) != 0) {
+        score += 350.0f;
+    }
+    if ((report.results[7] & 0xFF) != 0 || (report.results[0] == 0 && report.results[7] == 0)) {
+        score -= 100.0f;
+    }
+    report.score = score > 0.0f ? (int32_t) score : 0;
+    printf("REPORT: score %d (kills %.1f)\n", report.score, this->kill_score);
     return report;
 }
 
+// Kill points, STRIKE.EXE raw 0x57d0b..0x57fe0: only kills credited to the player count. Value by victim class
+// (object vtable type code) and side (object +0x50: 1 friendly, 0xff enemy, 0 neutral):
+//   ORNT/BOBJ structures (type 1): -100 / +40 / +20      JETP aircraft (type 6): -150 / +50 / 0
+//   SWPN sites (0x13), XMIT radars (0x15): -100 / +50 / +25      everything else (GRND, ships...): 0
+// times the weapon class (MISS x1.0, BOMB/DURD x1.2, TRCR guns x1.5), times the realism-option factor
+// (1.0 at full realism; the remake has no such options, so it stays 1.0).
+void SCMission::scoreKill(SCMissionActors *victim, SCMissionActors *attacker, SCSimulatedObject *weapon) {
+    if (victim == nullptr || victim->kill_credited) {
+        return;
+    }
+    victim->kill_credited = true;
+    // kill handler sub_53A94: any kill with a killer clears the pending team-kill call (byte_6E4BB); killer and
+    // victim on the same side raise byte_6E4BE, a team kill when the killer (word_722EC) is the player
+    if (attacker != nullptr) {
+        this->team_kill_pending = false;
+        if (attacker == this->player && attacker != victim && victim->team_id == attacker->team_id) {
+            this->player_team_kill = true;
+        }
+        if (attacker != victim && victim->team_id != attacker->team_id) {
+            this->cross_side_killer = attacker;
+        }
+        // byte_6E4BF (kill across sides) with the killing object of class 0Dh (a gun round, byte_6E4C4)
+        if (attacker == this->player && attacker != victim && victim->team_id != attacker->team_id &&
+            weapon != nullptr && weapon->obj != nullptr && weapon->obj->entity_type == EntityType::tracer) {
+            this->player_gun_kill = true;
+        }
+    }
+    if (attacker == nullptr || attacker != this->player || victim->object == nullptr ||
+        victim->object->entity == nullptr) {
+        return;
+    }
+    int side = victim->team_id == 1 ? 1 : (victim->team_id == 255 ? -1 : (victim->team_id == 0 ? 0 : 2));
+    int points = 0;
+    switch (victim->object->entity->entity_type) {
+    case EntityType::ornt:
+        points = side == 1 ? -100 : side == -1 ? 40 : side == 0 ? 20 : 0;
+        break;
+    case EntityType::jet:
+        points = side == 1 ? -150 : side == -1 ? 50 : 0;
+        break;
+    case EntityType::swpn:
+    case EntityType::xmit:
+        points = side == 1 ? -100 : side == -1 ? 50 : side == 0 ? 25 : 0;
+        break;
+    default:
+        break;
+    }
+    float factor = 1.0f;
+    int weapon_type = weapon == nullptr || weapon->obj == nullptr ? -1
+                      : weapon->score_type != 0                   ? weapon->score_type
+                                                                  : (int) weapon->obj->entity_type;
+    if (weapon_type == EntityType::tracer) {
+        factor = 1.5f;
+    } else if (weapon_type == EntityType::bomb) {
+        factor = 1.2f;
+    }
+    // realism factor (raw 0x57eb1..0x57f9f), in 1/256, from the options record (OPTIONS.CFG). With the shipped
+    // defaults (OPTDFLT.CFG) G effects and sun glare are on, so it is 254.
+    // sub_53D92: every easy option of the options record lowers it (SCGameOptions::realism)
+    int realism = SCGameOptions::realism();
+    factor = factor * (float) realism / 256.0f;
+    this->kill_score += points * factor;
+    printf("SCORE: %s#%d (type %d, team %d) killed by weapon type %d, %+.1f -> %.1f\n", victim->actor_name.c_str(),
+           victim->actor_id, (int) victim->object->entity->entity_type, victim->team_id,
+           weapon_type, points * factor,
+           this->kill_score);
+}
+
 void SCMission::musicRequest(int tune, const char *reason) {
-    printf("MUSIC request %d (%s) current=%u requested=%u\n", tune, reason, this->Mixer.getMusicID(),
-           this->Mixer.getRequestedMusicID());
+    printf("MUSIC request %d (%s) current=%u requested=%u%s\n", tune, reason, this->Mixer.getMusicID(),
+           this->Mixer.getRequestedMusicID(), this->music_applied ? "" : " (music off)");
+    if (!musicIsPunctuation(tune)) {
+        this->last_music_tune = tune;
+    }
+    // MUSIC off (byte_7236B = 0): no tune is started
+    if (!this->music_applied) {
+        return;
+    }
     this->Mixer.playMusic((uint32_t)tune);
+}
+
+// AUDIO options applied in flight (options panel, Alt+M / Alt+S, sub_26F7E):
+// - MUSIC off stops the music (sub_5A9E6(0)); back on, the music starts again (sub_5AA02), here the last tune;
+// - SOUND FX off: no effect is started any more (sub_5A906 tests byte_7236C). The original's stop call
+//   (sub_5AA73) tests the flag after it was cleared and so does nothing, which would leave a looping effect (gun,
+//   seeker tone) running with no way to stop it; the engine stops every effect instead;
+// - DIGITAL FX chooses the digitized clips over the SOUNDFX sequences.
+void SCMission::applyAudioOptions() {
+    bool music = SCGameOptions::get(SCGameOptions::MUSIC);
+    bool sound = SCGameOptions::get(SCGameOptions::SOUND_FX);
+    this->digital_fx = SCGameOptions::get(SCGameOptions::DIGITAL_FX);
+    if (music != this->music_applied) {
+        this->music_applied = music;
+        printf("AUDIO music %s\n", music ? "on" : "off");
+        if (!music) {
+            this->Mixer.stopMusic();
+        } else if (this->last_music_tune >= 0) {
+            this->Mixer.playMusic((uint32_t)this->last_music_tune);
+        }
+    }
+    if (sound != this->sound_applied) {
+        this->sound_applied = sound;
+        printf("AUDIO sound fx %s\n", sound ? "on" : "off");
+        if (!sound) {
+            this->Mixer.stopAllSoundFx();
+            this->Mixer.stopSound(5);
+        }
+    }
 }
 
 // Ponctuations de victoire du joueur : 16 (avion), 17 (défense fixe ou objet au sol), 18 (décor ou XMIT).

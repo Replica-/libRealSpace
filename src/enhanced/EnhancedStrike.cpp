@@ -17,6 +17,8 @@
 #include "../realspace/RSEntity.h"
 #include "../realspace/RSMission.h"
 #include "../strike_commander/SCPlane.h"
+#include "EnhancedInput.h"
+#include "EnhancedSettings.h"
 
 using namespace enhanced;
 
@@ -128,7 +130,7 @@ void EnhancedStrike::afterPlaneRendered(SCPlane *plane, Vector3D position, int t
     const Mat4 model = this->modelMatrix(plane, position);
 
     this->forgetOldTrails(now);
-    if (this->enhancedModel && plane->object->alive && !entity->chld.empty()) {
+    if (EnhancedSettings::get().hdModel && plane->object->alive && !entity->chld.empty()) {
         Vector3D nozzle(entity->chld[0]->z, entity->chld[0]->y, entity->chld[0]->x);
         this->exhaust.draw(plane, model, nozzle, thrust, view);
     }
@@ -143,61 +145,15 @@ void EnhancedStrike::afterPlaneRendered(SCPlane *plane, Vector3D position, int t
 void EnhancedStrike::init() {
     SCStrike::init();
     Config &cfg = Config::getInstance();
-    this->engineVolume = (std::min)(128, cfg.getInt("Sound", "engine_volume", 100));
-    if (this->engineVolume >= 0) {
-        this->engine_channel_volume = this->engineVolume;
-        printf("[enhanced] engine sound volume: %d of 128\n", this->engineVolume);
-    }
     this->exhaust.strength = (std::min)(300, (std::max)(50, cfg.getInt("Video", "exhaust_strength", 100))) / 100.0f;
-    this->cockpit3d = cfg.getString("Video", "cockpit", "2d") == "3d";
-    this->cockpitFov = (std::min)(100.0f, (std::max)(30.0f, (float)atof(cfg.getString("Video", "cockpit_fov", "45").c_str())));
-    printf("[enhanced] cockpit: %s, fov %.0f\n", this->cockpit3d ? "3d (forward, left, right and rear view)" : "2d", this->cockpitFov);
-    this->waterSplashEnabled = cfg.getString("Video", "water_splash", "0") == "1";
-    printf("[enhanced] water splash: %s\n", this->waterSplashEnabled ? "on" : "off");
     this->orbitInit();
-    this->gEffectsEnabled = cfg.getString("Video", "g_effects", "0") == "1";
     this->gForce.configure((float)atof(cfg.getString("Video", "g_effects_threshold", "6").c_str()),
                            (float)atof(cfg.getString("Video", "g_effects_strength", "0.6").c_str()));
-    printf("[enhanced] G-force vision effects: %s\n", this->gEffectsEnabled ? "on" : "off");
-    this->options.clear();
-    // Enhanced Water = splash on hits + animated waves, Enhanced Terrain Textures = detail texture (strengths 1..100)
-    SCRenderer &renderer = SCRenderer::getInstance();
-    this->waveStrength = renderer.water_waves > 0 ? renderer.water_waves : 25;
-    this->detailStrength = renderer.terrain_detail > 0 ? renderer.terrain_detail : 25;
-    this->enhancedWater = this->waterSplashEnabled || renderer.water_waves > 0;
-    this->enhancedTerrain = renderer.terrain_detail > 0;
-    this->applyWater();
-    this->applyTerrain();
-    this->options.push_back({"ENHANCED WATER", &this->enhancedWater});
-    this->options.push_back({"ENHANCED TERRAIN TEXTURES", &this->enhancedTerrain});
-    // Enhanced Clouds = clouds lit by the sun (cloud_shading), only with the enhanced renderer
-    EnhancedRenderer *enhancedRenderer = dynamic_cast<EnhancedRenderer *>(&renderer);
-    if (enhancedRenderer != nullptr) {
-        this->cloudStrength = enhancedRenderer->cloud_shading > 0 ? enhancedRenderer->cloud_shading : 70;
-        this->enhancedClouds = enhancedRenderer->cloud_shading > 0;
-        this->options.push_back({"ENHANCED CLOUDS", &this->enhancedClouds});
-        // Enhanced Runway = high resolution runway and taxiway textures (runway_texture, the value is the tile size)
-        this->runwaySize = enhancedRenderer->runway_texture >= 128 ? enhancedRenderer->runway_texture : 2048;
-        this->enhancedRunway = enhancedRenderer->runway_texture >= 128;
-        this->options.push_back({"ENHANCED RUNWAY", &this->enhancedRunway});
-    }
-    this->options.push_back({"ENHANCED COCKPIT", &this->cockpit3d});
-    this->options.push_back({"ENHANCED OUTSIDE CAMERA", &this->orbitEnabled});
-    this->enhancedModel = cfg.getString("Video", "enhanced_f16_model", "1") != "0";
-    this->options.push_back({"ENHANCED F-16 MODEL", &this->enhancedModel});
-    // MSAA: the sample count is fixed when the window is made ([Video] msaa); here it can only be switched on and off
-    int samples = 0;
-    SDL_GL_GetAttribute(SDL_GL_MULTISAMPLESAMPLES, &samples);
-    this->msaaAvailable = samples > 1;
-    this->msaaOn = cfg.getString("Video", "msaa_on", "1") != "0";
-    this->applyMsaa();
-    if (this->msaaAvailable) {
-        this->options.push_back({"MSAA ANTI-ALIASING", &this->msaaOn});
-    }
-    this->showFps = cfg.getString("Video", "show_fps", "0") == "1";
-    this->options.push_back({"FPS COUNTER", &this->showFps});
-    printf("[enhanced] msaa: %s (%d samples), fps counter: %s\n", this->msaaAvailable ? (this->msaaOn ? "on" : "off") : "not available", samples,
-           this->showFps ? "on" : "off");
+    // the switches themselves come from the options menu (EnhancedSettings), also while flying
+    this->syncSettings();
+    printf("[enhanced] cockpit: %s, fov %.0f, water %s, G effects %s, engine volume %d of 128\n",
+           this->cockpit3d ? "3d" : "2d", this->cockpitFov, this->waterSplashEnabled ? "on" : "off",
+           this->gEffectsEnabled ? "on" : "off", this->engineVolume);
     this->debugKeys = getenv("NEOSC_DEBUG_KEYS") != nullptr;
     printf("[enhanced] debug keys (F12 damage stages): %s\n", this->debugKeys ? "on" : "off (set NEOSC_DEBUG_KEYS=1)");
 }
@@ -217,6 +173,9 @@ void EnhancedStrike::debugDamage() {
         for (auto &sub : sys.second) {
             this->player_plane->system_health[sys.first][sub.first] = (uint16_t)(sub.second * keep);
         }
+    }
+    if (keep >= 1.0f) {
+        this->player_plane->damaged_smoking = false;
     }
     printf("[enhanced] debug damage stage %d (remaining health %.2f)\n", this->debugDamageStage, keep);
 }
@@ -273,20 +232,73 @@ void EnhancedStrike::updateCockpit3D() {
 }
 
 void EnhancedStrike::afterInput() {
-    this->handleOptionsKey();
-    if (this->endPrompt) {
-        this->pause_simu = true;
-        if (m_keyboard->isKeyJustPressed(SDL_SCANCODE_RETURN) || m_keyboard->isKeyJustPressed(SDL_SCANCODE_KP_ENTER)) {
-            this->finishEndPrompt(true);
-        } else if (m_keyboard->isKeyJustPressed(SDL_SCANCODE_N)) {
-            this->finishEndPrompt(false);
-        }
+    this->syncSettings();
+    const bool setupOpen = this->flight_options != nullptr && this->flight_options->is_open;
+    if (!setupOpen) {
+        this->applyJoystickAxes();
     }
     if (this->debugKeys) {
         this->debugDamage();
     }
     this->updateCockpit3D();
-    this->orbitAfterInput(this->optionsOpen || this->endPrompt);
+    this->orbitAfterInput(setupOpen);
+}
+
+void EnhancedStrike::syncSettings() {
+    const EnhancedSettings &s = EnhancedSettings::get();
+    if (this->cockpit3d && !s.cockpit3d) {
+        this->cockpitLookFixed = false;
+    }
+    this->cockpit3d = s.cockpit3d;
+    this->glassEnabled = s.cockpit3d;
+    this->cockpitFov = (float)s.cockpitFov;
+    this->waterSplashEnabled = s.water;
+    this->gEffectsEnabled = s.gEffects;
+    this->showFps = s.showFps;
+    this->orbitEnabled = s.cameraOrbit;
+    this->orbitInvertY = s.cameraInvertY;
+    this->engineVolume = s.engineVolume;
+    this->engine_channel_volume = s.engineVolume;
+    // only when the switch changes, so the I key still toggles it during a flight
+    if (this->player_plane != nullptr && this->appliedInfiniteAmmo != (s.infiniteAmmo ? 1 : 0)) {
+        this->player_plane->infinite_ammo = s.infiniteAmmo;
+        this->appliedInfiniteAmmo = s.infiniteAmmo ? 1 : 0;
+    }
+}
+
+// Runs after SCStrike::checkKeyboard, so an axis that moves wins over the keys of the same frame.
+void EnhancedStrike::applyJoystickAxes() {
+    SCPlane *plane = this->player_plane;
+    if (plane == nullptr || plane->crached || plane->ejected || this->autopilot || this->camera_mode == View::AUTO_PILOT) {
+        return;
+    }
+    float lever = 0.0f;
+    if (EnhancedSettings::get().throttleLever(lever)) {
+        // lever 0..1 -> 10 (idle, like the idle key) .. 100 (full afterburner); only when it moves, so the keys still work
+        if (std::fabs(lever - this->lastThrottleAxis) > 0.01f) {
+            this->lastThrottleAxis = lever;
+            const int target = (std::min)(100, (std::max)(10, (int)std::lround(10.0f + lever * 90.0f)));
+            const int old = plane->GetThrottle();
+            if (target != old) {
+                if (old == 0 || (old < 60) != (target < 60)) {
+                    this->setThrottlePreset(target); // also switches the engine sound (military / afterburner)
+                } else {
+                    plane->SetThrottle(target);
+                }
+                printf("[enhanced] throttle axis: lever %.2f -> throttle %d\n", lever, target);
+            }
+        }
+    }
+    const float rudder = m_keyboard->getActionValue(ACTION_RUDDER_AXIS);
+    if (std::fabs(rudder) > 0.05f) {
+        plane->rudder = rudder * 10.0f;
+    }
+    if (EnhancedSettings::get().invertPitchAxis) {
+        const float ly = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_Y));
+        if (std::fabs(ly) > 0.1f) {
+            plane->control_stick_y = static_cast<int>(ly * (Screen->height / 2.5f));
+        }
+    }
 }
 
 void EnhancedStrike::afterCameraPlaced() {
@@ -317,27 +329,6 @@ void EnhancedStrike::afterCockpitSceneRendered() {
     this->cockpitGlass.draw(view, proj, light, this->damageLevel(this->player_plane));
 }
 
-bool EnhancedStrike::confirmEndMission() {
-    if (this->optionsOpen) {
-        // ESC closes the options screen first
-        this->optionsOpen = false;
-        this->pause_simu = this->optionsWasPaused;
-        return false;
-    }
-    if (this->endPrompt) {
-        // ESC again closes the question
-        this->finishEndPrompt(false);
-        return false;
-    }
-    if (!this->endMissionPrompt.available()) {
-        return true;
-    }
-    this->endPrompt = true;
-    this->endPromptWasPaused = this->pause_simu;
-    this->pause_simu = true;
-    return false;
-}
-
 void EnhancedStrike::afterFrameRendered() {
     if (this->gEffectsEnabled) {
         // only in the first person views and while the pilot is on board
@@ -355,172 +346,9 @@ void EnhancedStrike::afterFrameRendered() {
         this->fpsFrames = 0;
         this->fpsStart = now;
     }
-    if (this->showFps && !this->optionsOpen && !this->endPrompt && this->fpsValue > 0.0f && this->fpsUi.init()) {
+    if (this->showFps && this->fpsValue > 0.0f && this->fpsUi.init()) {
         char text[48];
         snprintf(text, sizeof(text), "%d FPS  %d MS", (int)(this->fpsValue + 0.5f), (int)(1000.0f / this->fpsValue + 0.5f));
         this->fpsUi.hud(text);
     }
-    if (this->optionsOpen) {
-        this->drawOptions();
-        return;
-    }
-    if (!this->endPrompt) {
-        return;
-    }
-    const float mx = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::MOUSE_X));
-    const float my = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::MOUSE_Y));
-    const bool down = m_keyboard->isActionPressed(InputAction::MOUSE_LEFT);
-    const bool pressed = m_keyboard->isActionJustPressed(InputAction::MOUSE_LEFT);
-    const enhanced::EndMissionPrompt::Result result =
-        this->endMissionPrompt.draw(mx, my, (float)Screen->logical_width, (float)Screen->logical_height, down, pressed);
-    if (result == enhanced::EndMissionPrompt::Result::End) {
-        this->finishEndPrompt(true);
-    } else if (result == enhanced::EndMissionPrompt::Result::Stay) {
-        this->finishEndPrompt(false);
-    }
-}
-
-void EnhancedStrike::finishEndPrompt(bool end) {
-    this->endPrompt = false;
-    this->pause_simu = this->endPromptWasPaused;
-    if (end) {
-        this->current_mission->mission_ended = true;
-        Mixer.stopSound();
-        Mixer.stopSound(5);
-        Mixer.stopAllSoundFx();
-    }
-    printf("[enhanced] end mission asked: %s\n", end ? "end" : "continue");
-}
-
-// ALT+O opens the options screen, the simulation stays paused while it is open
-void EnhancedStrike::handleOptionsKey() {
-    const bool alt = m_keyboard->isKeyPressed(SDL_SCANCODE_LALT) || m_keyboard->isKeyPressed(SDL_SCANCODE_RALT);
-    if (!alt || !m_keyboard->isKeyJustPressed(SDL_SCANCODE_O) || this->endPrompt) {
-        if (this->optionsOpen) {
-            this->pause_simu = true;
-        }
-        return;
-    }
-    if (!this->optionsPanel.available()) {
-        printf("[enhanced] options: game menu assets not found\n");
-        return;
-    }
-    this->optionsOpen = !this->optionsOpen;
-    if (this->optionsOpen) {
-        this->optionsWasPaused = this->pause_simu;
-        this->pause_simu = true;
-    } else {
-        this->pause_simu = this->optionsWasPaused;
-    }
-    printf("[enhanced] options: %s\n", this->optionsOpen ? "open" : "closed");
-}
-
-void EnhancedStrike::drawOptions() {
-    const float mx = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::MOUSE_X));
-    const float my = m_keyboard->getActionValue(CreateAction(InputAction::SIM_START, SimActionOfst::MOUSE_Y));
-    const bool down = m_keyboard->isActionPressed(InputAction::MOUSE_LEFT);
-    const bool pressed = m_keyboard->isActionJustPressed(InputAction::MOUSE_LEFT);
-    int toggled = -1;
-    const enhanced::OptionsPanel::Action action = this->optionsPanel.draw(
-        this->options, mx, my, (float)Screen->logical_width, (float)Screen->logical_height, down, pressed, toggled);
-    if (action == enhanced::OptionsPanel::Action::Toggled) {
-        this->applyOption(toggled);
-    } else if (action == enhanced::OptionsPanel::Action::Close) {
-        this->optionsOpen = false;
-        this->pause_simu = this->optionsWasPaused;
-        printf("[enhanced] options: closed\n");
-    }
-}
-
-// the value itself is flipped here, the bundle behind a switch and config.ini follow
-void EnhancedStrike::applyOption(int index) {
-    if (index < 0 || index >= (int)this->options.size()) {
-        return;
-    }
-    bool *value = this->options[index].value;
-    *value = !*value;
-    if (value == &this->cockpit3d) {
-        this->glassEnabled = this->cockpit3d;
-        if (!this->cockpit3d) {
-            this->cockpitLookFixed = false;
-        }
-    }
-    if (value == &this->msaaOn) {
-        this->applyMsaa();
-    }
-    if (value == &this->enhancedWater) {
-        this->applyWater();
-    }
-    if (value == &this->enhancedTerrain) {
-        this->applyTerrain();
-    }
-    if (value == &this->enhancedClouds) {
-        this->applyClouds();
-    }
-    if (value == &this->enhancedRunway) {
-        this->applyRunway();
-    }
-    if (value == &this->enhancedModel) {
-        EnhancedEntity::setReplacementsActive(this->enhancedModel);
-    }
-    printf("[enhanced] option %s: %s\n", this->options[index].label, *value ? "on" : "off");
-    this->saveConfig();
-}
-
-void EnhancedStrike::saveConfig() const {
-    Config &cfg = Config::getInstance();
-    cfg.setString("Video", "water_splash", this->waterSplashEnabled ? "1" : "0");
-    cfg.setString("Video", "water_waves", std::to_string(this->enhancedWater ? this->waveStrength : 0));
-    cfg.setString("Video", "terrain_detail", std::to_string(this->enhancedTerrain ? this->detailStrength : 0));
-    cfg.setString("Video", "cloud_shading", std::to_string(this->enhancedClouds ? this->cloudStrength : 0));
-    cfg.setString("Video", "runway_texture", std::to_string(this->enhancedRunway ? this->runwaySize : 0));
-    cfg.setString("Video", "cockpit", this->cockpit3d ? "3d" : "2d");
-    cfg.setString("Video", "camera_mouse_orbit", this->orbitEnabled ? "1" : "0");
-    cfg.setString("Video", "enhanced_f16_model", this->enhancedModel ? "1" : "0");
-    cfg.setString("Video", "msaa_on", this->msaaOn ? "1" : "0");
-    cfg.setString("Video", "show_fps", this->showFps ? "1" : "0");
-    static bool backedUp = false;
-    if (!backedUp) {
-        backedUp = true;
-        std::ifstream in("./assets/config.ini", std::ios::binary);
-        std::ofstream out("./assets/config.ini.bak", std::ios::binary);
-        out << in.rdbuf();
-    }
-    cfg.save("./assets/config.ini");
-    printf("[enhanced] options saved to ./assets/config.ini\n");
-}
-
-void EnhancedStrike::applyMsaa() {
-    if (!this->msaaAvailable) {
-        return;
-    }
-    if (this->msaaOn) {
-        glEnable(GL_MULTISAMPLE);
-    } else {
-        glDisable(GL_MULTISAMPLE);
-    }
-}
-
-// the renderer creates its wave and detail textures on first use, so the strength can be switched at run time
-void EnhancedStrike::applyWater() {
-    this->waterSplashEnabled = this->enhancedWater;
-    SCRenderer::getInstance().water_waves = this->enhancedWater ? this->waveStrength : 0;
-}
-
-void EnhancedStrike::applyRunway() {
-    EnhancedRenderer *enhancedRenderer = dynamic_cast<EnhancedRenderer *>(&SCRenderer::getInstance());
-    if (enhancedRenderer != nullptr) {
-        enhancedRenderer->runway_texture = this->enhancedRunway ? this->runwaySize : 0;
-    }
-}
-
-void EnhancedStrike::applyClouds() {
-    EnhancedRenderer *enhancedRenderer = dynamic_cast<EnhancedRenderer *>(&SCRenderer::getInstance());
-    if (enhancedRenderer != nullptr) {
-        enhancedRenderer->cloud_shading = this->enhancedClouds ? this->cloudStrength : 0;
-    }
-}
-
-void EnhancedStrike::applyTerrain() {
-    SCRenderer::getInstance().terrain_detail = this->enhancedTerrain ? this->detailStrength : 0;
 }

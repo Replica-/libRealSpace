@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <climits>
 #include "../engine/gametimer.h"
+#include "../realspace/RSAirdens.h"
 
 
 static bool projectRealToHUD( Vector3D targetWorld,  Matrix planeFromWorld,  Vector3D eyeLocal,
@@ -269,6 +270,37 @@ void SCCockpit::RenderTargetWithCam(Point2D top_left = {126, 5}, FrameBuffer *fb
                     fb->drawShape(inRangeShape);
                 }
             }
+        }
+    }
+}
+
+// Fills a flat triangle in one colour, clipped to the box [bx1, bx2) x [by1, by2) (the ground radar's airfield
+// overlay, sub_2FCC8 -> sub_20848 with 3 points).
+static void fillTriangleClipped(FrameBuffer *fb, int x0, int y0, int x1, int y1, int x2, int y2, uint8_t colour,
+                                int bx1, int bx2, int by1, int by2) {
+    if (y1 < y0) { std::swap(x0, x1); std::swap(y0, y1); }
+    if (y2 < y0) { std::swap(x0, x2); std::swap(y0, y2); }
+    if (y2 < y1) { std::swap(x1, x2); std::swap(y1, y2); }
+    if (y2 == y0) {
+        return;
+    }
+    int ystart = std::max(y0, by1);
+    int yend = std::min(y2, by2 - 1);
+    for (int y = ystart; y <= yend; y++) {
+        float t_long = (float) (y - y0) / (float) (y2 - y0);
+        float xa = x0 + (x2 - x0) * t_long;
+        float xb;
+        if (y < y1) {
+            xb = (y1 == y0) ? (float) x1 : x0 + (x1 - x0) * (float) (y - y0) / (float) (y1 - y0);
+        } else {
+            xb = (y2 == y1) ? (float) x1 : x1 + (x2 - x1) * (float) (y - y1) / (float) (y2 - y1);
+        }
+        int xl = (int) std::floor(std::min(xa, xb) + 0.5f);
+        int xr = (int) std::floor(std::max(xa, xb) + 0.5f);
+        xl = std::max(xl, bx1);
+        xr = std::min(xr, bx2 - 1);
+        for (int x = xl; x <= xr; x++) {
+            fb->plot_pixel(x, y, colour);
         }
     }
 }
@@ -790,6 +822,55 @@ void SCCockpit::RenderBombSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hud
 
     delete weap;
 }
+// CCRP HUD element (update loc_185EC, draw loc_18E04; no text). The target symbol sits on the designated point, or
+// before designation on the ground 3000 ahead; a steering line joins the flight-path marker to it. With a point
+// designated, a fixed bar of half-length L centred half-way between the marker and the symbol, kept level with the
+// horizon, and a moving release cue of the same shape whose height goes from the marker (miss >= 600) to the fixed
+// bar (miss 0): the bombs go when the two meet. The engine draws the marker at the HUD centre (as its CCIP sight
+// does) and the symbol as a circle (the HUD file's CCRP SHAP is not read); L is taken as 8 pixels (INFO chunk not
+// read).
+void SCCockpit::RenderCCRPSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter) {
+    if (!fb) {
+        fb = (this->hud_framebuffer != nullptr) ? this->hud_framebuffer : VGA.getFrameBuffer();
+    }
+    if (!this->player_plane || !this->ccrp_visible) {
+        return;
+    }
+    int hud_center_x = (hudBottomRight.x - hudTopLeft.x) / 2;
+    int hud_center_y = (hudBottomRight.y - hudTopLeft.y) / 2;
+    const Point2D fpm{fb->width / 2, fb->height / 2};
+    const int bx1 = fpm.x - 40;
+    const int bx2 = fpm.x + 40;
+    const int by1 = fpm.y - 45;
+    const int by2 = fpm.y + 45;
+    int tx = 0;
+    int ty = 0;
+    if (!project_to_screen(this->ccrp_symbol_point, tx, ty)) {
+        return;
+    }
+    if (this->is_3d_cockpit == false) {
+        tx = tx - hudCenter.x + hud_center_x + hudTopLeft.x;
+        ty = ty - hudCenter.y + hud_center_y + hudTopLeft.y;
+    }
+    fb->lineWithBox(fpm.x, fpm.y, tx, ty, 223, bx1, bx2, by1, by2);
+    if (tx >= bx1 && tx <= bx2 && ty >= by1 && ty <= by2) {
+        fb->circle_slow(tx, ty, 4, 223);
+    }
+    if (!this->ccrp_designated) {
+        return;
+    }
+    const float L = 8.0f;
+    float roll = tenthOfDegreeToRad(this->player_plane->twist);
+    int dx = (int) (cosf(roll) * L);
+    int dy = (int) (sinf(roll) * L);
+    int mx = tx + (fpm.x - tx) / 2;
+    int my = ty + (fpm.y - ty) / 2;
+    fb->lineWithBox(mx + dx, my + dy, mx - dx, my - dy, 223, bx1, bx2, by1, by2);
+    float r = (std::min)(this->ccrp_miss / 600.0f, 1.0f);
+    int my2 = my - (int) ((float) (my - fpm.y) * r);
+    fb->lineWithBox(mx + dx, my2 + dy, mx - dx, my2 - dy, 223, bx1, bx2, by1, by2);
+}
+
 void SCCockpit::RenderMFDSWeapon(Point2D pmfd_right, FrameBuffer *fb = nullptr) {
     if (this->cockpit->MONI.SHAP.data == nullptr) {
         return;
@@ -895,6 +976,44 @@ void SCCockpit::RenderMFDSWeapon(Point2D pmfd_right, FrameBuffer *fb = nullptr) 
     fb->printText(this->big_font, &pmfd_right_weapon_flare, (char *)flare_count.c_str(), 0, 0, 4, 1, 2);
 }
 
+// STRIKE.EXE radar (IDA seg030:00A4 / 0A26): once RADAR has taken any damage the radar finds no contacts and its
+// screen shows static (7 random dots in the middle 3/4 and a rolling line each frame).
+void SCCockpit::radarScreen(Point2D pmfd_left, int &left, int &top, int &width, int &height) {
+    const std::vector<uint8_t> &info = this->cockpit->MONI.INFO;
+    if (info.size() >= 15) {
+        left = pmfd_left.x + (int16_t) (info[7] | (info[8] << 8));
+        top = pmfd_left.y + (int16_t) (info[9] | (info[10] << 8));
+        width = (int16_t) (info[11] | (info[12] << 8));
+        height = (int16_t) (info[13] | (info[14] << 8));
+        if (width > 0 && height > 0) {
+            return;
+        }
+    }
+    left = pmfd_left.x;
+    top = pmfd_left.y;
+    width = this->cockpit->MONI.SHAP.GetWidth();
+    height = this->cockpit->MONI.SHAP.GetHeight();
+}
+
+bool SCCockpit::radarStatic(Point2D pmfd_left, FrameBuffer *fb) {
+    if (this->player_plane == nullptr || !this->player_plane->systemDamaged("RADAR")) {
+        return false;
+    }
+    int w = this->cockpit->MONI.SHAP.GetWidth();
+    int h = this->cockpit->MONI.SHAP.GetHeight();
+    int bw = w - w / 4;
+    int bh = h - h / 4;
+    int x0 = pmfd_left.x + bw / 4;
+    int y0 = pmfd_left.y + bh / 4;
+    for (int i = 0; i < 7 && bw > 0 && bh > 0; i++) {
+        fb->plot_pixel(x0 + std::rand() % bw, y0 + std::rand() % bh, 223);
+    }
+    this->radar_static_line = (this->radar_static_line + 3) % (h > 0 ? h : 1);
+    fb->line(pmfd_left.x + 4, pmfd_left.y + this->radar_static_line, pmfd_left.x + w - 4,
+             pmfd_left.y + this->radar_static_line, 223);
+    return true;
+}
+
 void SCCockpit::RenderMFDSRadar(Point2D pmfd_left, float range, int mode, FrameBuffer *fb = nullptr) {
     if (!fb) {
         fb = VGA.getFrameBuffer();
@@ -904,7 +1023,7 @@ void SCCockpit::RenderMFDSRadar(Point2D pmfd_left, float range, int mode, FrameB
         this->RenderMFDSRadarImplementation(pmfd_left, range, "AIR", true, fb);
         break;
     case RadarMode::AGRD:
-        this->RenderMFDSRadarImplementation(pmfd_left, range, "GROUND", false, fb);
+        this->RenderMFDSRadarImplementation(pmfd_left, range, "GND", false, fb);
         break;
     case RadarMode::ASST:
         this->RenderMFDSRadarSingleTargetImplementation(pmfd_left, range, "SINGLE", false, fb);
@@ -950,28 +1069,17 @@ void SCCockpit::RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, flo
 
     // Affiche les infos textuelles
     Point2D pmfd_text = {radar_bg_pos.x + 10, radar_bg_pos.y + 2};
-    std::string rzoom_str = "10";
-    switch (this->radar_zoom) {
-    case 1:
-        rzoom_str = "10";
-        break;
-    case 2:
-        rzoom_str = "20";
-        break;
-    case 3:
-        rzoom_str = "40";
-        break;
-    case 4:
-        rzoom_str = "80";
-        break;
-    default:
-        rzoom_str = "10";
-        break;
-    }
-    fb->printText(this->big_font, &pmfd_text, (char *)rzoom_str.c_str(), 0, 0, 2, 1, 2);
+    // range label: the air radar prints its range in nautical miles, the ground radar its zoom ("%dx", raw 0x7552a)
+    this->radarRange();
+    std::string rzoom_str = this->radar_mode == RadarMode::AGRD ? std::to_string(this->gnd_zoom) + "x"
+                                                                : std::to_string(this->air_range_nm);
+    fb->printText(this->big_font, &pmfd_text, (char *)rzoom_str.c_str(), 0, 0, (int)rzoom_str.length(), 1, 2);
 
     std::string mode_text = " " + std::string(mode_name) + " ";
     fb->printText(this->big_font, &pmfd_text, const_cast<char *>(mode_text.c_str()), 0, 0, (int)mode_text.length(), 2, 2);
+    if (this->radarStatic(pmfd_left, fb)) {
+        return;
+    }
 
     // Position du joueur comme centre du radar
     Vector2D center = {this->player->position.x, this->player->position.z};
@@ -1084,33 +1192,20 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
 
     // Affiche les infos textuelles
     Point2D pmfd_text = {radar_bg_pos.x + 10, radar_bg_pos.y + 2};
-    std::string rzoom_str = "10";
-    switch (this->radar_zoom) {
-    case 1:
-        rzoom_str = "10";
-        break;
-    case 2:
-        rzoom_str = "20";
-        break;
-    case 3:
-        rzoom_str = "40";
-        break;
-    case 4:
-        rzoom_str = "80";
-        break;
-    default:
-        rzoom_str = "10";
-        break;
-    }
-    fb->printText(this->big_font, &pmfd_text, (char *)rzoom_str.c_str(), 0, 0, 2, 1, 2);
+    // range label: the air radar prints its range in nautical miles, the ground radar its zoom ("%dx", raw 0x7552a)
+    this->radarRange();
+    std::string rzoom_str = this->radar_mode == RadarMode::AGRD ? std::to_string(this->gnd_zoom) + "x"
+                                                                : std::to_string(this->air_range_nm);
+    fb->printText(this->big_font, &pmfd_text, (char *)rzoom_str.c_str(), 0, 0, (int)rzoom_str.length(), 1, 2);
 
-    std::string mode_text = " " + std::string(mode_name) + " ";
+    // "AIR 360" / "GND 360" with the 360 radar option (byte_7235B, raw 0x1ed43 / 0x1f7de)
+    bool radar_360 = SCGameOptions::get(SCGameOptions::AA_RADAR_360);
+    std::string mode_text = " " + std::string(mode_name) + (radar_360 ? " 360 " : " ");
     fb->printText(this->big_font, &pmfd_text, const_cast<char *>(mode_text.c_str()), 0, 0, (int)mode_text.length(), 2,
                   2);
 
-    // Affiche le "360" uniquement en mode air
-    if (air_mode) {
-        fb->printText(this->big_font, &pmfd_text, const_cast<char *>("360"), 0, 0, 3, 1, 2);
+    if (this->radarStatic(pmfd_left, fb)) {
+        return;
     }
 
     // Position du joueur comme centre du radar
@@ -1141,31 +1236,128 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
         if (!valid_entity)
             return;
 
-        Vector2D objPos = {object->object->position.x, object->object->position.z};
-
-        // Rotation selon le heading du joueur
-        Vector2D rotatedPos = objPos.rotateAroundPoint(center, -headingRad);
-        Vector2D relativePos = {rotatedPos.x - center.x, rotatedPos.y - center.y};
-
-        // Vérification de la distance
-        float distance = sqrtf(relativePos.x * relativePos.x + relativePos.y * relativePos.y);
-        if (distance >= range)
+        Point2D screenPos;
+        if (air_mode && this->player_plane != nullptr) {
+            // seg030 radar scan (raw 0x1e5ca..0x1e62d, IDA seg030:03E7..0715): without the "360 radar" option
+            // ([0x510b], off in the shipped defaults) the air radar is a B-scope. A contact shows only ahead of the
+            // aircraft, within range, and within the AARD half-angle (INFO word 9 / 2; F-16: 60 degrees) off the
+            // nose, measured in the horizontal plane. It is drawn at x = centre +- angle * width / (2 * scan width)
+            // (to the side of the contact) and y = bottom - distance ahead * height / range.
+            float fx = this->player_plane->forward.x;
+            float fz = this->player_plane->forward.z;
+            float flen = sqrtf(fx * fx + fz * fz);
+            if (flen < 1e-4f) {
+                return;
+            }
+            fx /= flen;
+            fz /= flen;
+            float dx = object->object->position.x - this->player->position.x;
+            float dz = object->object->position.z - this->player->position.z;
+            float ahead = fx * dx + fz * dz;
+            float lateral = -fz * dx + fx * dz;
+            float off_nose = radToDegree(atan2f(fabsf(lateral), ahead));
+            float distance = sqrtf(dx * dx + dz * dz);
+            int half_angle = this->radarHalfAngle();
+            // the MFD's screen rectangle ([di+4] +0x3B..+0x41)
+            int left, top, width, height;
+            this->radarScreen(pmfd_left, left, top, width, height);
+            int bottom = top + height - 1;
+            if (radar_360) {
+                // 360 radar (loc_1D671): a plan view centred on the aircraft, every contact within range all round,
+                // at range / (half the width or height) metres per pixel
+                if (distance > range) {
+                    return;
+                }
+                screenPos.x = left + width / 2 + (int) (lateral * (float) (width / 2) / range);
+                screenPos.y = top + height / 2 - (int) (ahead * (float) (height / 2) / range);
+            } else {
+            if (ahead <= 0.0f || off_nose > (float) half_angle || distance > range) {
+                return;
+            }
+            float dx_px = off_nose * (float) width / (float) (4 * half_angle);
+            screenPos.x = left + width / 2 + (int) (lateral > 0.0f ? dx_px : -dx_px);
+            screenPos.y = bottom - (int) (ahead * (float) height / range);
+            }
+        } else if (!air_mode && this->player_plane != nullptr) {
+            // Ground radar (seg030 loc_1E2FB, IDA seg030:13EB..1B0F): heading-up picture of every ground object,
+            // the aircraft at the bottom centre of the MFD (at the centre with the "360 radar" option), at
+            // range / min(width, height) metres per pixel. With the SMART RADAR option off (byte_7235C, default) an
+            // object is a single dot in the AGRD INFO colour, or a 2x2 mark when its footprint is over 40 m; with it
+            // on (loc_1E9C3) it is an AGRD symbol by class and side: a moving vehicle 5 (enemy) or 2, anything else
+            // 4 (enemy) or 3.
+            float fx = this->player_plane->forward.x;
+            float fz = this->player_plane->forward.z;
+            float flen = sqrtf(fx * fx + fz * fz);
+            if (flen < 1e-4f) {
+                return;
+            }
+            fx /= flen;
+            fz /= flen;
+            float dx = object->object->position.x - this->player->position.x;
+            float dz = object->object->position.z - this->player->position.z;
+            float ahead = fx * dx + fz * dz;
+            float lateral = -fz * dx + fx * dz;
+            int left, top, width, height;
+            this->radarScreen(pmfd_left, left, top, width, height);
+            float metres_per_pixel = range / (float) std::min(width, height);
+            int sx = left + width / 2 + (int) (lateral / metres_per_pixel);
+            // the aircraft sits at the bottom centre, or at the centre with the 360 radar (loc_1E54A)
+            int origin_y = radar_360 ? top + height / 2 : top + height - 1;
+            int sy = origin_y - (int) (ahead / metres_per_pixel);
+            if (sx <= left || sx + 1 >= left + width || sy <= top || sy + 1 >= top + height) {
+                return;
+            }
+            if (SCGameOptions::get(SCGameOptions::SMART_RADAR)) {
+                bool vehicle = object->object->entity != nullptr &&
+                               object->object->entity->entity_type == EntityType::object_mobile;
+                bool enemy = object->team_id == 255;
+                int symbol = vehicle ? (enemy ? 5 : 2) : (enemy ? 4 : 3);
+                RLEShape *shape = radar_arts.GetShape(symbol);
+                if (shape != nullptr) {
+                    Point2D symbol_pos = {sx, sy};
+                    shape->SetPosition(&symbol_pos);
+                    fb->drawShapeWithBox(shape, pmfd_left.x, bottom_right.x, pmfd_left.y, bottom_right.y);
+                }
+            } else {
+            const std::vector<uint8_t> &info = this->cockpit->MONI.MFDS.AGRD.INFO;
+            uint8_t colour = info.size() >= 7 ? info[6] : 0xDE;
+            bool big = false;
+            BoudingBox *bb = object->object->entity != nullptr ? object->object->entity->GetBoudingBpx() : nullptr;
+            if (bb != nullptr) {
+                big = (bb->max.x - bb->min.x) > 40.0f || (bb->max.z - bb->min.z) > 40.0f;
+            }
+            if (big) {
+                fb->line(sx, sy, sx + 1, sy + 1, colour);
+                fb->line(sx + 1, sy, sx, sy + 1, colour);
+            } else {
+                fb->plot_pixel(sx, sy, colour);
+            }
+            }
+            if (object->object == this->current_target) {
+                Point2D targetPos = {sx - 2, sy - 1};
+                this->cockpit->MONI.MFDS.AARD.ARTS.GetShape(2)->SetPosition(&targetPos);
+                fb->drawShapeWithBox(this->cockpit->MONI.MFDS.AARD.ARTS.GetShape(2), pmfd_left.x, bottom_right.x,
+                                     pmfd_left.y, bottom_right.y);
+            }
             return;
-
-        // Échelle et position sur l'écran
-        float scale = 60.0f / range;
-        Point2D screenPos = {pmfd_center.x + (int)(relativePos.x * scale),
-                             pmfd_center.y + (int)(relativePos.y * scale)};
+        } else {
+            return;
+        }
 
         // Vérifie si le contact est dans les limites du MFD
-        if (screenPos.x <= pmfd_left.x || screenPos.x >= pmfd_left.x + this->cockpit->MONI.SHAP.GetWidth() ||
-            screenPos.y <= pmfd_left.y || screenPos.y >= pmfd_left.y + this->cockpit->MONI.SHAP.GetHeight())
+        int screen_left, screen_top, screen_width, screen_height;
+        this->radarScreen(pmfd_left, screen_left, screen_top, screen_width, screen_height);
+        if (screenPos.x < screen_left || screenPos.x >= screen_left + screen_width ||
+            screenPos.y < screen_top || screenPos.y >= screen_top + screen_height)
             return;
 
         // Sélectionne l'icône appropriée
         int iconIndex;
         if (air_mode) {
-            if (isFriendly) {
+            // SMART RADAR (byte_7235C, seg030:10E0): off, every contact is symbol 0; on, the symbol tells the side
+            if (!SCGameOptions::get(SCGameOptions::SMART_RADAR)) {
+                iconIndex = 0;
+            } else if (isFriendly) {
                 iconIndex = isDestroyed ? 8 : 9;
             } else {
                 iconIndex = isDestroyed ? 5 : 0;
@@ -1189,7 +1381,61 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
         }
     };
 
-    // Dessine les ennemis 
+    // Ground radar map pass (sub_37A9C, called from seg030:172F before the contacts): for each terrain block in view
+    // the original draws the block's objects (sub_36F47 -> sub_37069, the dots and 2x2 marks drawn by drawContact
+    // below) and then the block's airfield overlay (sub_32526 -> Model_RenderMain mode 2 -> sub_31DA0 ->
+    // sub_2FCC8): every .TRI triangle, seen from above at the radar scale, filled in the same AGRD INFO colour.
+    if (!air_mode && this->player_plane != nullptr && this->current_mission->area != nullptr) {
+        float fx = this->player_plane->forward.x;
+        float fz = this->player_plane->forward.z;
+        float flen = sqrtf(fx * fx + fz * fz);
+        if (flen >= 1e-4f) {
+            fx /= flen;
+            fz /= flen;
+            int left, top, width, height;
+            this->radarScreen(pmfd_left, left, top, width, height);
+            float metres_per_pixel = range / (float) std::min(width, height);
+            int origin_x = left + width / 2;
+            int origin_y = radar_360 ? top + height / 2 : top + height - 1;
+            const std::vector<uint8_t> &info = this->cockpit->MONI.MFDS.AGRD.INFO;
+            uint8_t colour = info.size() >= 7 ? info[6] : 0xDE;
+            auto project = [&](const AoVPoints &v, int &sx, int &sy) {
+                float dx = (float) v.x - this->player->position.x;
+                float dz = (float) v.z - this->player->position.z;
+                float ahead = fx * dx + fz * dz;
+                float lateral = -fz * dx + fx * dz;
+                float px = lateral / metres_per_pixel;
+                float py = ahead / metres_per_pixel;
+                // sub_2FCC8 drops a triangle whose corner lands over 0x800 pixels away
+                if (fabsf(px) > 2048.0f || fabsf(py) > 2048.0f) {
+                    return false;
+                }
+                sx = origin_x + (int) px;
+                sy = origin_y - (int) py;
+                return true;
+            };
+            for (const AreaOverlay &ov : this->current_mission->area->objectOverlay) {
+                if (ov.vertices == nullptr || ov.nbTriangles <= 0) {
+                    continue;
+                }
+                for (uint16_t index : ov.drawList) {
+                    const AreaOverlayTriangles &tri = ov.trianles[index];
+                    int x[3], y[3];
+                    bool visible = true;
+                    for (int k = 0; k < 3 && visible; k++) {
+                        visible = project(ov.vertices[tri.verticesIdx[k]], x[k], y[k]);
+                    }
+                    if (!visible) {
+                        continue;
+                    }
+                    fillTriangleClipped(fb, x[0], y[0], x[1], y[1], x[2], y[2], colour, left, left + width, top,
+                                        top + height);
+                }
+            }
+        }
+    }
+
+    // Dessine les ennemis
     for (auto actor : this->current_mission->enemies) {
         drawContact(actor, false, actor->is_destroyed);
     }
@@ -1318,7 +1564,17 @@ void SCCockpit::IdentifyRAWSContact(SCMissionActors *contact, FrameBuffer *fb = 
                 radar_index = radar_signature_to_index[contact->object->member_name];
             }
         }
-        if (distance < max_range) {
+        // SMART RAW SCOPE (byte_7235E, seg032 loc_1F73D): without it an emitter shows only while it points within
+        // 60 deg of the player (an aircraft's nose; ground emitters sweep all round and always show); with it every
+        // emitter in range shows
+        bool shown = true;
+        if (!SCGameOptions::get(SCGameOptions::SMART_RAW_SCOPE) && contact->plane != nullptr && distance > 1.0f) {
+            Vector3D to_player = {this->player->position.x - contact->object->position.x,
+                                  this->player->position.y - contact->object->position.y,
+                                  this->player->position.z - contact->object->position.z};
+            shown = contact->plane->forward.AngleBetween(to_player) < 60.0f;
+        }
+        if (distance < max_range && shown) {
             float scale = 10.0f;
             scale = (distance / max_range) * rsize;
             Point2D p = {(int)(roa_dir.x * scale), (int)(roa_dir.y * scale)};
@@ -1410,6 +1666,9 @@ void SCCockpit::RenderMFDSComm(Point2D pmfd_left, int mode, FrameBuffer *fb = nu
             auto ai = this->comm_actor;
             int cpt_message = 1;
             for (auto asks : ai->profile->radi.opts) {
+                if (!this->commOptionAvailable(ai, asks)) {
+                    continue;
+                }
                 std::string toask = std::string("") + asks;
                 std::string request = this->current_mission->player->profile->radi.asks.at(toask);
                 Point2D pfmd_entry = {pmfd_text.x, pmfd_text.y};
@@ -1618,21 +1877,7 @@ void SCCockpit::Render(CockpitFace face) {
                 } else {
                     pmfd = pmfd_right;
                 }
-                float range = 0.0f;
-                switch (this->radar_zoom) {
-                case 1:
-                    range = 18520.0f;
-                    break;
-                case 2:
-                    range = 18520.0f * 2.0f;
-                case 3:
-                    range = 18520.0f * 4.0f;
-                    break;
-                case 4:
-                    range = 18520.0f * 8.0f;
-                    break;
-                }
-                this->RenderMFDSRadar(pmfd, range, this->radar_mode);
+                this->RenderMFDSRadar(pmfd, this->radarRange(), this->radar_mode);
             }
             if (this->show_weapons) {
                 if (!mfds) {
@@ -1696,6 +1941,7 @@ void SCCockpit::Update() {
     this->g_load = this->player_plane->g_load;
     this->throttle = this->player_plane->GetThrottle();
     this->altitude = this->player_plane->y;
+    this->frames_in_flight++;
     this->heading = 360 - (this->player_plane->azimuthf / 10.0f);
     this->gear = this->player_plane->GetWheel();
     this->flaps = this->player_plane->GetFlaps() > 0;
@@ -1782,8 +2028,24 @@ void SCCockpit::Update() {
             txt = "NO WEAP";
         }
     }
+    // NUMW / HUDM texts as STRIKE.EXE prints them (string pool at seg339 aDAim9m.. / aNav..): "%d AIM-9M" ..
+    // "%d Vulcan"; delivery modes NAV (no store, mode 8), I-R (AGM-65D), CCIP, CCRP, E-O (GBU-15), STRF, SRM, MRM, DGFT
+    static const std::unordered_map<int, std::string> hud_store_names = {
+        {ID_AIM9M, "AIM-9M"}, {ID_AIM9J, "AIM-9J"}, {ID_AIM120, "AIM-120"}, {ID_AGM65D, "AGM-65D"},
+        {ID_LAU3, "LAU3"},    {ID_MK20, "MK20"},    {ID_MK82, "MK82"},     {ID_DURANDAL, "Durandal"},
+        {ID_GBU15, "GBU-15"}, {ID_20MM, "Vulcan"}};
+    auto hud_name = hud_store_names.find(this->current_weapon_id);
+    if (txt != "NO WEAP" && hud_name != hud_store_names.end()) {
+        txt = hud_name->second;
+    }
     this->hud_text_tags["NUMW"]=std::to_string(weapons_count) + " "+txt;
-    this->hud_text_tags["HUDM"]=hud_weapon_mode_names[this->weapon_mode];
+    std::string hudm = hud_weapon_mode_names[this->weapon_mode];
+    if (this->weapon_mode == Hud_weapon_mode::WM_HUD_IRST) {
+        hudm = this->current_weapon_id == ID_GBU15 ? "E-O" : "I-R";
+    } else if (this->weapon_mode == Hud_weapon_mode::WM_HUD_NONE) {
+        hudm = "NAV";
+    }
+    this->hud_text_tags["HUDM"]=hudm;
     
     if (this->current_target != nullptr) {
         Vector3D dist_to_target = this->current_target->position - this->player_plane->position;
@@ -1851,7 +2113,8 @@ void SCCockpit::Update() {
     this->hud_text_tags["FLAP"]= this->player_plane->GetFlaps() > 0 ? "FLAP" : "";
     this->hud_text_tags["SPDB"]= this->player_plane->GetSpoilers() > 0 ? "BREAK" : "";
     this->hud_text_tags["THRO"]= std::to_string(this->player_plane->GetThrottle());
-    this->hud_text_tags["CALA"]= "T";
+    // CALA update (loc_1A796): "C" for calibrated airspeed, "T" for true
+    this->hud_text_tags["CALA"]= SCGameOptions::get(SCGameOptions::CALIBRATED_AIRSPEED) ? "C" : "T";
     Vector3D camera_position = this->player->position;
     this->cockpit_camera.SetPosition(&camera_position);
     this->cockpit_camera.resetRotate();
@@ -2016,39 +2279,172 @@ void SCCockpit::RenderMasterWarning(Point2D master_warning_pos, FrameBuffer *fb)
     }
 }
 
+int SCCockpit::airRadarMaxNm() {
+    const std::vector<uint8_t> &info = this->cockpit->MONI.MFDS.AARD.INFO;
+    if (info.size() >= 9) {
+        int nm = (int16_t) (info[7] | (info[8] << 8));
+        if (nm > 0) {
+            return nm;
+        }
+    }
+    return 80;
+}
+
+// AGRD INFO: bytes 6, 7, 3, word scan period, byte, byte colour, dword max range, dword min range (8.8 metres)
+float SCCockpit::gndRadarMax() {
+    const std::vector<uint8_t> &info = this->cockpit->MONI.MFDS.AGRD.INFO;
+    if (info.size() >= 15) {
+        int32_t v = (int32_t) (info[7] | (info[8] << 8) | (info[9] << 16) | ((uint32_t) info[10] << 24));
+        if (v > 0) {
+            return (float) v / 256.0f;
+        }
+    }
+    return 18250.0f;
+}
+
+float SCCockpit::gndRadarMin() {
+    const std::vector<uint8_t> &info = this->cockpit->MONI.MFDS.AGRD.INFO;
+    if (info.size() >= 15) {
+        int32_t v = (int32_t) (info[11] | (info[12] << 8) | (info[13] << 16) | ((uint32_t) info[14] << 24));
+        if (v > 0) {
+            return (float) v / 256.0f;
+        }
+    }
+    return 578.75f;
+}
+
+float SCCockpit::radarRange() {
+    if (this->air_range_nm <= 0) {
+        this->air_range_nm = this->airRadarMaxNm();
+    }
+    if (this->gnd_range <= 0.0f) {
+        this->gnd_range = this->gndRadarMax();
+        this->gnd_zoom = 1;
+    }
+    if (this->radar_mode == RadarMode::AGRD) {
+        return this->gnd_range;
+    }
+    return (float) this->air_range_nm * 1852.0f;
+}
+
+// '[' halves the range, ']' doubles it; past either end the range wraps to the other end.
+void SCCockpit::radarRangeStep(bool halve) {
+    // loc_1D018 / loc_1D026: the range keys do nothing in single-target track (+1Bh == 1)
+    if (this->radar_mode == RadarMode::ASST) {
+        return;
+    }
+    this->radarRange();
+    if (this->radar_mode == RadarMode::AGRD) {
+        if (halve) {
+            this->gnd_range /= 2.0f;
+            this->gnd_zoom *= 2;
+            if (this->gnd_zoom > 32) {
+                this->gnd_range = this->gndRadarMax();
+                this->gnd_zoom = 1;
+            }
+        } else {
+            this->gnd_range *= 2.0f;
+            this->gnd_zoom /= 2;
+            if (this->gnd_zoom < 1) {
+                this->gnd_range = this->gndRadarMin();
+                this->gnd_zoom = 32;
+            }
+        }
+        return;
+    }
+    int max_nm = this->airRadarMaxNm();
+    if (halve) {
+        this->air_range_nm /= 2;
+        if (this->air_range_nm < max_nm / 8) {
+            this->air_range_nm = max_nm;
+        }
+    } else {
+        this->air_range_nm *= 2;
+        if (this->air_range_nm > max_nm) {
+            this->air_range_nm = max_nm / 8;
+        }
+    }
+}
+
+int SCCockpit::radarHalfAngle() {
+    const std::vector<uint8_t> &info = this->cockpit->MONI.MFDS.AARD.INFO;
+    if (info.size() >= 11) {
+        int width = (int16_t) (info[9] | (info[10] << 8));
+        if (width > 0) {
+            return width / 2;
+        }
+    }
+    return 60;
+}
+
 bool SCCockpit::RenderCommMessages(Point2D pmfd_text, FrameBuffer *fb) {
     bool hasMessage = false;
     if (fb == nullptr) {
         fb = VGA.getFrameBuffer();
     }
-    if (this->current_mission->radio_messages.size() > 0) {
-        hasMessage = true;
-        if (this->radio_mission_timer == 0) {
-            if (this->current_mission->radio_messages[0]->sound != nullptr) {
-                Mixer.playSoundVoc(this->current_mission->radio_messages[0]->sound->data,
-                                   this->current_mission->radio_messages[0]->sound->size);
+    // The queue, its timing and the delivery are the mission's (SCMission::updateRadio, which the Alt+P pause loop
+    // does not run, as sub_1EA36): here the message on show and the cockpit text (word_72A94, its own slot) are drawn.
+    // Delivery stops with RADIO damaged (loc_1F328); cockpit text still shows.
+    SCMission *m = this->current_mission;
+    std::vector<std::string> lines;
+    if (m->radio_on_show != nullptr) {
+        // SPEECH off (byte_7236D = 0): the message is shown but its voice is not played (sub_5AAB2)
+        if (!m->radio_on_show->voiced) {
+            m->radio_on_show->voiced = true;
+            if (m->radio_on_show->sound != nullptr && SCGameOptions::get(SCGameOptions::SPEECH)) {
+                Mixer.playSoundVoc(m->radio_on_show->sound->data, m->radio_on_show->sound->size);
             }
-            this->radio_mission_timer = 400;
         }
-
-        RLEShape *background_message = this->cockpit->PLAQ.shapes.GetShape(2);
-        Point2D b_message_pos = {pmfd_text.x, pmfd_text.y - background_message->GetHeight() - 1};
+        lines.push_back(m->radio_on_show->message);
+    }
+    if (m->cockpit_text_active) {
+        lines.push_back(m->cockpit_text);
+    }
+    RLEShape *background_message = this->cockpit->PLAQ.shapes.GetShape(2);
+    RSFont *fnt = this->cockpit->PLAQ.fonts[1].font;
+    int y = pmfd_text.y;
+    for (auto &line : lines) {
+        int top = y - background_message->GetHeight() - 1;
+        if (top < 0) {
+            break;
+        }
+        hasMessage = true;
+        Point2D b_message_pos = {pmfd_text.x, top};
         background_message->SetPosition(&b_message_pos);
-        Point2D radio_text = {4, b_message_pos.y+3};
+        Point2D radio_text = {4, b_message_pos.y + 3};
         fb->drawShape(background_message);
-        RSFont *fnt = this->cockpit->PLAQ.fonts[1].font;
-        std::string radio_message = this->current_mission->radio_messages[0]->message;
-        std::transform(radio_message.begin(), radio_message.end(), radio_message.begin(), ::toupper);
-        fb->printText(fnt, &radio_text, (char *)radio_message.c_str(), 0, 0, (uint32_t)radio_message.size(), 1, 2);
-        if (this->radio_mission_timer > 0) {
-            this->radio_mission_timer--;
-        }
-        if (this->radio_mission_timer <= 0) {
-            this->current_mission->radio_messages.erase(this->current_mission->radio_messages.begin());
-            this->radio_mission_timer = 0;
-        }
+        std::string text = line;
+        std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+        fb->printText(fnt, &radio_text, (char *) text.c_str(), 0, 0, (uint32_t) text.size(), 1, 2);
+        y = top;
     }
     return hasMessage;
+}
+
+// sub_4FBF1 (Alt+P) draws "game paused" once with sub_1450B, the radio message bar routine, before its key loop:
+// arg_E = 0 takes the bar's first font (the radio messages take the second), arg_C = 1 centres the bar and the text
+// across the view (x = (width - text width) / 2), and the y is word_72B30, which is never written: 0, the top of the
+// view. The text sits in the middle of the bar's height.
+void SCCockpit::RenderPauseBox(FrameBuffer *fb) {
+    if (fb == nullptr) {
+        fb = VGA.getFrameBuffer();
+    }
+    if (this->cockpit == nullptr || this->cockpit->PLAQ.fonts.empty()) {
+        return;
+    }
+    RLEShape *bar = this->cockpit->PLAQ.shapes.GetShape(2);
+    RSFont *fnt = this->cockpit->PLAQ.fonts[0].font;
+    if (bar == nullptr || fnt == nullptr) {
+        return;
+    }
+    const char *text = "game paused";
+    Point2D bar_pos = {(320 - bar->GetWidth()) / 2, 0};
+    bar->SetPosition(&bar_pos);
+    fb->drawShape(bar);
+    RLEShape *probe = fnt->GetShapeForChar('A');
+    int font_h = probe != nullptr ? probe->GetHeight() : 5;
+    Point2D text_pos = {0, (bar->GetHeight() - font_h) / 2 - 1};
+    fb->printText(fnt, &text_pos, (char *)text, 0, 0, (uint32_t)strlen(text), 1, 2, TEXT_JUSTIFY_CENTER, 320);
 }
 
 void SCCockpit::RenderMFDSCamera(Point2D pmfd_left, FrameBuffer *fb) {
@@ -2154,9 +2550,68 @@ void SCCockpit::SetCommActorTarget(int target) {
         }
     }
 }
-// numéro de message de respondToRadioMessage pour la ligne choisie du menu
+// numéro de message de respondToRadioMessage pour la ligne choisie du menu: the menu lists only the available
+// options, so line N is the N-th available one; respondToRadioMessage counts over every option
 int SCCockpit::CommMessageId(int line) {
-    return line;
+    if (this->comm_actor == nullptr || this->comm_actor->profile == nullptr) {
+        return line;
+    }
+    int listed = 0;
+    int index = 0;
+    for (char opt : this->comm_actor->profile->radi.opts) {
+        index++;
+        if (this->commOptionAvailable(this->comm_actor, opt)) {
+            listed++;
+            if (listed == line) {
+                return index;
+            }
+        }
+    }
+    return 0;
+}
+
+// seg016:0x2AC. [bp-5] = (player flight object +20h == 0), the player in the air (+20h set on the ground). The
+// letters are the player's RADI ASKS:
+//   e request takeoff: on the ground
+//   f request landing: in the air and within 5000 of the called actor
+//   g break formation: byte_6E4D4 && !byte_6E4D5 (the wingman holds its slot)
+//   h build formation: !(byte_6E4CD || (D4 && !D5)) (not in formation, no enemy aircraft up)
+//   i attack target: the player has a target (player +5Ah -> +0Dh)
+//   j return to base: !D5
+//   k help me!: !(D4 && !D5) && byte_6E4CD
+//   l maintain silence: !byte_6E4D6; m break silence: byte_6E4D6
+//   anything else (d request status): always
+bool SCCockpit::commOptionAvailable(SCMissionActors *actor, char opt) {
+    SCMission *m = this->current_mission;
+    bool holding = m->wing_in_formation && !m->wing_state2;
+    switch (opt) {
+    case 'e':
+        return this->player_plane != nullptr && this->player_plane->on_ground;
+    case 'f': {
+        if (this->player_plane == nullptr || this->player_plane->on_ground || actor == nullptr ||
+            actor->object == nullptr) {
+            return false;
+        }
+        Vector3D own = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        return (actor->object->position - own).Length() < 5000.0f;
+    }
+    case 'g':
+        return holding;
+    case 'h':
+        return !(m->enemy_air_up || holding);
+    case 'i':
+        return this->target != nullptr;
+    case 'j':
+        return !m->wing_state2;
+    case 'k':
+        return !holding && m->enemy_air_up;
+    case 'l':
+        return !m->wing_silent;
+    case 'm':
+        return m->wing_silent;
+    default:
+        return true;
+    }
 }
 void SCCockpit::printTTAG(Point2D pos, HUD_POS &tag, std::string name, FrameBuffer *fb, RSFont *font) {
     Point2D tag_pos = {pos.x+tag.x, pos.y+tag.y};
@@ -2332,6 +2787,28 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
         default:
         break;
     }
+    // HUD warnings (seg022): COLL (loc_198F4) while the load factor needed to pull out before the ground is over
+    // 4.0 (sub_46889) after the first frames; STAL (loc_19978) on the stall flag (dynamics +75h bit 6); FUEL
+    // (loc_199F7) when the fuel is under 1/8 of the capacity (+6Dh < +69h / 8) and the jet is not stalling. Each is
+    // drawn at the HUD origin with its own shape offsets (sub_1A7CD with a (0, 0) offset).
+    if (hud != nullptr && this->player_plane != nullptr) {
+        bool stalled = this->player_plane->wing_stall > 0;
+        bool low_fuel = false;
+        if (auto *jp = dynamic_cast<SCJetpPlane *>(this->player_plane)) {
+            low_fuel = jp->fuelKg() < jp->fuelCapacityKg() / 8.0f;
+        }
+        CHUD_SHAPE *warnings[3] = {
+            this->player_plane->pullOutLoadFactor() > 4.0f && this->frames_in_flight > 2 ? hud->COLL : nullptr,
+            stalled ? hud->STAL : nullptr,
+            low_fuel && !stalled ? hud->FUEL : nullptr,
+        };
+        for (CHUD_SHAPE *w : warnings) {
+            if (w != nullptr && w->SHAP != nullptr) {
+                w->SHAP->SetPosition(&position);
+                fb->drawShape(w->SHAP);
+            }
+        }
+    }
     if (this->player_plane->weaps_load.size() > 0 &&
         this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
         int weapon_id = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id;
@@ -2349,7 +2826,7 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
                 this->RenderBombSight(fb,hud_top_left, hud_bottom_right, hud_center);
                 break;
             case Hud_weapon_mode::WM_HUD_CCRP:
-                // Non implémenté : viseur de type CCRP (pour les bombes guidées)
+                this->RenderCCRPSight(fb, hud_top_left, hud_bottom_right, hud_center);
                 break;
             case Hud_weapon_mode::WM_HUD_IRST:
                 this->RenderIrTargetHud(position, fb, hud, hud_top_left, hud_bottom_right, hud_center);
@@ -2388,20 +2865,26 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
     printTTAG(position, hud->TTAG->FLAP, "FLAP", fb, font);
     printTTAG(position, hud->TTAG->SPDB, "SPDB", fb, font);
     printTTAG(position, hud->TTAG->THRO, "THRO", fb, font);
-    printTTAG(position, hud->TTAG->CALA, "CALA", fb, font);
-    alti = {position.x+hud->ALTI->x, position.y+hud->ALTI->y};
-    
-    this->RenderAltiBandRoll(alti, fb, font, hud->ALTI);
-    alti = {position.x+hud->ASPD->x, position.y+hud->ASPD->y};
-    
-    this->RenderSpeedBandRoll(alti, fb, font, hud->ASPD);
+    // TAPES option (byte_72362): off, the altitude and airspeed tapes are not drawn (ALTI loc_196DB, ASPD
+    // loc_19807 draw only when it is set) and neither is the CALA tag (loc_1A796 copies it to the tag's visible
+    // byte +1Ah, tested by loc_1B692).
+    if (SCGameOptions::get(SCGameOptions::TAPES)) {
+        printTTAG(position, hud->TTAG->CALA, "CALA", fb, font);
+        alti = {position.x+hud->ALTI->x, position.y+hud->ALTI->y};
+        this->RenderAltiBandRoll(alti, fb, font, hud->ALTI);
+        alti = {position.x+hud->ASPD->x, position.y+hud->ASPD->y};
+        this->RenderSpeedBandRoll(alti, fb, font, hud->ASPD);
+    }
     alti = {position.x-(hud->HEAD->width/2), position.y+hud->HEAD->y};
     this->RenderHeadingCompas(alti, fb, font,hud->HEAD);
     Point2D pitch_ladder_size = {
         (hud->LADD->ladd_half_width + hud->LADD->ladd_text_spacer)*2+hud->LADD->ladd_space_in_line+20,
         hud->LADD->ladd_height * 5
     };
-    this->RenderPitchLadder(position, pitch_ladder_size, fb, hud->LADD, font);    
+    // LADDER option (byte_72361, loc_1B9C3): with it off the pitch ladder is not drawn
+    if (SCGameOptions::get(SCGameOptions::LADDER)) {
+        this->RenderPitchLadder(position, pitch_ladder_size, fb, hud->LADD, font);
+    }
 }
 
 void SCCockpit::RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *alti_band) {
@@ -2448,6 +2931,28 @@ void SCCockpit::RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSF
     if (!fb) fb = VGA.getFrameBuffer();
 
     float speed_in_knots = this->speed;
+    // ASPD update (sub_1981F): with byte_72366 (S key) the tape shows calibrated airspeed, the true airspeed times
+    // sqrt(density at the jet's altitude / (330/256)), the density from the air density lookup sub_46DA3, i.e.
+    // DATA\AIRDENS.TBL / 1024 (sea level 1322 -> 1.291, so the factor is about 1 at sea level), the table the bomb
+    // and parachute drag use.
+    if (SCGameOptions::get(SCGameOptions::CALIBRATED_AIRSPEED)) {
+        static RSAirdens hud_airdens;
+        if (!hud_airdens.isLoaded()) {
+            TreEntry *airdens_entry = AssetManager::getInstance().GetEntryByName("..\\..\\DATA\\AIRDENS.TBL");
+            if (airdens_entry != nullptr) {
+                hud_airdens.initFromRam(airdens_entry->data, airdens_entry->size);
+            }
+        }
+        if (hud_airdens.isLoaded()) {
+            float rho = hud_airdens.rawAt(this->altitude) / 1024.0f;
+            speed_in_knots *= sqrtf(rho / (330.0f / 256.0f));
+        } else {
+            float f = (std::clamp)(this->altitude * 3.28084f / 1000.0f, 0.0f, 74.0f);
+            int i = (std::min)((int)f, 73);
+            float rho = ro[i] + (ro[i + 1] - ro[i]) * (f - (float)i);
+            speed_in_knots *= sqrtf(rho / ro[0]);
+        }
+    }
     Point2D speed_size = {speed_band->width, speed_band->height};
     Point2D bottom_right = {speed_top_left.x + speed_size.x, speed_top_left.y + speed_size.y};
     int center_y = speed_top_left.y + speed_size.y / 2;

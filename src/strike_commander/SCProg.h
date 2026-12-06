@@ -46,7 +46,15 @@ protected:
     SPOT *spot{ nullptr };
 
     void jumpTo(size_t label);
+    // Mission flags are 16-bit words; an index past the end reads as 0 and is not written (as in the original).
+    int16_t flagValue(uint16_t index) const;
+    void setFlag(uint16_t index, int value);
+    // The work register is a 16-bit signed word in the original.
+    void setWork(int value) { this->work_register = (int16_t)value; }
     SCMissionActors *findActor(uint16_t actor_id);
+    // Actor named by an instruction argument: 255 is the actor running the program ("soi"), as for the nav map and
+    // team instructions; any other value is an actor id.
+    SCMissionActors *targetActor(uint16_t arg);
 
     virtual void opExitProg(const PROG &instruction);
     virtual void opSpotData(const PROG &instruction);
@@ -97,4 +105,20 @@ protected:
     virtual void opMulValueWithWork(const PROG &instruction);
     virtual void opEnableScene(const PROG &instruction);
     virtual void opDisableScene(const PROG &instruction);
+    virtual void opMoveRandomToWorkRegister(const PROG &instruction);
+    virtual void opAddValueToWork(const PROG &instruction);
+    virtual void opAddFlagToWork(const PROG &instruction);
+    virtual void opSubValueFromWork(const PROG &instruction);
+    virtual void opSubFlagFromWork(const PROG &instruction);
+    virtual void opAndFlagWithWork(const PROG &instruction);
+    virtual void opMulFlagWithWork(const PROG &instruction);
+    virtual void opBranchIfLessEqual(const PROG &instruction);
+    virtual void opGoto(const PROG &instruction);
+    virtual void opIfSceneEnabled(const PROG &instruction);
+    virtual void opSetObjAttackArea(const PROG &instruction);
+    virtual void opSetPatrolAltitude(const PROG &instruction);
+    virtual void opSetPatrolSpeed(const PROG &instruction);
+    virtual void opSetEscortOf(const PROG &instruction);
+    // NUMS[n] of the mission: a table of 32-bit little-endian values (0 when out of range)
+    int32_t missionNumber(uint16_t index) const;
 };

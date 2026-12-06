@@ -9,8 +9,7 @@
 #include "DamageSmokeEffect.h"
 #include "ExhaustEffect.h"
 #include "GForceEffect.h"
-#include "EndMissionPrompt.h"
-#include "OptionsPanel.h"
+#include "GameUI.h"
 #include "WaterSplashEffect.h"
 #include "WingVortexEffect.h"
 
@@ -20,6 +19,10 @@ class EnhancedStrike : public EnhancedOrbit<SCStrike> {
 public:
     EnhancedStrike() = default;
     void init() override;
+    /** QUIT MISSION of the options menu: ends the flight like the original ESC key. */
+    void quitMission() { this->keyEndMission(); }
+    /** GAMEPLAY / SOUND pages of the options menu: the flight in progress takes over the changed flight options. */
+    void applyOptions() { this->applyGameOptions(); }
 
 protected:
     SCMission *createMission(char const *missionName) override;
@@ -29,18 +32,12 @@ protected:
     void afterInput() override;
     void afterCameraPlaced() override;
     void afterCockpitSceneRendered() override;
-    bool confirmEndMission() override;
     void keyViewCockpit() override;
     void afterFrameRendered() override;
-    void finishEndPrompt(bool end);
-    void handleOptionsKey();
-    void drawOptions();
-    void applyOption(int index);
-    void applyWater();
-    void applyTerrain();
-    void applyClouds();
-    void applyRunway();
-    void saveConfig() const;
+    /** Takes the switches of the options menu (EnhancedSettings) that act inside a flight. */
+    void syncSettings();
+    /** Joystick throttle lever, rudder axis and pitch inversion (bound in the CONTROLS page). */
+    void applyJoystickAxes();
 
 private:
     struct SmokeTrail {
@@ -82,29 +79,12 @@ private:
     bool gEffectsEnabled{false};
     bool waterSplashEnabled{false};
     bool glassEnabled{true};
-    bool enhancedModel{true};
-    bool enhancedWater{false};
-    bool enhancedTerrain{false};
-    int waveStrength{25};
-    int detailStrength{25};
-    bool enhancedClouds{false};
-    int cloudStrength{70};
-    bool enhancedRunway{false};
-    int runwaySize{2048};
-    bool msaaAvailable{false};
-    bool msaaOn{true};
     bool showFps{false};
     enhanced::GameUI fpsUi;
     uint32_t fpsStart{0};
     int fpsFrames{0};
     float fpsValue{0.0f};
-    void applyMsaa();
-    bool optionsOpen{false};
-    bool optionsWasPaused{false};
-    std::vector<enhanced::OptionEntry> options;
-    enhanced::OptionsPanel optionsPanel;
-    bool endPrompt{false};
-    bool endPromptWasPaused{false};
-    enhanced::EndMissionPrompt endMissionPrompt;
     bool splashDrawnThisFrame{false};
+    int appliedInfiniteAmmo{-1}; // last value of the menu switch given to the plane (-1 = not yet)
+    float lastThrottleAxis{-2.0f};
 };

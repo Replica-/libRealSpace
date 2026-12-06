@@ -40,7 +40,7 @@ RSSmokeSet::~RSSmokeSet() {
 
 RSSmokeSet &RSSmokeSet::getInstance() {
     if (!s_instance) {
-        s_instance = std::make_unique<RSSmokeSet>();
+        s_instance = new RSSmokeSet();
         s_instance->load();
     }
     return *s_instance;

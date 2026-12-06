@@ -252,6 +252,7 @@ void RSEntity::parseREAL_OBJT(uint8_t *data, size_t size) {
     handlers["RNWY"] = std::bind(&RSEntity::parseREAL_OBJT_RNWY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["MISS"] = std::bind(&RSEntity::parseREAL_OBJT_MISS, this, std::placeholders::_1, std::placeholders::_2);
     handlers["BOMB"] = std::bind(&RSEntity::parseREAL_OBJT_BOMB, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DURD"] = std::bind(&RSEntity::parseREAL_OBJT_DURD, this, std::placeholders::_1, std::placeholders::_2);
     handlers["TRCR"] = std::bind(&RSEntity::parseREAL_OBJT_TRCR, this, std::placeholders::_1, std::placeholders::_2);
     handlers["SWPN"] = std::bind(&RSEntity::parseREAL_OBJT_SWPN, this, std::placeholders::_1, std::placeholders::_2);
     handlers["SMKG"] = std::bind(&RSEntity::parseREAL_OBJT_SMKG, this, std::placeholders::_1, std::placeholders::_2);
@@ -312,6 +313,39 @@ void RSEntity::parseREAL_OBJT_BOMB(uint8_t *data, size_t size) {
 
 
     lexer.InitFromRAM(data, size, handlers);
+}
+// Durandal (DURAND.IFF "FORM DURD"): STRIKE.EXE's type factory makes it a subclass of BOMB (type vtable 2444h,
+// loader sub_9FBDE = the BOMB loader sub_9FAD0 plus the DAPR appearance). Without this form the store had no WDAT
+// and the loadout code dropped it, so no aircraft could carry Durandals.
+void RSEntity::parseREAL_OBJT_DURD(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    this->entity_type = EntityType::bomb;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["EXPL"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_EXPL, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["SIGN"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_SIGN, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TRGT"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_TRGT, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["SMOK"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_SMOK, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DAMG"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DAMG, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["WDAT"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_WDAT, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DATA"] = std::bind(&RSEntity::parseREAL_OBJT_BOMB_DATA, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DAPR"] = std::bind(&RSEntity::parseREAL_OBJT_DURD_DAPR, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_OBJT_DURD_DAPR(uint8_t *data, size_t size) {
+    RSEntity *chute = new RSEntity();
+    chute->name = this->name + ".DAPR";
+    chute->entity_type = this->entity_type;
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["APPR"] = std::bind(&RSEntity::parseREAL_APPR, chute, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+    if (chute->vertices.empty()) {
+        delete chute;
+        return;
+    }
+    chute->CalcBoundingBox();
+    this->dapr_appearance = chute;
 }
 void RSEntity::parseREAL_OBJT_TRCR(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
@@ -381,7 +415,12 @@ void RSEntity::parseREAL_OBJT_MISS_TRGT(uint8_t *data, size_t size){}
 void RSEntity::parseREAL_OBJT_MISS_SMOK(uint8_t *data, size_t size) {
     this->smoke = readObjectSmoke(data, size);
 }
-void RSEntity::parseREAL_OBJT_MISS_DAMG(uint8_t *data, size_t size){}
+void RSEntity::parseREAL_OBJT_MISS_DAMG(uint8_t *data, size_t size){
+    if (size >= 2) {
+        ByteStream bs(data, size);
+        this->weapon_damg = bs.ReadUShort();
+    }
+}
 void RSEntity::parseREAL_OBJT_MISS_WDAT(uint8_t *data, size_t size){
     WDAT *wdat = new WDAT();
     ByteStream bs(data, size);
@@ -436,6 +475,8 @@ void RSEntity::parseREAL_OBJT_MISS_DYNM(uint8_t *data, size_t size){
     handlers["GRAV"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM_GRAV, this, std::placeholders::_1, std::placeholders::_2);
     handlers["AGRV"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM_AGRV, this, std::placeholders::_1, std::placeholders::_2);
     handlers["GBMB"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM_GBMB, this, std::placeholders::_1, std::placeholders::_2);
+    // CHUTE.IFF "DYNM 113, ORDY, STBL, ATMO, GRAV, PARA": the STBL dword is the canopy stabiliser's C (sub_A52B8)
+    handlers["STBL"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_DYNM_STBL, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_OBJT_MISS_DYNM_AGRV(uint8_t *data, size_t size){}
@@ -640,6 +681,13 @@ void RSEntity::parseREAL_OBJT_JETP_JINF(uint8_t *data, size_t size) {
     bs.ReadShort();
     this->combat_class = bs.ReadByte();
     this->fall_smoke = readJinfFallSmoke(data, size);
+    // STRIKE.EXE JINF loader: u16 at 6 = explode chance % (def+0x64), u16 at 12 = destruction threshold % (def+0x68)
+    if (size >= 8) {
+        this->explode_chance = data[6] | (data[7] << 8);
+    }
+    if (size >= 14) {
+        this->destroy_threshold = data[12] | (data[13] << 8);
+    }
 }
 void RSEntity::parseREAL_OBJT_JETP_DAMG(uint8_t *data, size_t size) {
     if (size > 2) {
@@ -650,11 +698,18 @@ void RSEntity::parseREAL_OBJT_JETP_DAMG(uint8_t *data, size_t size) {
 
         lexer.InitFromRAM(data, size, handlers);
     } else {
+        // a 16-bit count of damage points (the original reads a word; 0xFFFF marks an indestructible object)
         ByteStream bs(data, size);
-        this->health = bs.ReadByte();
+        uint16_t points = size >= 2 ? bs.ReadUShort() : bs.ReadByte();
+        this->indestructible = points == 0xFFFF;
+        this->health = points;
+        this->type_damg = points;
     }
 }
-void RSEntity::parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size) {}
+// STRIKE.EXE JINF/JETP loader: an EJEC chunk sets def+0x63 = 1 (the pilot can eject)
+void RSEntity::parseREAL_OBJT_JETP_EJEC(uint8_t *data, size_t size) {
+    this->can_eject = true;
+}
 void RSEntity::parseREAL_OBJT_JETP_SIGN(uint8_t *data, size_t size) {
     if (size < 3)
         return;
@@ -797,6 +852,9 @@ void RSEntity::parseREAL_OBJT_JETP_DYNM_JDYN(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
+    // sub_9F07F: a WEAP form without a DCOY chunk leaves the aircraft with no chaff and no flares
+    this->decoy_chaff = 0;
+    this->decoy_flare = 0;
 
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
     handlers["INFO"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_WEAP_INFO, this, std::placeholders::_1, std::placeholders::_2);
@@ -806,8 +864,26 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP(uint8_t *data, size_t size) {
     handlers["DAMG"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
-void RSEntity::parseREAL_OBJT_JETP_WEAP_INFO(uint8_t *data, size_t size) {}
-void RSEntity::parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size) {}
+// STRIKE.EXE sub_9F07F: weapon system +0x3E (search range) and +0x42 (half cone, degrees) used by the
+// air-to-air target cycling (sub_22795). F-16: 80000 m, 90 degrees.
+void RSEntity::parseREAL_OBJT_JETP_WEAP_INFO(uint8_t *data, size_t size) {
+    if (size < 6) {
+        return;
+    }
+    ByteStream bs(data, size);
+    this->air_target_range = bs.ReadInt32LE();
+    this->air_target_cone = bs.ReadShort();
+}
+// sub_9F07F: DCOY is two words, chaff (weapon system +3Ch, spent by sub_4114D's CHAFF branch) then flares (+3Ah).
+// Most loadouts carry 30 / 30, F22LOAD 60 / 60, M21LOADA and TU20LOAD none.
+void RSEntity::parseREAL_OBJT_JETP_WEAP_DCOY(uint8_t *data, size_t size) {
+    if (size < 4) {
+        return;
+    }
+    ByteStream bs(data, size);
+    this->decoy_chaff = bs.ReadShort();
+    this->decoy_flare = bs.ReadShort();
+}
 void RSEntity::parseREAL_OBJT_JETP_WEAP_WPNS(uint8_t *data, size_t size) {
     if (size < 10)
         return;
@@ -868,14 +944,67 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size) {
         this->health += pv;
     }
 }
+// EXTE (sub_9BDE9): dword bounding radius (24.8), word part count, byte flag, then per part a type byte, an
+// 8-byte name and its body: 'S' dwords x, y, z, radius; 'B' six dwords, (max, min) for x, y and z; 'L' nothing.
+// Values are 24.8 in the file's frame (x right, y nose, z up). Checked: F-16DES has COCKPIT, FUSELAGE, LWING,
+// RWING, RELAVE, LELAVE, TAIL; MIG21 LWING, RWING, ELEVATOR, FUSELAGE, TAIL.
 void RSEntity::parseREAL_OBJT_EXTE(uint8_t *data, size_t size) {
-    
+    if (size < 7) {
+        return;
+    }
+    auto i32 = [data](size_t p) {
+        return (int32_t) ((uint32_t) data[p] | ((uint32_t) data[p + 1] << 8) | ((uint32_t) data[p + 2] << 16) |
+                          ((uint32_t) data[p + 3] << 24));
+    };
+    int count = data[4] | (data[5] << 8);
+    this->exte_radius = i32(0) / 256.0f;
+    size_t q = 7;
+    this->exte_parts.clear();
+    for (int k = 0; k < count && q + 9 <= size; k++) {
+        ExtePart part;
+        part.type = (char) data[q];
+        char name[9] = {0};
+        memcpy(name, data + q + 1, 8);
+        part.name = name;
+        q += 9;
+        // file (x right, y nose, z up) -> model (x nose, y up, z right)
+        auto toModel = [](float fx, float fy, float fz, float *out) {
+            out[0] = fy;
+            out[1] = fz;
+            out[2] = fx;
+        };
+        if (part.type == 'S') {
+            if (q + 16 > size) {
+                break;
+            }
+            toModel(i32(q) / 256.0f, i32(q + 4) / 256.0f, i32(q + 8) / 256.0f, part.min);
+            memcpy(part.max, part.min, sizeof(part.min));
+            part.radius = i32(q + 12) / 256.0f;
+            q += 16;
+        } else if (part.type == 'B') {
+            if (q + 24 > size) {
+                break;
+            }
+            float hi[3];
+            float lo[3];
+            toModel(i32(q) / 256.0f, i32(q + 8) / 256.0f, i32(q + 16) / 256.0f, hi);
+            toModel(i32(q + 4) / 256.0f, i32(q + 12) / 256.0f, i32(q + 20) / 256.0f, lo);
+            for (int a = 0; a < 3; a++) {
+                part.min[a] = (std::min)(hi[a], lo[a]);
+                part.max[a] = (std::max)(hi[a], lo[a]);
+            }
+            q += 24;
+        }
+        this->exte_parts.push_back(part);
+    }
 }
 void RSEntity::parseREAL_OBJT_RNWY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
     this->entity_type = EntityType::rnwy;
     handlers["TRGT"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_TRGT, this, std::placeholders::_1, std::placeholders::_2);
+    // RWYEXT18 / RWYEXT27 carry DAMG 8 (damage points); without it they took the default 10
+    handlers["DAMG"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_DAMG, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_APPR(uint8_t *data, size_t size) {
@@ -1401,6 +1530,12 @@ void RSEntity::parseREAL_OBJT_EXPL(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_OBJT_OMOB(uint8_t *data, size_t size) {
     this->entity_type = EntityType::object_mobile;
+    // the mobile objects' dynamics (CHUTE.IFF: "DYNM 113, ORDY, STBL 0x99, ATMO 0xC66, GRAV, PARA"): mass, ATMO drag
+    // and the STBL stabiliser gain. Before, nothing was read and the canopy used copies of these values in code.
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_OBJT_DEBR(uint8_t *data, size_t size) {
     this->entity_type = EntityType::debris;
@@ -1410,6 +1545,10 @@ void RSEntity::parseREAL_OBJT_SMKG(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t *data, size_t size)>> handlers;
     handlers["INFO"] = std::bind(&RSEntity::parseREAL_OBJT_SMKG_INFO, this, std::placeholders::_1, std::placeholders::_2);
+    // the burning wrecks (DTRUCK2, DCARRIER, D40MMAA...) carry DAMG 0xFFFF (indestructible) and TRGT 2; SMOKEGEN
+    // DAMG 200. Without these they took the default 10 points.
+    handlers["DAMG"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_DAMG, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TRGT"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_TRGT, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_OBJT_SMKG_INFO(uint8_t *data, size_t size) {

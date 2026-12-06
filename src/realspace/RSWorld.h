@@ -89,6 +89,10 @@ public:
     std::string tera;
     std::string cameraSetName;
     bool has_light{false};
+    // SKYS (sub_A7B1E): the sky object (SUN) and where it sits, in the file's axes (x, y, z with z up)
+    bool has_sun{false};
+    std::string sky_name;
+    int32_t sun_position[3]{0, 0, 0};
     uint16_t light_ambient_weight{0};
     uint16_t light_percent{0};
     uint16_t light_weight{0};

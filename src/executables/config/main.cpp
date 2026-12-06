@@ -63,7 +63,7 @@ int main(int argc, char* argv[]) {
     bool fx_cpc_palette  = config.getBool("Video", "fx_cpc_palette", false);
     bool fx_scanlines    = config.getBool("Video", "fx_scanlines", false);
     int  fx_pixel_scale  = config.getInt ("Video", "fx_pixel_scale", 1);
-    bool super_eagle_2x  = config.getBool("Video", "super_eagle_2x", true);
+    bool super_eagle_2x  = config.getBool("Video", "super_eagle_2x", false);
     bool fx_fxaa         = config.getBool("Video", "fx_fxaa", true);
     bool widescreen_ambilight = config.getBool("Video", "widescreen_ambilight", true);
     int ambilight_sample_width = config.getInt("Video", "ambilight_sample_width", 1);

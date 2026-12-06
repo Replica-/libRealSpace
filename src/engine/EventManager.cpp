@@ -192,6 +192,24 @@ void EventManager::enableImGuiForwarding(bool enabled) {
 void EventManager::enableImGuiKeyboardCapture(bool enabled) {
     m_keyboardCaptureImGui = enabled;
 }
+void EventManager::toggleFullscreen() {
+    RSScreen *screen = &RSScreen::instance();
+    SDL_Window *window = screen->getSDLWindow();
+    if (window == nullptr) {
+        return;
+    }
+    bool fullscreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (fullscreen) {
+        SDL_SetWindowFullscreen(window, 0);
+        SDL_SetWindowResizable(window, SDL_TRUE);
+        SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+    } else {
+        SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+    screen->openScreen();
+    printf("SCREEN: %s\n", fullscreen ? "window" : "fullscreen");
+}
+
 void EventManager::update() {
     // Sauvegarder l'état précédent du clavier
     std::memcpy(m_previousKeyStates.data(), m_currentKeyStates, m_numKeys);
@@ -277,6 +295,15 @@ void EventManager::update() {
                 break;
                 
             case SDL_KEYDOWN:
+                // Alt+Enter: fullscreen <-> window; Alt+F4: quit (on every screen, before the game's own keys)
+                if ((event.key.keysym.mod & KMOD_ALT) != 0 && event.key.repeat == 0) {
+                    SDL_Scancode sc = event.key.keysym.scancode;
+                    if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) {
+                        this->toggleFullscreen();
+                    } else if (sc == SDL_SCANCODE_F4) {
+                        m_quit = true;
+                    }
+                }
                 handleTextInputEvent(event);
                 // Gérer le keydown pour d'autres fonctionnalités...
                 break;

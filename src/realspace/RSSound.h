@@ -40,7 +40,10 @@ enum SoundEffectIds {
     PLAYER_HIT = 32,
     WATER_SPLASH = 33,
     GUN_FIRE = 34,
-    TURRET_FIRE = 35
+    TURRET_FIRE = 35,
+    // AIM-9 seeker tones (STRIKE.EXE sub_15FD3 tail): SOUNDFX.ADL sequences 6 (search) and 7 (lock)
+    SEEKER_SEARCH = 36,
+    SEEKER_LOCK = 37
 };
 
 struct MemSound {
@@ -61,6 +64,7 @@ private:
 public:
     std::unordered_map<uint8_t, InGameVoice *> inGameVoices;
     std::vector<MemSound *> sounds;
+    std::vector<MemSound *> betty; // DATA\COCKPITS\BETTY.PAK voice warnings, clips 0..2
     std::unordered_map<int, std::vector<MemSound *>> effects;
     // Effets joués en séquence XMIDI (SOUNDFX.ADL) : numéro de la séquence de chaque effet.
     std::unordered_map<int, int> fx_effects;

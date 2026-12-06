@@ -50,7 +50,7 @@ bool SCAIBrain::gunSnap(SCMissionActors *target) {
     MessageBus::getInstance().publish(std::make_unique<PlaneAttitudeEvent>(event));
     // roulis : vers la cible si |h| > fenetre / 2, sinon ailes a plat ; pas borne a JDYN+0x71 / 4 * dt
     float bank = std::fabs(h) > window / 2.0f ? bearing : -pilot->BankAngle();
-    float step = (float) owner->object->entity->jdyn->max_turn_rate_dps / 4.0f * TICK_DURATION;
+    float step = (float) owner->object->entity->jdyn->max_turn_rate_dps / 4.0f * tick_dt;
     if (std::fabs(bank) >= step) {
         bank = bank > 0.0f ? bank - step : bank + step;
     }
@@ -382,11 +382,14 @@ int SCAIBrain::scoreManeuver(int id, SCMissionActors *target) {
             if (has_target || owner->pilot->autopilotActive()) {
                 return 0;
             }
+            // scorer loc_4CD1: the load factor needed to pull out of the current dive (sub_46889 / sub_466BC:
+            // v^2 (1 - cos g) / (9.8 h) + cos g, g = dive angle; 0 when climbing, 2000 at or under the ground)
+            // against the pilot's limit (actor +0xE1 = min(9 FL / 32, 5), sub_73940) raised in a bank
             float clear = (std::min)(9.0f * (float) (std::max)(flying, 8) / 32.0f, 5.0f);
-            float height = owner->plane->y - owner->plane->groundlevel;
             float roll = owner->pilot->BankAngle();
             float vertical_speed = owner->plane->worldVelocity().y;
-            if (height < clear * (1.0f + sinf(degreeToRad(roll / 2.0f)) / 2.0f) || (owner->plane->y < this->floorAltitude() && vertical_speed < 0.0f)) {
+            float required_g = owner->plane->pullOutLoadFactor();
+            if (required_g >= clear * (1.0f + sinf(degreeToRad(roll / 2.0f)) / 2.0f) || (owner->plane->y < this->floorAltitude() && vertical_speed < 0.0f)) {
                 return 10;
             }
             return 0;
@@ -570,8 +573,7 @@ void SCAIBrain::maneuverSpeed(float wanted) {
 void SCAIBrain::speedThrottle(float wanted) {
     float error = (wanted - owner->plane->worldVelocity().Length()) / 5.0f;
     float notch = error >= 5.0f ? 10.0f : error > -5.0f ? error + 5.0f : -1.0f;
-    int command = (int) (notch < 0.0f ? floorf(notch - 0.5f) : floorf(notch + 0.5f));
-    owner->pilot->CmdThrottle(std::clamp(command, -1, 10));
+    int command = (int) (notch < 0.0f ? floorf(notch - 0.5f) : floorf(notch + 0.5f));    owner->pilot->CmdThrottle(std::clamp(command, -1, 10));
 }
 
 bool SCAIBrain::ejectDecision(int mode) {
@@ -596,7 +598,7 @@ bool SCAIBrain::ejectDecision(int mode) {
     }
     SCMissionActors *player = this->playerActor();
     if (player != nullptr && player->team_id == owner->team_id) {
-        owner->setMessage(9);
+        this->say(9, true);
     }
     printf("AI %s#%d ejects (damage %.0f%%)\n", owner->actor_name.c_str(), owner->actor_id, damage * 100.0f);
     owner->plane->ejected = true;
@@ -607,7 +609,7 @@ bool SCAIBrain::ejectDecision(int mode) {
 bool SCAIBrain::tickSegment() {
     owner->pilot->CmdThrottle(10);
     owner->pilot->CmdGuidance(maneuver.segment);
-    maneuver.segment_timer -= TICK_DURATION;
+    maneuver.segment_timer -= tick_dt;
     return maneuver.segment_timer > 0.0f;
 }
 
@@ -617,7 +619,7 @@ bool SCAIBrain::tickManeuver() {
     }
     SCPilot *pilot = owner->pilot;
     pilot->BeginManual();
-    maneuver.timer -= TICK_DURATION;
+    maneuver.timer -= tick_dt;
     SCMissionActors *target = maneuver.target;
     bool has_target = target != nullptr && target->plane != nullptr && !target->is_destroyed;
     this->buildCombatContext(has_target ? target : nullptr);
@@ -684,7 +686,7 @@ bool SCAIBrain::tickManeuver() {
         }
         case 3:
             if (maneuver.phase == 1 && maneuver.segment_timer > 0.0f) {
-                maneuver.timer += TICK_DURATION;
+                maneuver.timer += tick_dt;
             } else if (maneuver.timer < 0.0f && maneuver.phase != 6) {
                 maneuver.phase = 6;
             }
@@ -975,7 +977,7 @@ bool SCAIBrain::tickManeuver() {
                 if (maneuver.timer < 0.0f || this->tooSlow() || ctx.dist < (float) owner->mission->intel.range_long) {
                     maneuver.phase = 4;
                 }
-                maneuver.timer -= TICK_DURATION;
+                maneuver.timer -= tick_dt;
                 float angle = 30.0f;
                 if (ctx.ias > cruise) {
                     float min_speed = (float) owner->object->entity->jdyn->ai_speed_min;
@@ -1164,36 +1166,62 @@ bool SCAIBrain::collisionCourse(SCMissionActors *other) {
     return true;
 }
 
+// sub_814C loc_81D4 + sub_5392: an ace (FL > 13, skill roll on FL) breaks for 3 s when the plane threatening it (its
+// own air target if hostile, else its last attacker; the player counts) has its gun selected, is within gun range
+// and points the gun within 6 x atan(my speed / distance) of it. The break is maneuver 4 (node +0xBD), started
+// whatever else was running, and the alert bit (+0x28D bit 6) stays set until that behaviour ends.
 void SCAIBrain::incomingThreatWarning() {
-    if (owner->plane->on_ground || reaction_level > REACT_ENGAGED || maneuver.id == 4 || threat_alerted) {
-        if (maneuver.id != 4) {
-            threat_alerted = false;
-        }
-        return;
-    }
-    if (owner->profile->ai.atrb.FL < 13) {
-        return;
-    }
-    for (auto actor : owner->mission->actors) {
-        if (actor->team_id == owner->team_id || actor->plane == nullptr || actor->is_destroyed || actor->brain == nullptr || actor->brain->air_target != owner) {
-            continue;
-        }
-        Vector3D delta = actor->plane->position - owner->plane->position;
-        if (delta.Length() > owner->mission->intel.range_gun) {
-            continue;
-        }
-        Vector3D closing = actor->plane->worldVelocity() - owner->plane->worldVelocity();
-        if (closing.x * delta.x + closing.y * delta.y + closing.z * delta.z >= 0.0f) {
-            continue;
-        }
-        if (!this->skillCheck(owner->profile->ai.atrb.FL, 0)) {
+    if (threat_alerted) {
+        if (this->behaviorRunning()) {
             return;
         }
-        this->endManeuver(false);
-        this->applyManeuver(4, actor, REACT_NONE);
-        this->decide("alerte de menace : ID 4 contre %s", actor->actor_name.c_str());
-        threat_alerted = true;
-        printf("AI %s#%d threat warning from %s: defensive turn\n", owner->actor_name.c_str(), owner->actor_id, actor->actor_name.c_str());
+        threat_alerted = false;
+    }
+    if (owner->plane->on_ground || reaction_level > REACT_ENGAGED) {
         return;
     }
+    const int fl = owner->profile->ai.atrb.FL;
+    if (fl <= 13) {
+        return;
+    }
+    auto hostile = [this](SCMissionActors *a) {
+        return a != nullptr && a->plane != nullptr && !a->is_destroyed && a->team_id != owner->team_id;
+    };
+    SCMissionActors *threat = hostile(air_target) ? air_target : (hostile(last_attacker) ? last_attacker : nullptr);
+    if (threat == nullptr) {
+        return;
+    }
+    bool gun = false;
+    if (threat->brain != nullptr) {
+        gun = threat->brain->weapon_mask == 0x800;
+    } else {
+        auto &load = threat->plane->weaps_load;
+        int s = threat->plane->selected_weapon;
+        gun = s >= 0 && s < (int)load.size() && load[s] != nullptr && load[s]->objct != nullptr &&
+              load[s]->objct->wdat != nullptr && load[s]->objct->wdat->weapon_id == ID_20MM;
+    }
+    if (!gun) {
+        return;
+    }
+    Vector3D d = owner->plane->position - threat->plane->position;
+    float dist = d.Length();
+    if (dist > owner->mission->intel.range_gun) {
+        return;
+    }
+    float cone = dist > 0.0f ? 6.0f * radToDegree(atanf(owner->plane->worldVelocity().Length() / dist)) : 540.0f;
+    if (threat->plane->forward.AngleBetween(d) > cone) {
+        return;
+    }
+    if (!this->skillCheck(fl, 0)) {
+        return;
+    }
+    if (air_target == nullptr && hostile(last_attacker)) {
+        air_target = last_attacker;
+    }
+    this->abandonBehavior();
+    this->applyManeuver(4, threat, REACT_NONE);
+    maneuver.timer = 3.0f;
+    this->decide("alerte de menace : ID 4 contre %s", threat->actor_name.c_str());
+    threat_alerted = true;
+    printf("AI %s#%d threat warning from %s: defensive turn\n", owner->actor_name.c_str(), owner->actor_id, threat->actor_name.c_str());
 }

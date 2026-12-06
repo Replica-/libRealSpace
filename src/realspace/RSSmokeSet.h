@@ -87,7 +87,8 @@ class RSSmokeSet {
     Texture *buildTexture(const RSSmokeModel &m, RLEShape *rle, int shade);
     void load();
 
-    inline static std::unique_ptr<RSSmokeSet> s_instance{};
+    // never destroyed: at exit the renderer that owns its GPU textures is already gone (crash in ~Texture)
+    inline static RSSmokeSet *s_instance{nullptr};
 
 public:
     RSSmokeSet();

@@ -23,6 +23,8 @@ private:
     std::mutex progressMutex;
     inline static std::unique_ptr<Loader> s_instance{};
 public:
+    // the old "Loading..." text screen with the log and progress bar; off: a black window while the files load
+    bool show_loading_screen{false};
 
     static Loader& getInstance() {
         if (!Loader::hasInstance()) {

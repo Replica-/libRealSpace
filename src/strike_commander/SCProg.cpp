@@ -1,10 +1,13 @@
 #include "precomp.h"
 #include "../engine/gametimer.h"
+#include "SCAIBrain.h"
 
 // Table des instructions des scripts de mission de Strike Commander : numéro → fonction membre.
 std::map<uint8_t, SCProg::Instruction> SCProg::buildInstructionTable() {
     std::map<uint8_t, Instruction> table;
     table[OP_EXIT_PROG] = &SCProg::opExitProg;
+    // opcode 0 is END too in the original (both go to 4c6a:02e7); the scripts use it, e.g. "GOTO_W END LBL(97) ..."
+    table[OP_NOOP] = &SCProg::opExitProg;
     table[OP_SPOT_DATA] = &SCProg::opSpotData;
     table[OP_SET_LABEL] = &SCProg::opSetLabel;
     table[OP_MOVE_VALUE_TO_WORK_REGISTER] = &SCProg::opMoveValueToWorkRegister;
@@ -55,6 +58,20 @@ std::map<uint8_t, SCProg::Instruction> SCProg::buildInstructionTable() {
     table[OP_MUL_VALUE_WITH_WORK] = &SCProg::opMulValueWithWork;
     table[OP_ENABLE_SCENE] = &SCProg::opEnableScene;
     table[OP_DISABLE_SCENE] = &SCProg::opDisableScene;
+    table[OP_MOVE_RANDOM_TO_WORK_REGISTER] = &SCProg::opMoveRandomToWorkRegister;
+    table[OP_ADD_VALUE_TO_WORK] = &SCProg::opAddValueToWork;
+    table[OP_ADD_FLAG_TO_WORK] = &SCProg::opAddFlagToWork;
+    table[OP_SUB_VALUE_FROM_WORK] = &SCProg::opSubValueFromWork;
+    table[OP_SUB_FLAG_FROM_WORK] = &SCProg::opSubFlagFromWork;
+    table[OP_AND_FLAG_WITH_WORK] = &SCProg::opAndFlagWithWork;
+    table[OP_MUL_FLAG_WITH_WORK] = &SCProg::opMulFlagWithWork;
+    table[OP_BRANCH_IF_LESS_EQUAL] = &SCProg::opBranchIfLessEqual;
+    table[OP_GOTO] = &SCProg::opGoto;
+    table[OP_IF_SCENE_ENABLED] = &SCProg::opIfSceneEnabled;
+    table[OP_SET_OBJ_ATTACK_AREA] = &SCProg::opSetObjAttackArea;
+    table[OP_SET_PATROL_ALTITUDE] = &SCProg::opSetPatrolAltitude;
+    table[OP_SET_PATROL_SPEED] = &SCProg::opSetPatrolSpeed;
+    table[OP_SET_ESCORT_OF] = &SCProg::opSetEscortOf;
     return table;
 }
 
@@ -97,9 +114,31 @@ void SCProg::execute() {
     }
 }
 
+// The original label search (4c6a:0x17f) looks forward from the jump and stops at an opcode 0; when the label is not
+// found the program counter is left alone and the script goes on with the next instruction.
 void SCProg::jumpTo(size_t label) {
-    this->jump_to = label;
-    this->exec = false;
+    for (size_t i = this->pc + 1; i < this->prog.size(); i++) {
+        if (this->prog[i].opcode == OP_NOOP) {
+            break;
+        }
+        if (this->prog[i].opcode == OP_SET_LABEL && this->prog[i].arg == label) {
+            this->jump_to = label;
+            this->exec = false;
+            return;
+        }
+    }
+}
+
+int16_t SCProg::flagValue(uint16_t index) const {
+    const std::vector<int16_t> &flags = this->mission->mission->mission_data.flags;
+    return index < flags.size() ? flags[index] : 0;
+}
+
+void SCProg::setFlag(uint16_t index, int value) {
+    std::vector<int16_t> &flags = this->mission->mission->mission_data.flags;
+    if (index < flags.size()) {
+        flags[index] = (int16_t)value;
+    }
 }
 
 SCMissionActors *SCProg::findActor(uint16_t actor_id) {
@@ -109,6 +148,13 @@ SCMissionActors *SCProg::findActor(uint16_t actor_id) {
         }
     }
     return nullptr;
+}
+
+SCMissionActors *SCProg::targetActor(uint16_t arg) {
+    if (arg == 255) {
+        return this->actor;
+    }
+    return this->findActor(arg);
 }
 
 void SCProg::opExitProg(const PROG &instruction) {
@@ -138,7 +184,7 @@ void SCProg::opMoveValueToWorkRegister(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->work_register = instruction.arg;
+    this->setWork(instruction.arg);
 }
 
 void SCProg::opGotoIfCurrentCommandInProgress(const PROG &instruction) {
@@ -165,36 +211,39 @@ void SCProg::opAdd1ToFlag(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->mission->mission->mission_data.flags[instruction.arg]++;
+    this->setFlag(instruction.arg, this->flagValue(instruction.arg) + 1);
 }
 
 void SCProg::opRemove1ToFlag(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->mission->mission->mission_data.flags[instruction.arg]--;
+    this->setFlag(instruction.arg, this->flagValue(instruction.arg) - 1);
 }
 
 void SCProg::opAddWorkRegisterToFlag(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->mission->mission->mission_data.flags[instruction.arg] += this->work_register;
+    this->setFlag(instruction.arg, this->flagValue(instruction.arg) + this->work_register);
 }
 
 void SCProg::opInstantDestroyTarget(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    for (auto actor : this->mission->actors) {
-        if (actor->actor_id == instruction.arg) {
-            actor->object->alive = false;
-            actor->is_destroyed = false;
-            if (actor->object->entity->explos != nullptr && actor->object->entity->explos->objct != nullptr) {
-                actor->mission->explosions.push_back(new SCExplosion(actor->object->entity->explos->objct, actor->object->position));
-            }
-            break;
-        }
+    // INSTANT_DESTROY(255): the actor destroys itself, e.g. the Giza charges of MISN-5BB that go off when activated.
+    SCMissionActors *actor = this->targetActor(instruction.arg);
+    if (actor == nullptr) {
+        return;
+    }
+    // as in the original (4c6a:1b9a): the active bit is cleared and the destroyed bit set
+    actor->object->alive = false;
+    actor->is_active = false;
+    actor->is_destroyed = true;
+    if (actor->object->entity != nullptr && actor->object->entity->explos != nullptr &&
+        actor->object->entity->explos->objct != nullptr) {
+        actor->mission->explosions.push_back(new SCExplosion(actor->object->entity->explos->objct, actor->object->position));
     }
 }
 
@@ -228,10 +277,16 @@ void SCProg::opSetObjLand(const PROG &instruction) {
         return;
     }
     this->task_state = this->actor->setObjective(OP_SET_OBJ_LAND, instruction.arg) ? 1 : 0;
+    // Expr_VM_ReadNextToken_50F85 : un opcode 9 qui suit fournit le 2e operande (spot de toucher)
+    bool has_second = this->pc + 1 < this->prog.size() && this->prog[this->pc + 1].opcode == OP_SPOT_DATA;
+    uint8_t touchdown = has_second ? (uint8_t)this->prog[this->pc + 1].arg : 0xFF;
     if (this->actor->current_command == OP_SET_OBJ_LAND && this->actor->current_command_arg == instruction.arg) {
-        // Expr_VM_ReadNextToken_50F85 : un opcode 9 qui suit fournit le 2e operande (spot de toucher)
-        bool has_second = this->pc + 1 < this->prog.size() && this->prog[this->pc + 1].opcode == OP_SPOT_DATA;
-        this->actor->current_command_arg2 = has_second ? (uint8_t)this->prog[this->pc + 1].arg : 0xFF;
+        this->actor->current_command_arg2 = touchdown;
+    }
+    // the player's nav plan: the landing nav point keeps its touchdown spot for the automatic landing
+    if (this->actor == this->mission->player && !this->mission->waypoints.empty() &&
+        this->mission->waypoints.back()->spot_id == instruction.arg) {
+        this->mission->waypoints.back()->touchdown_spot = touchdown;
     }
 }
 
@@ -266,6 +321,11 @@ void SCProg::opSetObjDefendTarget(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
+    // 0x56823: an id that is not found (e.g. 255, used by C2 and CY) returns 1 and leaves the goal unchanged
+    if (this->findActor(instruction.arg) == nullptr) {
+        this->task_state = 1;
+        return;
+    }
     this->task_state = this->actor->setObjective(OP_SET_OBJ_DEFEND_TARGET, instruction.arg) ? 1 : 0;
 }
 
@@ -274,6 +334,66 @@ void SCProg::opSetObjDefendArea(const PROG &instruction) {
         return;
     }
     this->task_state = this->actor->setObjective(OP_SET_OBJ_DEFEND_AREA, instruction.arg) ? 1 : 0;
+}
+
+// AC (STRIKE.EXE 0x565d2 / 0x100bb): attack whatever threat comes near spot[arg] (the combat selector that DESTROY_T
+// uses, around that centre); the goal is never complete, so task_state stays 1 while the object is alive. The
+// engine's nearest behaviour is DEFEND_AREA around the same spot. Used by 6X P4/P5 ("AC(3) OP9(19) GOTO_IF_BUSY").
+void SCProg::opSetObjAttackArea(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    // its own order in the AI (SCAIBrain::attackAreaOrder), not DEFEND_AREA
+    this->actor->setObjective(OP_SET_OBJ_ATTACK_AREA, instruction.arg);
+    if (this->actor->current_command == OP_SET_OBJ_ATTACK_AREA && this->actor->current_command_arg == instruction.arg) {
+        // second operand (opcode 9, decoder raw 0x549c9): the spot holding the patrol radius / speed / altitude
+        bool has_second = this->pc + 1 < this->prog.size() && this->prog[this->pc + 1].opcode == OP_SPOT_DATA;
+        this->actor->current_command_arg2 = has_second ? (uint8_t)this->prog[this->pc + 1].arg : 0xFF;
+    }
+    this->task_state = this->actor->is_destroyed ? 0 : 1;
+}
+
+int32_t SCProg::missionNumber(uint16_t index) const {
+    const std::vector<uint8_t> &nums = this->mission->mission->mission_data.nums;
+    size_t at = (size_t)index * 4;
+    if (at + 4 > nums.size()) {
+        return 0;
+    }
+    return (int32_t)((uint32_t)nums[at] | ((uint32_t)nums[at + 1] << 8) | ((uint32_t)nums[at + 2] << 16) |
+                     ((uint32_t)nums[at + 3] << 24));
+}
+
+// B1 (0x56868): patrol altitude above the ground = NUMS[n]; the goal is unchanged (7A: PATROL(8) B2(0) B1(1))
+void SCProg::opSetPatrolAltitude(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (this->actor->brain != nullptr) {
+        this->actor->brain->setPatrolAltitude((float)this->missionNumber(instruction.arg));
+    }
+}
+
+// B2 (0x56974): patrol speed = NUMS[n] (7A, 10X)
+void SCProg::opSetPatrolSpeed(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (this->actor->brain != nullptr) {
+        this->actor->brain->setPatrolSpeed((float)this->missionNumber(instruction.arg));
+    }
+}
+
+// B5 (0x568f3): raw id lookup (255 is not "self" here, so B5(255) does nothing); returns 0 when not found
+void SCProg::opSetEscortOf(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    SCMissionActors *escorted = this->findActor(instruction.arg);
+    if (escorted == nullptr) {
+        this->task_state = 0;
+        return;
+    }
+    this->actor->escort_of = escorted;
 }
 
 void SCProg::opSetMessage(const PROG &instruction) {
@@ -304,6 +424,13 @@ void SCProg::opSetObjFollowAlly(const PROG &instruction) {
 // Expr_VM_Interpreter_51106 cas 0x91 : Expr_Node_ClearDirtyAndNotify_5242A (inverse de 0x90)
 void SCProg::opDeactivateObj(const PROG &instruction) {
     if (!this->exec) {
+        return;
+    }
+    // DEACTIVATE_OBJ(255): the actor deactivates itself (3 uses in the mission data).
+    if (instruction.arg == 255) {
+        if (this->actor != nullptr) {
+            this->actor->is_active = false;
+        }
         return;
     }
     this->actor->deactivate(instruction.arg);
@@ -352,21 +479,21 @@ void SCProg::opPacifyTarget(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    for (auto actr : this->actor->mission->actors) {
-        if (actr->actor_id == instruction.arg && actr->is_active == true && actr->is_destroyed == false) {
-            if (actr->plane != nullptr) {
-                bool task_result = actr->setObjective(OP_SET_OBJ_PATROL_POSITION, instruction.arg);
-                if (task_result) {
-                    this->task_state = 1;
-                } else {
-                    this->task_state = 0;
-                }
-            } else {
-                if (actr->object->entity->entity_type == EntityType::swpn && actr->object->entity->swpn_data != nullptr) {
-                    actr->object->entity->swpn_data->weapons_round = 0;
-                }
-            }
-        }
+    // PACIFY_TARGET(255): the actor pacifies itself (10 uses in the mission data).
+    SCMissionActors *actr = this->targetActor(instruction.arg);
+    // The original (4c6a:0d87) always writes task_state: 0 for a missing or destroyed target, 1 for a ground weapon.
+    if (actr == nullptr || actr->is_active != true || actr->is_destroyed != false) {
+        this->task_state = 0;
+        return;
+    }
+    if (actr->plane != nullptr) {
+        bool task_result = actr->setObjective(OP_SET_OBJ_PATROL_POSITION, instruction.arg);
+        this->task_state = task_result ? 1 : 0;
+    } else if (actr->object->entity->entity_type == EntityType::swpn && actr->object->entity->swpn_data != nullptr) {
+        actr->object->entity->swpn_data->weapons_round = 0;
+        this->task_state = 1;
+    } else {
+        this->task_state = 0;
     }
 }
 
@@ -388,7 +515,7 @@ void SCProg::opMoveFlagToWorkRegister(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->work_register = this->mission->mission->mission_data.flags[instruction.arg];
+    this->setWork(this->flagValue(instruction.arg));
 }
 
 // Expr_VM_Interpreter_51106 cas 0x14 : STAT[n], 8 valeurs (n < 8)
@@ -417,7 +544,8 @@ void SCProg::opMoveWorkRegisterToFlag(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->mission->mission->mission_data.flags[instruction.arg] = (uint8_t)this->work_register;
+    // 0x50 F=W stores the whole 16-bit word (4c6a:07ca)
+    this->setFlag(instruction.arg, this->work_register);
 }
 
 void SCProg::opExecuteCall(const PROG &instruction) {
@@ -510,8 +638,13 @@ void SCProg::opBranchIfGreater(const PROG &instruction) {
     }
 }
 
-// Sans effet dans le jeu d'origine.
+// STRIKE.EXE case 0xD0: writes byte [0x4cd], which lets the autopilot engage while air-to-ground stores remain
+// (sub_54503 refuses with STAY ON TARGET when it is 0).
 void SCProg::opSelectFlag208(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->mission->autopilot_with_ordnance = instruction.arg != 0;
 }
 
 void SCProg::opDistToTarget(const PROG &instruction) {
@@ -564,24 +697,110 @@ void SCProg::opSetFlagToTrue(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->mission->mission->mission_data.flags[instruction.arg] = 1;
+    this->setFlag(instruction.arg, 1);
 }
 
 void SCProg::opSetFlagToFalse(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->mission->mission->mission_data.flags[instruction.arg] = 0;
+    this->setFlag(instruction.arg, 0);
 }
 
 void SCProg::opTestFlag(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    if (this->mission->mission->mission_data.flags[instruction.arg] != 0) {
-        this->compare_flag = prog_compare_return_values::PROG_CMP_EQUAL;
+    // 0x45 (4c6a:0714) compares the flag with 1 (signed): EQUAL only when it is exactly 1
+    const int16_t value = this->flagValue(instruction.arg);
+    this->compare_flag = prog_compare_return_values::PROG_CMP_UNSET;
+    if (value == 1) {
+        this->compare_flag |= PROG_CMP_EQUAL;
+    } else if (value < 1) {
+        this->compare_flag |= PROG_CMP_LESS;
     } else {
-        this->compare_flag = prog_compare_return_values::PROG_CMP_NOT_EQUAL;
+        this->compare_flag |= PROG_CMP_GREATER;
+    }
+}
+
+// 0x15 (4c6a:03b7): W = rand() * (n + 1) / 0x8000, a number 0..n
+void SCProg::opMoveRandomToWorkRegister(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    const int32_t r = std::rand() & 0x7FFF;
+    this->setWork((int32_t)(r * (int32_t)((int16_t)instruction.arg + 1)) / 0x8000);
+}
+
+void SCProg::opAddValueToWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->setWork(this->work_register + (int16_t)instruction.arg);
+}
+
+void SCProg::opAddFlagToWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->setWork(this->work_register + this->flagValue(instruction.arg));
+}
+
+void SCProg::opSubValueFromWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->setWork(this->work_register - (int16_t)instruction.arg);
+}
+
+void SCProg::opSubFlagFromWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->setWork(this->work_register - this->flagValue(instruction.arg));
+}
+
+void SCProg::opAndFlagWithWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->setWork(this->work_register & this->flagValue(instruction.arg));
+}
+
+void SCProg::opMulFlagWithWork(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->setWork(this->work_register * this->flagValue(instruction.arg));
+}
+
+// 0x4C (4c6a:07a5): branch when LESS or EQUAL
+void SCProg::opBranchIfLessEqual(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    if (this->compare_flag & (PROG_CMP_LESS | PROG_CMP_EQUAL)) {
+        this->jumpTo(instruction.arg);
+    }
+}
+
+// 0x4E (4c6a:07bd): unconditional jump
+void SCProg::opGoto(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->jumpTo(instruction.arg);
+}
+
+// 0x82 (4c6a:08d7): clears EQUAL, then sets it when the scene is enabled (scene numbered as by ENABLE/DISABLE_SCENE)
+void SCProg::opIfSceneEnabled(const PROG &instruction) {
+    if (!this->exec) {
+        return;
+    }
+    this->compare_flag &= ~PROG_CMP_EQUAL;
+    const auto &scenes = this->mission->mission->mission_data.scenes;
+    if (instruction.arg < scenes.size() && scenes[instruction.arg]->is_enabled) {
+        this->compare_flag |= PROG_CMP_EQUAL;
     }
 }
 
@@ -589,7 +808,7 @@ void SCProg::opMulValueWithWork(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    this->work_register *= instruction.arg;
+    this->setWork(this->work_register * (int16_t)instruction.arg);
 }
 
 void SCProg::opEnableScene(const PROG &instruction) {

@@ -101,6 +101,7 @@ protected:
     }
 
     bool orbitEnabled{true};
+    bool orbitInvertY{true};
 
 private:
     // Chase (F2), target (F7) and orbit cameras of the camera director, and the missile camera (F8)
@@ -169,7 +170,6 @@ private:
     }
 
     bool orbitActive{false};
-    bool orbitInvertY{true};
     bool orbitRelativeMouse{false};
     float orbitYaw{0.0f};
     float orbitPitch{0.0f};

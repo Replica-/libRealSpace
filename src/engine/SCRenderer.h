@@ -192,7 +192,7 @@ public:
     virtual void renderMissionObjects(RSMission *mission);
     virtual void renderMapOverlay(RSArea *area);
     virtual void setPlayerPosition(Point3D *position);
-    virtual void renderWorldToTexture(RSArea *area);
+    virtual void renderWorldToTexture(RSArea *area, bool terrain = true);
     virtual void initRenderToTexture();
     virtual void getRenderToTexture();
     virtual void initRenderCameraView();

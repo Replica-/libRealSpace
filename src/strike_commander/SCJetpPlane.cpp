@@ -229,15 +229,26 @@ void SCJetpPlane::computeLift() {
     // Portance + force laterale : Aero_ComputeLiftAndSideForce (DATA_MODEL.md §6.2).
     float k_lift = this->lift_gain * this->g_wing * this->dynamic_pressure;
     this->lift_force = hard_stall ? 0.0f : k_lift * this->alpha_eff_deg;
+    // A flow straight along the body's up axis (a level jet dropping at near-zero forward speed) or its right
+    // axis leaves one of these directions with no length: that force is then left out (normalising it gave NaN,
+    // which spread to the whole aircraft state on the next tick).
     Vector3D dirLift(0.0f, -this->vz, this->vy); // perpendiculaire a la vitesse, plan vertical corps
-    dirLift.Normalize();
-    this->lift_vector = dirLift * this->lift_force;
+    if (dirLift.y * dirLift.y + dirLift.z * dirLift.z > 1e-6f) {
+        dirLift.Normalize();
+        this->lift_vector = dirLift * this->lift_force;
+    } else {
+        this->lift_vector = Vector3D(0.0f, 0.0f, 0.0f);
+    }
 
     float k_side = 0.25f * this->lift_gain * this->dynamic_pressure;
     float sideForce = side_stall ? 0.0f : k_side * this->beta_deg;
     Vector3D dirSide(-this->vz, 0.0f, this->vx); // perpendiculaire a la vitesse, plan horizontal corps
-    dirSide.Normalize();
-    this->side_vector = dirSide * sideForce;
+    if (dirSide.x * dirSide.x + dirSide.z * dirSide.z > 1e-6f) {
+        dirSide.Normalize();
+        this->side_vector = dirSide * sideForce;
+    } else {
+        this->side_vector = Vector3D(0.0f, 0.0f, 0.0f);
+    }
 
     this->Lmax = this->stall_alpha_deg;
     this->Lmin = -this->stall_alpha_deg;
@@ -634,11 +645,43 @@ void SCJetpPlane::updateSpeedOfSound() {
     this->mach = (this->sos > 0.0f) ? (V / this->sos) : 0.0f;
 }
 
+// The original's detailed terrain patches (TERRAIN vtable slot 4, loc_3781E -> sub_3756E -> sub_32A6E): each camera
+// that draws the terrain owns one patch, at most 4. The patch level is the first TERA/BLOX/ELEV record whose limit
+// (+0Ah, 6000) is not under dword_72540, which nothing writes, so always the first record: 15 x 15 vertices 1000 units
+// apart. The patch is aligned on that grid: the camera's vertex, floor(x / 1000), minus/plus 7 vertices, a 14000-unit
+// square. The bounds test sub_32F55 is strict on all four sides.
+static bool inTerrainPatch(float x, float z, float camera_x, float camera_z) {
+    const float tile = 1000.0f;
+    const float half = 7.0f;
+    float cx = floorf(camera_x / tile);
+    float cz = floorf(camera_z / tile);
+    return x > (cx - half) * tile && x < (cx + half) * tile && z > (cz - half) * tile && z < (cz + half) * tile;
+}
+
+bool SCJetpPlane::terrainContact() {
+    // The terrain pass sub_44BD5 reads flag +207h, set only for a point inside one of the patches. Inside: the contact
+    // height is the ground plus the gear offset. Outside every patch, an aircraft whose crew is still aboard (+75h
+    // bit 5 clear) gets its own height less 35 as contact height, so it never touches the ground there; a destroyed or
+    // abandoned one uses the plain ground height and still crashes. The patch follows the view, which is the player's
+    // aircraft here.
+    if (this->on_ground || this->object == nullptr || this->object->alive == 0)
+        return true;
+    if (this->pilot == nullptr || this->pilot->mission == nullptr || this->pilot->mission->player == nullptr)
+        return true;
+    SCPlane *player = this->pilot->mission->player->plane;
+    if (player == nullptr || player == this)
+        return true;
+    return inTerrainPatch(this->x, this->z, player->x, player->z);
+}
+
 void SCJetpPlane::checkStatus() {
     if (this->y > 20000.0f)
         this->thrust_force = 0.0f;
 
-    if (this->y > this->groundlevel + 1.0f) {
+    if (this->y <= this->groundlevel + 0.5f && !this->terrainContact()) {
+        // outside the patches: no terrain contact, the aircraft stays airborne (see terrainContact)
+        this->on_ground = FALSE;
+    } else if (this->y > this->groundlevel + 1.0f) {
         if (!this->takeoff) {
             this->takeoff = true;
             this->landed = false;
@@ -648,8 +691,78 @@ void SCJetpPlane::checkStatus() {
         if (this->object->alive == 0)
             this->status = MEXPLODE;
 
-        if (this->isOnRunWay()) {
-            if (!this->on_ground) {
+        bool is_player = this->pilot != nullptr && this->pilot->mission != nullptr &&
+                         this->pilot->mission->player != nullptr && this->pilot->mission->player->plane == this;
+        // The original's terrain contact (sub_44BD5 terrain pass -> hit handler sub_9D910, "TERRAIN") runs the
+        // touchdown test loc_49050 for any aircraft. Only the player's landing also needs the runway byte
+        // (byte_6E4D0, set by an RNWY contact); an AI aircraft whose gear holds is landed wherever it touches.
+        bool ai_touchdown = !is_player && this->object->entity->jdyn != nullptr;
+        if (this->isOnRunWay() || ai_touchdown) {
+            bool held_ai = true;
+            if (!this->on_ground && !is_player && this->object->entity->jdyn != nullptr) {
+                // AI aircraft: the same test as the player's (the original applies it to every aircraft); the AI's
+                // gear now stays down until its take-off raises it at 300 m, as in the original
+                JDYN *j = this->object->entity->jdyn;
+                float roll_deg = this->roll / 10.0f;
+                while (roll_deg > 180.0f) roll_deg -= 360.0f;
+                while (roll_deg < -180.0f) roll_deg += 360.0f;
+                float pitch_deg = radToDegree(asinf((std::clamp)(this->forward.y, -1.0f, 1.0f)));
+                Vector3D world_velocity = this->worldVelocity();
+                float sink = -world_velocity.y;
+                float ground_speed = sqrtf(world_velocity.x * world_velocity.x + world_velocity.z * world_velocity.z);
+                held_ai = this->wheels && sink < j->stall_speed_ms && fabsf(roll_deg) < (float) j->max_bank_deg &&
+                          pitch_deg < (float) j->pitch_rate_limit_dps && pitch_deg > -(float) j->pitch_margin_deg &&
+                          ground_speed < j->max_speed_ms;
+                printf("AI TOUCHDOWN %s: gear %d sink %.1f roll %.1f pitch %.1f speed %.1f -> %s\n",
+                       this->object->entity->name.c_str(), (int) this->wheels, sink, roll_deg, pitch_deg, ground_speed,
+                       held_ai ? "landed" : "crash");
+                if (!held_ai && this->nocrash) {
+                    // sub_9D910 loc_9DAD7: a failed touchdown sets +73h bit 0, the kill flag: the aircraft is
+                    // destroyed there and then (MEXPLODE alone only drops the ground support)
+                    this->status = MEXPLODE;
+                    this->velocity = Vector3D(0.0f, 0.0f, 0.0f);
+                    this->vx = this->vy = this->vz = 0.0f;
+                    this->crached = true;
+                    this->object->alive = 0;
+                }
+            } else if (!this->on_ground && is_player && this->object->entity->jdyn != nullptr) {
+                // touchdown test of the original flight model (IDA seg103:1110): the gear holds the aircraft only
+                // with the gear down, sink rate under JDYN +0x4E, |roll| under +0x56, pitch between -(+0x58) and
+                // +0x57 and ground speed under +0x52; otherwise the aircraft is lost
+                JDYN *j = this->object->entity->jdyn;
+                float roll_deg = this->roll / 10.0f;
+                while (roll_deg > 180.0f) roll_deg -= 360.0f;
+                while (roll_deg < -180.0f) roll_deg += 360.0f;
+                float pitch_deg = radToDegree(asinf((std::clamp)(this->forward.y, -1.0f, 1.0f)));
+                Vector3D world_velocity = this->worldVelocity();
+                float sink = -world_velocity.y;
+                float ground_speed = sqrtf(world_velocity.x * world_velocity.x + world_velocity.z * world_velocity.z);
+                bool held = this->wheels && sink < j->stall_speed_ms && fabsf(roll_deg) < (float) j->max_bank_deg &&
+                            pitch_deg < (float) j->pitch_rate_limit_dps && pitch_deg > -(float) j->pitch_margin_deg &&
+                            ground_speed < j->max_speed_ms;
+                printf("TOUCHDOWN: gear %d sink %.1f/%.1f roll %.1f/%d pitch %.1f (-%d..%d) speed %.1f/%.1f -> %s\n",
+                       (int) this->wheels, sink, j->stall_speed_ms, roll_deg, j->max_bank_deg, pitch_deg,
+                       j->pitch_margin_deg, j->pitch_rate_limit_dps, ground_speed, j->max_speed_ms,
+                       held ? "landed" : "crash");
+                // option byte (IDA byte_72355): with it set the player's gear always holds
+                bool easy = Config::getInstance().getInt("Gameplay", "easy_landings", 0) != 0;
+                if (easy) {
+                    // the option sets the "supported" flag straight away (seg103:10A0), without the bounce below
+                    held = true;
+                }
+                if (!held && this->nocrash) {
+                    this->status = MEXPLODE;
+                } else if (held && !easy && sink > j->stall_speed_ms * 0.5f) {
+                    // seg103:11B4: a touchdown harder than half the sink limit bounces: the vertical speed is
+                    // reflected less a quarter of the limit (F-16, limit 20 m/s: 15 m/s down -> 10 m/s up)
+                    this->velocity.y = sink - j->stall_speed_ms * 0.25f;
+                    this->y = this->groundlevel + 0.6f;
+                    // body-frame copy too, or the ground constraint of the next tick still sees the old sink
+                    // and adds its own correction on top of the bounce
+                    this->syncKinematicVelocity(0.0f);
+                    printf("TOUCHDOWN: bounce, %.1f m/s up\n", this->velocity.y);
+                }
+            } else if (!this->on_ground) {
                 int rating = report_card(-this->climbspeed, this->roll, (int)this->vx, (int)(-this->vz * 1.944f), this->wheels);
                 if (this->nocrash) {
                     if (rating == -1) {
@@ -708,13 +821,20 @@ void SCJetpPlane::updatePlaneStatus() {
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
     this->airspeed = (int)(V * 1.944f); // m/s -> noeuds, pour les instruments existants
     this->climbspeed = (short)this->vy; // m/s
-    this->g_load = (this->lift_force * this->inverse_mass) / G_SI;
+    // G meter (sub_48639, jdyn +7Ch): body-vertical component of thrust + lift + drag, over mass and g, gravity
+    // excluded. At high alpha the drag's share of that axis counts too (lift alone read low).
+    float normal_force = this->lift_vector.y + this->side_vector.y + this->drag_vector.y + this->thrust_vector.y;
+    this->g_load = (normal_force * this->inverse_mass) / G_SI;
     this->ax = this->acceleration.x;
     this->ay = this->acceleration.y;
     this->az = this->acceleration.z;
 }
 
 void SCJetpPlane::Simulate() {
+    // blown up in the air (kill handler raw 0xa5ff0): nothing left to fly or draw
+    if (this->blown_up) {
+        return;
+    }
     if (!this->entity_loaded)
         this->loadFromEntity();
     this->updateDamageGains();
@@ -752,17 +872,11 @@ void SCJetpPlane::Simulate() {
     }
     this->updatePlaneStatus();
     // Consommation carburant : facteur MIL/PC x SFC x cran x dt (PhysicsTicks, DATA_MODEL.md §6.2).
-    float notch = this->thrust / 10.0f;
     if (this->fuel_kg <= 0.0f) {
         this->fuel_kg = 0.0f;
         this->thrust_force = 0.0f;
     } else if (this->thrust > 0) {
-        float factor = (notch <= 5.0f) ? notch * (51.0f / 256.0f) : notch * (76.0f / 256.0f);
-        float burn = (10.0f - 9.0f * this->g_fuel) * this->sfc;
-        if (factor > 0.0f) {
-            burn *= factor;
-        }
-        this->fuel_kg -= burn * dt;
+        this->fuel_kg -= this->fuelBurnPerSecond() * dt;
         if (this->fuel_kg < 0.0f)
             this->fuel_kg = 0.0f;
     }
@@ -870,4 +984,30 @@ float SCJetpPlane::maxRollRate() {
         rate *= V / this->control_speed_ms;
     }
     return rate;
+}
+
+// Fuel burn per second: MIL/PC factor x SFC x throttle notch, times 10 - 9 x FUEL health (a holed tank leaks)
+float SCJetpPlane::fuelBurnPerSecond() {
+    if (this->thrust <= 0) {
+        return 0.0f;
+    }
+    float notch = this->thrust / 10.0f;
+    float factor = (notch <= 5.0f) ? notch * (51.0f / 256.0f) : notch * (76.0f / 256.0f);
+    float burn = (10.0f - 9.0f * this->g_fuel) * this->sfc;
+    if (factor > 0.0f) {
+        burn *= factor;
+    }
+    return burn;
+}
+
+// Autopilot jump (IDA sub_49242): the fuel of the flight time, distance / speed, at the current burn rate
+void SCJetpPlane::burnFuelFor(float seconds) {
+    if (seconds <= 0.0f) {
+        return;
+    }
+    this->updateDamageGains();
+    float used = this->fuelBurnPerSecond() * seconds;
+    this->fuel_kg = (std::max)(0.0f, this->fuel_kg - used);
+    this->fuel = (int) this->fuel_kg;
+    printf("autopilot: %.0f s of flight, %.0f fuel used, %.0f left\n", seconds, used, this->fuel_kg);
 }

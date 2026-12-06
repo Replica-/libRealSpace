@@ -205,9 +205,9 @@ void SCPilot::FlyTo() {
         this->publishControls(true);
         return;
     }
-    if (!this->plane->on_ground && this->plane->GetWheel()) {
-        this->gear = 0;
-    }
+    // the gear is not raised here as soon as the aircraft leaves the ground: the original's take-off raises it at
+    // 300 m (phase 2), formation flight and the end of a behaviour raise it too; a jet hopping on the runway with
+    // its gear already up failed the touchdown test
     if (this->plane->on_ground && this->target_climb == 0) {
         this->throttle = 0;
         this->publishControls();
@@ -369,6 +369,11 @@ void SCPilot::publishControls(bool normalized) {
     MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(planeControlEvent));
 }
 void SCPilot::Fire(uint16_t weapon_mask, SCMissionActors *target) {
+    // sub_8D30: the trigger on a store other than the gun (mask 800h) at the player raises byte_6E4C0
+    if ((weapon_mask & 0x800) == 0 && target != nullptr && this->actor != nullptr && this->actor->mission != nullptr &&
+        target == this->actor->mission->player) {
+        this->actor->mission->fired_at_player = true;
+    }
     for (size_t hardpoint = 0; hardpoint < this->plane->weaps_load.size(); hardpoint++) {
         SCWeaponLoadoutHardPoint *weap = this->plane->weaps_load[hardpoint];
         if (weap == nullptr || weap->nb_weap <= 0) {

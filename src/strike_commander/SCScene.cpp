@@ -1100,7 +1100,8 @@ void LedgerScene::Render() {
         fb->printText(this->font, {67, 105}, std::string("PROJ CASH"), color);
         
         std::string proj_cash_str = format_number_grouped(GameState.proj_cash - GameState.weapons_costs - GameState.over_head);
-        std::string cash_str = format_number_grouped(GameState.cash);
+        // PREVIOUS CASH = bank + this flight's jet cost (OPTTEST 0x62D15), so the column adds up
+        std::string cash_str = format_number_grouped(GameState.proj_cash + GameState.f16_replacements);
         std::string f16_replacements_str = format_number_grouped(GameState.f16_replacements);
         std::string weapons_costs_str = format_number_grouped(GameState.weapons_costs);
         std::string current_cash_str = format_number_grouped(GameState.proj_cash - GameState.weapons_costs);
@@ -1235,6 +1236,16 @@ void CatalogueScene::turnPageBackward(std::vector<EFCT *> *script, uint8_t sprit
     this->UpdateZones();
 }
 void CatalogueScene::orderItem(std::vector<EFCT *> *script, uint8_t sprite_id) {
+    // The original (OPTTEST 0x6224D) only adds an item while its price is at most the money available (bank minus
+    // purchases already ordered) minus the basket, plus a $1M overdraft.
+    int basket = 0;
+    for (auto &item : this->shopping_cart) {
+        basket += item.second.price * item.second.quantity;
+    }
+    const int limit = GameState.proj_cash - GameState.weapons_costs - basket + 1000000;
+    if (this->shopping_cart[sprite_id].price > limit) {
+        return;
+    }
     this->shopping_cart[sprite_id].quantity = this->shopping_cart[sprite_id].quantity + 1;
     this->UpdateZones();
 }

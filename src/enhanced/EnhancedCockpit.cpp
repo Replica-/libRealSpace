@@ -17,7 +17,8 @@ static const char *HD_DIR = "./assets/hdtex/";
 
 void EnhancedCockpit::init() {
     SCCockpit::init();
-    if (!Config::getInstance().getBool("Video", "hd_textures", false)) {
+    // The HD cockpit images are off: the original cockpit pictures are used, whatever config.ini holds.
+    if (true || !Config::getInstance().getBool("Video", "hd_textures", false)) {
         return;
     }
     const int replaced = this->replaceTextures();

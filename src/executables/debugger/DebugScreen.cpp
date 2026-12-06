@@ -8,6 +8,7 @@
 
 #include "DebugScreen.h"
 #include "DebugGame.h"
+#include "DebugStrike.h"
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_opengl2.h"
@@ -73,6 +74,9 @@ void DebugScreen::init(int w, int h, bool fullscreen){
     if (fullscreen) {
         window_flags = (SDL_WindowFlags)(SDL_WINDOW_FULLSCREEN | SDL_WINDOW_OPENGL);
     }
+    if (headless) {
+        window_flags = (SDL_WindowFlags)(window_flags | SDL_WINDOW_HIDDEN);
+    }
     // 3. UNE seule création de fenêtre
     sdlWindow = SDL_CreateWindow("Neo Strike Commander DebugTool",
                                  SDL_WINDOWPOS_UNDEFINED,
@@ -113,7 +117,10 @@ void DebugScreen::init(int w, int h, bool fullscreen){
 
     RSScreen::openScreen();
 
-    SDL_ShowWindow(sdlWindow);
+    // --headless: the window stays hidden
+    if (!headless) {
+        SDL_ShowWindow(sdlWindow);
+    }
 }
 
 void DebugScreen::refresh(void){
@@ -132,6 +139,22 @@ void DebugScreen::refresh(void){
         }
     }
 
+    // --autotest "shot": save the game's frame (before the debugger UI is drawn over it) as a 24-bit BMP
+    if (!DebugStrike::pending_shot.empty()) {
+        std::vector<uint8_t> pixels((size_t) this->width * this->height * 3);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, this->width, this->height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, this->width, this->height, 24, SDL_PIXELFORMAT_RGB24);
+        if (surface != nullptr) {
+            for (int y = 0; y < this->height; y++) {
+                memcpy((uint8_t *) surface->pixels + (size_t) y * surface->pitch,
+                       pixels.data() + (size_t) (this->height - 1 - y) * this->width * 3, (size_t) this->width * 3);
+            }
+            SDL_SaveBMP(surface, DebugStrike::pending_shot.c_str());
+            SDL_FreeSurface(surface);
+        }
+        DebugStrike::pending_shot.clear();
+    }
     glBindTexture(GL_TEXTURE_2D, this->screen_texture);
     glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 0, 0, this->width, this->height, 0);
     glViewport(0,0,this->width,this->height);			// Reset The Current Viewport

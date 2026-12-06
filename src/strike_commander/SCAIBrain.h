@@ -117,6 +117,9 @@ struct GroundAttackState {
     std::vector<SCSimulatedObject *> known_objects;
     int release_wait{0};
     float phase3_time{0.0f};
+    // behaviour object +0x0D: 2.0 s at the start (sub_7709A), counted down in phases 0-1 (sub_77282); at 0 the
+    // behaviour ends and the reflexes get a tick before the goal starts the attack again
+    float lifetime{0.0f};
 };
 
 enum GroundOp { GROUND_OP_NONE, GROUND_OP_TAKEOFF, GROUND_OP_LANDING };
@@ -171,6 +174,9 @@ class SCAIBrain {
     friend class DebugStrike;
 public:
     static constexpr float TICK_DURATION = 1.0f / 25.0f;
+    // the time this think stands for: STRIKE.EXE thinks once per drawn frame (at most 25 a second) and its timers
+    // add the frame time (dword_70458), which time compression or a time burst stretches by 2, 4 or 6
+    float tick_dt{TICK_DURATION};
     SCAIBrain(SCMissionActors *owner);
     virtual ~SCAIBrain() = default;
     void tick();
@@ -188,6 +194,10 @@ public:
     SCMissionActors *last_attacker{nullptr};
     bool objective_locked{false};
     int morale{2};
+    // the original lowers the actor's own copy of LY (+0xb5) by 4 each time it accepts "go home"; the engine's
+    // profile can be shared between actors, so the change is kept here
+    int ly_penalty{0};
+    int loyalty() const;
     int fire_solution_quality{0};
 
     virtual bool acquireBestThreat(bool allow_new_target);
@@ -196,6 +206,55 @@ public:
     char tournament_scores[160]{};  // dernier tournoi : identifiant:note des candidats retenus
     void decide(const char *format, ...);
     std::string behaviorLabel();
+    // result of the discipline test (LY + morale adjustment > 7), used by the radio commands
+    bool isDisciplined() const { return mood.disciplined; }
+    // PROG B1 / B2 (STRIKE.EXE 0x56868 / 0x56974): patrol altitude above ground (+0x12a) and speed (+0x12e)
+    void setPatrolAltitude(float altitude) { nav.altitude = altitude; }
+    void setPatrolSpeed(float speed) { nav.speed = speed; }
+    // Wingman radio command (STRIKE.EXE 0911:0cfd): returns the reply message to send, or -1 when the command already
+    // sent its own reply
+    int radioCommand(char cmd, SCMissionActors *sender);
+    // sub_BD3F, event byte_6E4CC (a store other than the gun fired at the player this frame): the player's wingman,
+    // within 2000 ft or holding formation, calls "Incoming missile!" (message 11h)
+    void incomingMissileCall(SCMissionActors *player);
+    // sub_BE76 loc_BFA9: the player killed an enemy with the gun; his wingman, one time in four, "Damn, that was
+    // impressive!" (0Fh)
+    // byte_6E4D1 first (the player's aircraft itself struck something this frame: a collision): "How you doing
+    // partner?" (1Ch), and then no 0Fh
+    void gunKillCall(SCMissionActors *player, bool gun_kill, bool collided);
+    // sub_BE76 loc_BEFB / loc_BF40, for a friendly AI: once per mission (byte_6E4BA), "Bandits inbound" (0Ch) when an
+    // enemy aircraft is up (byte_6E4CD), else "Target ahead" (0Bh) when an enemy ground weapon is searching
+    // (byte_6E4CE)
+    void enemyActivityCall(bool enemy_air, bool enemy_ground);
+    // sub_BE76 loc_C14E, any AI: its aircraft made this frame's kill across sides (byte_6E4CB, word_722EC): 0Dh
+    void killerCall();
+    // sub_BE76 loc_C0E4..loc_C14E: an AI led by the player (+145h) under FOLLOW_ALLY (+11Dh == AAh) publishes
+    // byte_6E4D4 = slot held (+149h == 0), byte_6E4D5 = +149h == 2 and byte_6E4D6 = muted (+28Bh bit 4), read by
+    // the comm menu. Returns false (bytes left as they are) for any other AI.
+    bool wingmanStatus(SCMissionActors *player, bool &in_formation, bool &state2, bool &silent);
+    // sub_BE76, event byte_6E4C9 (the player's weapon hit a friendly this frame): the friendly whose last attacker
+    // (+289h) is the player says "What th...!" (message 0Eh) and loses 3 confidence (+0B3h)
+    void friendlyFireCall(SCMissionActors *player);
+    // sub_BE76, the rest of the player's-side section: a team kill by the player (byte_6E4CA) costs every friendly 8
+    // confidence and leaves a "What th...!" pending (byte_6E4BB); the trigger pulled (byte_6E4D8) with a store other
+    // than the gun on this friendly as the player's target costs 2 confidence and makes the player its attacker
+    void playerConductReaction(SCMissionActors *player, bool team_kill, bool targeted);
+    // sub_CB45: say a message, through the talk gate sub_CC7A unless forced; records the message (+15Ah) and the
+    // time (+156h); after message 9 or 0Ah the pilot never talks again (+28Bh bit 4)
+    bool say(uint8_t message, bool forced = false);
+    bool talkGate(uint8_t message);
+    int last_message{-1};
+    int last_message_time{0};
+    bool muted{false};
+    // confidence (CN, +0B3h) lowered in this actor's own copy (the profile can be shared)
+    int cn_penalty{0};
+    int confidence() const;
+    // the player's automatic landing runs the same landing behaviour (LandingBehavior_Start_75746 / tick 75C18)
+    bool runLanding(uint8_t approach_spot, uint8_t touchdown_spot) { return this->landingOrder(approach_spot, touchdown_spot); }
+    // LandingBehavior tick sub_75C18, player only: with Esc pressed (byte_722D1, this frame's scancode, == 1) it runs
+    // the stop phase Landing_Phase5_Stop_76E67 at once (the aircraft is set on the ground where it is, controls
+    // cleared, byte_706AF = 1) and ends the behaviour (sub_6AB45)
+    bool skipLanding(uint8_t approach_spot, uint8_t touchdown_spot);
 
 protected:
     SCMissionActors *owner{nullptr};
@@ -308,6 +367,8 @@ protected:
     bool navSolutionToPoint();
     bool flyToWaypointOrder(uint8_t point_spot, uint8_t velocity_spot);
     bool defendAreaOrder(uint8_t arg);
+    bool attackAreaOrder(uint8_t arg, uint8_t params_spot);
+    bool attack_area_params_logged{false};
     bool defendExec();
     int opposingCampAlive();
 };

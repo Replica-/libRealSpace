@@ -47,7 +47,19 @@ void RSWorld::parseWRLD_TERA(uint8_t *data, size_t size) {IFFSaxLexer lexer;
     this->tera = stream.ReadStringNoSize(size);
 }
 
-void RSWorld::parseWRLD_SKYS(uint8_t *data, size_t size) {}
+void RSWorld::parseWRLD_SKYS(uint8_t *data, size_t size) {
+    if (size < 20) {
+        return;
+    }
+    // 8-byte name, then three little-endian dwords
+    this->sky_name = std::string((const char *) data, strnlen((const char *) data, 8));
+    for (int i = 0; i < 3; i++) {
+        const uint8_t *p = data + 8 + i * 4;
+        this->sun_position[i] = (int32_t) ((uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) |
+                                           ((uint32_t) p[3] << 24));
+    }
+    this->has_sun = true;
+}
 
 void RSWorld::parseWRLD_GLNT(uint8_t *data, size_t size) {}
 

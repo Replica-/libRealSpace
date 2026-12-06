@@ -83,8 +83,16 @@ void InputActionSystem::bindInput(const InputAction actionId, const InputBinding
         registerAction(actionId);
     }
     
-    // Ajouter la liaison
-    m_actions[actionId].bindings.push_back(binding);
+    // Ajouter la liaison (une liaison identique deja presente n'est pas doublee : les ecrans qui lient leurs touches a
+    // chaque ouverture, et les fichiers de liaisons sauvegardes, ne s'allongent pas)
+    auto &bindings = m_actions[actionId].bindings;
+    for (const auto &b : bindings) {
+        if (b.type == binding.type && b.deviceId == binding.deviceId && b.code == binding.code &&
+            b.modifiers == binding.modifiers && b.scale == binding.scale) {
+            return;
+        }
+    }
+    bindings.push_back(binding);
 }
 
 void InputActionSystem::unbindInput(const InputAction actionId, const InputBinding& binding) {
@@ -134,6 +142,15 @@ bool InputActionSystem::isActionJustReleased(const InputAction actionId) const {
         return !it->second.currentState && it->second.previousState;
     }
     return false;
+}
+
+void InputActionSystem::forceActionPressed(const InputAction actionId) {
+    auto it = m_actions.find(actionId);
+    if (it != m_actions.end()) {
+        it->second.previousState = false;
+        it->second.currentState = true;
+        it->second.currentValue = 1.0f;
+    }
 }
 
 float InputActionSystem::getActionValue(const InputAction actionId) const {
@@ -215,9 +232,12 @@ bool InputActionSystem::evaluateBinding(const InputBinding& binding, float& outV
             }
             return false;
         }
+        // Joystick bindings name the device by its index in SDL's device list (0 = first joystick), which stays the
+        // same from one run to the next, unlike the instance id that grows each time a device is plugged in.
         case InputType::JOYSTICK_AXIS: {
-            int joystickId = (binding.deviceId >= 0) ? binding.deviceId : 0;
-            SDL_Joystick* joy = SDL_JoystickFromInstanceID(joystickId);
+            int joystickIndex = (binding.deviceId >= 0) ? binding.deviceId : 0;
+            if (joystickIndex >= SDL_NumJoysticks()) return false;
+            SDL_Joystick* joy = SDL_JoystickFromInstanceID(SDL_JoystickGetDeviceInstanceID(joystickIndex));
             if (!joy) return false;
 
             Sint16 raw = SDL_JoystickGetAxis(joy, binding.code);
@@ -234,11 +254,24 @@ bool InputActionSystem::evaluateBinding(const InputBinding& binding, float& outV
         }
 
         case InputType::JOYSTICK_BUTTON: {
-            int joystickId = (binding.deviceId >= 0) ? binding.deviceId : 0;
-            SDL_Joystick* joy = SDL_JoystickFromInstanceID(joystickId);
+            int joystickIndex = (binding.deviceId >= 0) ? binding.deviceId : 0;
+            if (joystickIndex >= SDL_NumJoysticks()) return false;
+            SDL_Joystick* joy = SDL_JoystickFromInstanceID(SDL_JoystickGetDeviceInstanceID(joystickIndex));
             if (!joy) return false;
 
             bool isPressed = SDL_JoystickGetButton(joy, binding.code) != 0;
+            outValue = isPressed ? 1.0f : 0.0f;
+            return isPressed;
+        }
+
+        case InputType::JOYSTICK_HAT: {
+            int joystickIndex = (binding.deviceId >= 0) ? binding.deviceId : 0;
+            if (joystickIndex >= SDL_NumJoysticks()) return false;
+            SDL_Joystick* joy = SDL_JoystickFromInstanceID(SDL_JoystickGetDeviceInstanceID(joystickIndex));
+            if (!joy) return false;
+            static const Uint8 masks[4] = {SDL_HAT_UP, SDL_HAT_RIGHT, SDL_HAT_DOWN, SDL_HAT_LEFT};
+            const Uint8 hat = SDL_JoystickGetHat(joy, binding.code / 4);
+            bool isPressed = (hat & masks[binding.code % 4]) != 0;
             outValue = isPressed ? 1.0f : 0.0f;
             return isPressed;
         }

@@ -291,20 +291,38 @@ public:
     RADAR_SIGN *radar_signature{nullptr};
     uint8_t target_type{0};
     uint8_t combat_class{2};           // chunk JINF, modele +0x52 (9 et plus : chasseur)
+    int32_t air_target_range{0};       // chunk WEAP/INFO, dword : air target search range (m)
+    int16_t air_target_cone{180};      // chunk WEAP/INFO, word : air target search half cone (degrees)
     RSObjectSmoke smoke;               // chunk SMOK (MISS, JETP)
+    bool can_eject{false};             // chunk EJEC present
+    uint16_t explode_chance{5};        // chunk JINF, u16 at 6: % chance a destroyed aircraft blows up at once
+    uint16_t destroy_threshold{30};    // chunk JINF, u16 at 12: % of SYSM damage that destroys the aircraft
+    uint16_t weapon_damg{0};           // chunk DAMG of a missile / bomb (entity +6): impact damage multiplier
     uint8_t fall_smoke{ 6 };           // chunk JINF, octet 11 : fumée de la chute d'un avion abattu
     bool has_smoke_generator{ false }; // classe SMKG
     RSSmokeGeneratorInfo smoke_generator; // chunk INFO de SMKG
     uint8_t bomb_guided{0};            // chunk DATA des BOMB, modele +0x5E
     int16_t bomb_lock_cone_rate{0};    // modele +0x61, deg/s
     uint8_t bomb_arming_delay{0};
+    // Durandal (OBJT form DURD): its DAPR form holds a second appearance, the braking chute, that replaces the
+    // bomb's own model once the arming time has run out (STRIKE.EXE loc_41AAF swaps +0Ah and +5Fh once).
+    RSEntity *dapr_appearance{nullptr};
+    // WEAP/DCOY of an aircraft or loadout file (STRIKE.EXE sub_9F07F): chaff and flares carried; 0 / 0 without it
+    int16_t decoy_chaff{0};
+    int16_t decoy_flare{0};
     float bomb_turn_rate{0.0f};
     float drag_coefficient{0.0f};
     int32_t missile_flight_time{0};
     uint8_t missile_data_unknown{0};
     uint16_t missile_fuse_radius{0};
     float decoy_lifetime{0.0f};        // secondes
-    int health{0};
+    // DAMG of a ground object: u16 damage points, 10 when absent, 0xFFFF = indestructible (STRIKE.EXE 0xa43cb)
+    int health{10};
+    bool indestructible{false};
+    // type +6 as the generic type loader sub_9BA85 sets it: a DAMG chunk's word, else 10. An aircraft's DAMG is a
+    // FORM (SYSM), which that chunk lookup (sub_64743) does not match, so every aircraft has 10 here; `health` above
+    // is the engine's sum of its SYSM points. Read by the ramming damage (sub_38210).
+    int type_damg{10};
     WDAT *wdat{nullptr};
     DYNN_MISS *dynn_miss{nullptr};
     SWPN_DATA *swpn_data{nullptr};
@@ -317,6 +335,20 @@ public:
     JDYN *jdyn{nullptr};
     uint16_t life{0};
     std::unordered_map<std::string, std::unordered_map<std::string, uint16_t>> sysm;
+    // OBJT/EXTE collision parts (sub_9BDE9), in file order (the part test takes the first one touched). Each is a
+    // box (type 'B') or a sphere ('S', min = max = centre, radius set) in the model frame (x nose, y up, z right,
+    // the vertices' mapping of the file's x right / y nose / z up). Its name is the SYSM zone a hit on it damages.
+    struct ExtePart {
+        char type{'B'};
+        std::string name;
+        float min[3]{0.0f, 0.0f, 0.0f};
+        float max[3]{0.0f, 0.0f, 0.0f};
+        float radius{0.0f};
+    };
+    std::vector<ExtePart> exte_parts;
+    // EXTE bounding radius (24.8 dword); for an explosion object (EXPLODE2 80, GRNDEX4 40) the blast's reach in
+    // the part test
+    float exte_radius{0.0f};
     // For rendering
     Point3D position;
     Quaternion orientation;
@@ -364,6 +396,8 @@ protected:
     void parseREAL_OBJT_XMIT(uint8_t *data, size_t size);
     void parseREAL_OBJT_MISS(uint8_t *data, size_t size);
     void parseREAL_OBJT_BOMB(uint8_t *data, size_t size);
+    void parseREAL_OBJT_DURD(uint8_t *data, size_t size);
+    void parseREAL_OBJT_DURD_DAPR(uint8_t *data, size_t size);
     void parseREAL_OBJT_BOMB_DATA(uint8_t *data, size_t size);
     void parseREAL_OBJT_DECY(uint8_t *data, size_t size);
     void parseREAL_OBJT_DECY_DATA(uint8_t *data, size_t size);

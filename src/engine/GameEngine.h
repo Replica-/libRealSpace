@@ -99,6 +99,12 @@ enum SimActionOfst {
     RUDDER_RIGHT = 66,
     EJECT = 67,
     FLIGHT_OPTIONS = 68,
+    TIME_COMPRESSION = 69,
+    AIRSPEED_MODE = 70,
+    THROTTLE_0 = 71,
+    VICTIM_VIEW_TOGGLE = 72,
+    WEAPON_CAMERA_TOGGLE = 73,
+    EXIT_GAME = 74,
 };
 
 class GameEngine{

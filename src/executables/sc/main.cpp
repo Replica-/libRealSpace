@@ -13,6 +13,16 @@
 #define FLOPPY 0
 
 int main(int argc, char* argv[]) {
+    // one seed per run (a hit used to reseed the generator from the clock at every kill)
+    std::srand((unsigned) std::time(nullptr));
+#ifdef _WIN32
+    // built as a window application (no console): the log goes to a file next to the executable
+    if (GetConsoleWindow() == nullptr) {
+        freopen("neosc.log", "w", stdout);
+        freopen("neosc.log", "a", stderr);
+        setvbuf(stdout, nullptr, _IOLBF, 1024);
+    }
+#endif
     Config &config = Config::getInstance();
     config.load("./assets/config.ini");
     GameTimer::getInstance().setTimer(std::make_unique<DesktopTimer>());
@@ -26,18 +36,15 @@ int main(int argc, char* argv[]) {
     
     int width = config.getInt("Window", "width", 800);
     int height = config.getInt("Window", "height", 600);
-    bool fullscreen = config.getBool("Window", "fullscreen", false);
+    bool fullscreen = config.getBool("Window", "fullscreen", true);
     screen.init(width,height,fullscreen);
     width = screen.width;
     height = screen.height;
     config.setInt("Window", "width", width);
     config.setInt("Window", "height", height);
-    screen.is_spfx_finished = false;
-    while (!screen.is_spfx_finished) {
-        screen.fxTurnOnTv();
-        screen.refresh();
-        SDL_PumpEvents();
-    }
+    // no TV turn-on animation and no loading screen: the files load in about a second behind a black window
+    screen.is_spfx_finished = true;
+    Uint64 load_start = SDL_GetTicks64();
     assets.SetBase("./assets");
     loader.init();
     // Load all TREs and PAKs
@@ -98,6 +105,7 @@ int main(int argc, char* argv[]) {
         screen.refresh();
         SDL_PumpEvents();
     }
+    printf("STARTUP: files loaded in %llu ms\n", (unsigned long long)(SDL_GetTicks64() - load_start));
     GameEngine *game = &GameEngine::instance();
     game->init();
     if (SCFlicPlayer::IsAvailable()) {

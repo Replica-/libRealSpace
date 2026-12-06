@@ -228,7 +228,7 @@ void DebugGame::testMissionSC() {
         loader->setProgress(100.0f);
         DebugStrike * main = new DebugStrike();
         main->init();
-        main->setMission("MISN-1A.IFF");
+        main->setMission(DebugStrike::autotest_mission.empty() ? "MISN-1A.IFF" : DebugStrike::autotest_mission);
         GameEngine *Game = &GameEngine::instance();
         Game->addActivity(main);
     });

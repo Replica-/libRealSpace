@@ -124,7 +124,9 @@ void AssetManager::init(std::vector<std::string> nameIds){
                 auto res = treEntries.insert(std::pair<std::string,TreEntry*>(*name,treEntry));
                 this->loader.log("Inserted entry " + *name + " from TRE " + nameId);
                 if (!res.second) {
-                    printf("ERROR INSERTING name %s", name->c_str());
+                    // a name already loaded from an earlier TRE (e.g. F:2TW016.VOC in LILTRE.TRE and VOCLIST.TRE,
+                    // PLAQUES.IFF and EXPLODE1/2.IFF repeated in TOBIGTRE.TRE): the first entry is kept
+                    printf("ERROR INSERTING name %s (already in an earlier TRE, kept)\n", name->c_str());
                 }
             }
 

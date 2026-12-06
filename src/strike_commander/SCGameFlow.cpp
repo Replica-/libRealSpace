@@ -325,8 +325,10 @@ void SCGameFlow::opIfTrue(EFCT *instruction) {
     this->openTest(true, "IF_TRUE");
 }
 
+// IF_PLANES_LOST (OPTTEST 05b3:0555): the original compares the jets lost with 0 but jumps to the same place either
+// way, so the test is always false and its block never runs.
 void SCGameFlow::opIfPlanesLost(EFCT *instruction) {
-    this->openTest(GameState.mission_report.planes_lost != 0, "IF_PLANES_LOST");
+    this->openTest(false, "IF_PLANES_LOST");
 }
 
 void SCGameFlow::opIfResult4(EFCT *instruction) {
@@ -366,8 +368,11 @@ void SCGameFlow::opIfMissSuccess(EFCT *instruction) {
     this->openTest(GameState.mission_flyed_success[instruction->value], "IF_MISS_SUCCESS");
 }
 
+// Opcode 37 (OPTTEST 05b3:059c) tests the byte gs+0x3d7, which the mission result reader fills with the third word
+// of the STAT chunk (STAT[2]), not with the success word STAT[0]. A won 12B sets STAT[2] = 0, so its
+// "bank = 0, bank -= 2M, CHECK_GAME_OVER" block is skipped.
 void SCGameFlow::opIfLastMissSuccess(EFCT *instruction) {
-    this->openTest(GameState.mission_flyed_success[GameState.mission_flyed], "IF_LAST_MISS_SUCCESS");
+    this->openTest(GameState.mission_report.results[2] != 0, "IF_STAT2");
 }
 
 void SCGameFlow::opShowMap(EFCT *instruction) {
@@ -395,7 +400,8 @@ void SCGameFlow::opShowKillMarks(EFCT *instruction) {
     int kills = report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL] +
                 report.kills[PilotsId::PLAYER][KillBoardType::GROUND_KILL];
     printf("GAMEFLOW: SHOW_KILL_MARKS, %d victoires au dernier vol, mort %d\n", kills, GameState.player_dead);
-    if (kills > 0 && !GameState.player_dead) {
+    // the original skips the kill marks when the player ejected (EXIT 2); after a death the node script never runs
+    if (kills > 0 && !GameState.player_dead && report.exit_code != 2) {
         EndMissionScene *end = new EndMissionScene(&this->optShps, &this->optPals);
         end->init();
         this->pending_activities.push(end);
@@ -455,9 +461,10 @@ void SCGameFlow::opPlanesLostConv(EFCT *instruction) {
     }
     printf("GAMEFLOW: PLANES_LOST_CONV, %d avions perdus au dernier vol, mort %d\n",
            GameState.mission_report.planes_lost, GameState.player_dead);
+    // OPTTEST 05b3:0563: music 8, then conversation 253 (0xFD) when the player ejected (EXIT 2), else 252 (0xFC)
     if (GameState.mission_report.planes_lost > 0 && !GameState.player_dead) {
         this->setMusic(8);
-        this->playConv(LOST_PLAYER_PLANE);
+        this->playConv(GameState.mission_report.exit_code == 2 ? 253 : 252);
     }
 }
 
@@ -595,11 +602,15 @@ void SCGameFlow::opPlayMidgame(EFCT *instruction) {
 }
 
 // CHECK_GAME_OVER (Gameflow_CheckLossConversations_50645) : plus de 16 avions perdus, puis argent < 0.
+// The original (overlay 4b32+0x04E5) has a single balance (gs+0x27b) that APPLY_CHANGE, the mission pay and the
+// game-over test all use: that is proj_cash here. The scripts use "bank = 0, bank -= 2M, CHECK_GAME_OVER" to end the
+// game after a failed mission 39 (node 46) or 15A (node 48), and after 12B only when STAT[2] is set (see opcode 37).
 void SCGameFlow::opCheckBalance(EFCT *instruction) {
     if (!this->scriptExecuting()) {
         return;
     }
-    printf("GAMEFLOW: CHECK_GAME_OVER, avions perdus %d, argent %d\n", GameState.lost_aircraft, GameState.proj_cash);
+    printf("GAMEFLOW: CHECK_GAME_OVER, avions perdus %d, argent %d (prevu %d)\n", GameState.lost_aircraft,
+           GameState.cash, GameState.proj_cash);
     // Conversation de fin, puis « THE END » (Credits_Play_BDE10 avec 1).
     if (GameState.lost_aircraft > 16) {
         this->playConv(GAMOVER_NO_INSURANCE);
@@ -609,6 +620,12 @@ void SCGameFlow::opCheckBalance(EFCT *instruction) {
         this->playConv(GAMEOVER_NO_MONEY);
         this->playCredits(true);
         this->isGameOver = true;
+    }
+    // The original stops the script here (05b3:0523 sets [bp-3]) and clears the pending mode (e8 = 0): nothing after
+    // the game-over test runs, and no next node is entered.
+    if (this->isGameOver) {
+        this->script_stopped = true;
+        this->next_miss = 0;
     }
 }
 
@@ -672,27 +689,22 @@ void SCGameFlow::opApplyChange(EFCT *instruction) {
         }
     }
     if (chng->weap != nullptr) {
+        // The original (overlay 4b32) indexes the stock directly in OPTTEST's order (SWINDERJ, SWINDERM, AGM-65D,
+        // DURANDAL, MK20, MK82, GBU-15G, POD, AMRAAM: optest_weapon_ids), and a subtraction stops at 0.
         for (auto weapon : *chng->weap) {
-            const std::vector<int> weapon_ids_mapping = {
-                ID_AIM9J,
-                ID_AIM9M,
-                ID_AGM65D,
-                ID_LAU3,
-                ID_MK20,
-                ID_MK82,
-                ID_DURANDAL,
-                ID_GBU15,
-                ID_AIM120
-            };
+            if (weapon->weap_id >= 9) {
+                continue;
+            }
+            auto &stock = GameState.weapon_inventory[optest_weapon_ids[weapon->weap_id]];
             switch (weapon->op) {
             case 2:
-                GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] = weapon->value;
+                stock = weapon->value;
                 break;
             case 1:
-                GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] -= weapon->value;
+                stock = stock > (int)weapon->value ? stock - weapon->value : 0;
                 break;
             case 0:
-                GameState.weapon_inventory[weapon_ids_mapping[weapon->weap_id]] += weapon->value;
+                stock += weapon->value;
                 break;
             }
         }
@@ -920,20 +932,27 @@ void SCGameFlow::applyMissionReport(void) {
         }
     }
     GameState.mission_flyed_success[GameState.mission_flyed] = report.results[0] > 0;
+    // SCOR: the flight's score is added to the campaign total (save offset 0x252), shown with the end credits
+    GameState.score += report.score;
     GameState.air_kills += report.kills[PilotsId::PLAYER][KillBoardType::AIR_KILL];
     GameState.ground_kills += report.kills[PilotsId::PLAYER][KillBoardType::GROUND_KILL];
     GameState.kill_board[PilotsId::PLAYER][KillBoardType::AIR_KILL] = GameState.air_kills;
     GameState.kill_board[PilotsId::PLAYER][KillBoardType::GROUND_KILL] = GameState.ground_kills;
-    if (report.exit_code == 2) {
+    // exit 3 = the player was killed (OPTTEST 05b3:0x931: midgame 33, then the menu); 2 = ejected and alive
+    if (report.exit_code == 3) {
         GameState.player_dead = true;
     }
+    // the original assigns this flight's jet cost (gs+0x287 = jets * 500k) and charges it once
+    GameState.f16_replacements = 500000 * report.planes_lost;
     if (report.planes_lost > 0) {
         GameState.player_ejected = true;
-        GameState.f16_replacements += 500000 * report.planes_lost;
         GameState.lost_aircraft += report.planes_lost;
     }
     GameState.cash = GameState.proj_cash - GameState.over_head;
-    GameState.proj_cash = GameState.cash + report.results[1] * 1000 - GameState.weapons_costs - GameState.f16_replacements;
+    // STAT[1], the pay in thousands, is an unsigned 16-bit word: 15A pays 40000 (the $40 million bounty on Mendez), which
+    // read as a signed value became -25536.
+    int32_t pay = static_cast<uint16_t>(report.results[1]);
+    GameState.proj_cash = GameState.cash + pay * 1000 - GameState.weapons_costs - GameState.f16_replacements;
     GameState.weapons_costs = 0;
     for (auto &pilot : report.kills) {
         if (pilot.first == PilotsId::PLAYER) {
@@ -943,9 +962,9 @@ void SCGameFlow::applyMissionReport(void) {
         GameState.kill_board[pilot.first][KillBoardType::GROUND_KILL] += pilot.second[KillBoardType::GROUND_KILL];
     }
     printf("GAMEFLOW: compte rendu applique, mission %d %s, succes %d, gain %d milliers, mort %d, ejecte %d, argent %d\n",
-           GameState.mission_flyed, report.mission_name.c_str(), report.results[0] > 0, report.results[1],
+           GameState.mission_flyed, report.mission_name.c_str(), report.results[0] > 0, pay,
            GameState.player_dead, GameState.player_ejected, GameState.cash);
-    // Joueur mort (code de sortie 2) : cinématique 33 puis fin du déroulement, sans script (runFrame, file pending_activities).
+    // Joueur mort (code de sortie 3) : cinématique 33 puis fin du déroulement, sans script (runFrame, file pending_activities).
     if (GameState.player_dead) {
         this->playMidGame(33);
         this->playCredits(true, true);
@@ -970,6 +989,7 @@ void SCGameFlow::runFrame(void) {
         return;
     } else if (isGameOver) {
         this->stop();
+        return;
     }
     if (this->currentOptCode > 0 && this->efect != nullptr && !this->script_waiting) {
         this->runEffect();

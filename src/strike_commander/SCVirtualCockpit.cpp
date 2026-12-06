@@ -92,7 +92,7 @@ void SCVirtualCockpit::renderMFDLeft() {
         this->cockpit->mfd_left_framebuffer->fillWithColor(0);
         this->cockpit->RenderMFDSComm({0, 0}, this->cockpit->comm_target, this->cockpit->mfd_left_framebuffer);
     } else {
-        this->cockpit->RenderMFDSRadar({0, 0}, this->cockpit->radar_zoom * 20000.0f, this->cockpit->radar_mode, this->cockpit->mfd_left_framebuffer);
+        this->cockpit->RenderMFDSRadar({0, 0}, this->cockpit->radarRange(), this->cockpit->radar_mode, this->cockpit->mfd_left_framebuffer);
     }
 }
 

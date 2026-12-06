@@ -27,7 +27,6 @@ protected:
     std::vector<HudLine> horizon;
     RSFont *font;
     RSFont *big_font;
-    int radio_mission_timer{0};
     std::unordered_map<uint32_t, uint8_t> palette_lut;
     std::unordered_map<std::string, std::string> hud_text_tags;
     bool palette_lut_dirty = true;
@@ -54,11 +53,23 @@ protected:
     void RenderMissileHud(Point2D position, FrameBuffer *fb, CHUD *hud, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter);
     void RenderIrTargetHud(Point2D position, FrameBuffer *fb, CHUD *hud, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter);
     void RenderMFDSRadarImplementation(Point2D pmfd_left, float range, const char* mode_name, bool air_mode, FrameBuffer *fb);
+    bool radarStatic(Point2D pmfd_left, FrameBuffer *fb);
+    // the MFD's screen rectangle inside the monitor shape (MONI INFO words at bytes 7/9/11/13: x, y, width, height;
+    // the radar object's +0x3B..+0x41 in the original)
+    void radarScreen(Point2D pmfd_left, int &left, int &top, int &width, int &height);
+    // AARD INFO (radar MFD constructor raw 0x8DB90 in IDA): word at byte 9 = scan width in degrees, +0x29 = half
+    int radarHalfAngle();
+    int radar_static_line{0};
     void RenderMFDSRadarSingleTargetImplementation(Point2D pmfd_left, float range, const char *mode_name, bool air_mode, FrameBuffer *fb);
     void BuildPaletteLUT();
     void printTTAG(Point2D pos, HUD_POS &tag, std::string name, FrameBuffer *fb, RSFont *font);
     
 public:
+    // seconds left for the message on show: sub_1EAC5 gives each queued message 800h (8.0 s), sub_1EA36 takes the
+    // frame time off every frame and drops it at 0
+    // Alt+P pause on (SCStrike): the message timer stands still and RenderPauseBox draws "game paused"
+    bool paused{false};
+    void RenderPauseBox(FrameBuffer *fb);
     VGAPalette palette;
     RSCockpit* cockpit{nullptr};
     RSHud* hud{nullptr};
@@ -98,6 +109,17 @@ public:
     bool target_in_range{false};
     RadarMode radar_mode{RadarMode::AARD};
     int radar_zoom{1};
+    // STRIKE.EXE radar ranges. Air (seg030 sub_1CF1F / sub_1CF64): nautical miles, from the AARD INFO maximum (F-16:
+    // 80) down to a eighth of it, starting at the maximum. Ground (key handler seg030:1303, constructor sub_8DD3D):
+    // range in metres from AGRD INFO (max 18250 at "1x", min 578.75 at "32x"), starting at the maximum.
+    int air_range_nm{0};
+    float gnd_range{0.0f};
+    int gnd_zoom{1};
+    int airRadarMaxNm();
+    float gndRadarMax();
+    float gndRadarMin();
+    float radarRange();
+    void radarRangeStep(bool halve);
     int throttle{0};
     int comm_target{0};
     SCMissionActors *comm_actor{nullptr};
@@ -114,6 +136,14 @@ public:
     SCMission *current_mission;
     uint8_t *nav_point_id{nullptr};
     Hud_weapon_mode weapon_mode{Hud_weapon_mode::WM_HUD_LCOS};
+    // CCRP (weapon system +44h / +45h / +51h): designated ground point, its running miss distance, and the point the
+    // HUD symbol shows (the designated point, else the ground 3000 ahead). Set by SCStrike every frame.
+    bool ccrp_designated{false};
+    Vector3D ccrp_point{0.0f, 0.0f, 0.0f};
+    float ccrp_miss{0.0f};
+    bool ccrp_visible{false};
+    Vector3D ccrp_symbol_point{0.0f, 0.0f, 0.0f};
+    void RenderCCRPSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter);
     Vector3D hud_eye_world = {0.0f, 0.0f, 0.0f};
     bool has_hud_eye_world = false;
     bool debug_print{false};
@@ -127,6 +157,7 @@ public:
     Vector2D cannonAngularOffset = {0.0f, 0.0f};
     Vector3D targetImpactPointWorld = {0.0f, 0.0f, 0.0f};
     int frame{0};
+    int frames_in_flight{0};   // word_70466: frames since the mission started
     SCCockpit();
     ~SCCockpit();
     virtual void init();
@@ -148,6 +179,8 @@ public:
     void RenderMFDSCamera(Point2D pmfd_left, FrameBuffer *fb);
     virtual void SetCommActorTarget(int target);
     virtual int CommMessageId(int line);
+    // comm menu list build (seg016:0x2AC, switch on the option letter - 65h): whether option `opt` of `actor` is listed
+    bool commOptionAvailable(SCMissionActors *actor, char opt);
     void RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSFont *font);
     void RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *font, CHUD_SHAPE *alti_band_roll);
     void RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *speed_band);

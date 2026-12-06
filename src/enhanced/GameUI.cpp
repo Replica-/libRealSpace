@@ -11,7 +11,8 @@ namespace {
 const uint8_t TRANSPARENT_INDEX = 255;
 const uint8_t TEXT_COLOR = 0;
 const int CORNER = 8;
-const float SCREEN_FRACTION = 0.85f;
+// the menu is enlarged by a whole number (crisp pixels) so that it covers at most this part of the window height
+const float SCREEN_FRACTION = 0.88f;
 // pixels between two letters
 const int LETTER_SPACE = 1;
 
@@ -27,6 +28,15 @@ int sliceAxis(int d, int total, int srcTotal) {
 }
 
 }  // namespace
+
+float GameUI::menuScale(float viewHeight) {
+    // [Video] menu_scale: 0 = automatic, 1..8 = fixed enlargement
+    static const int fixed = Config::getInstance().getInt("Video", "menu_scale", 0);
+    if (fixed > 0) {
+        return (float)(std::min)(8, fixed);
+    }
+    return (std::max)(1.0f, std::floor(viewHeight * SCREEN_FRACTION / (float)UI_H));
+}
 
 bool GameUI::init() {
     if (this->tried) {
@@ -111,7 +121,7 @@ void GameUI::begin(float mouseX, float mouseY, float logicalWidth, float logical
     glGetIntegerv(GL_VIEWPORT, viewport);
     this->viewW = (std::max)(1.0f, (float)viewport[2]);
     this->viewH = (std::max)(1.0f, (float)viewport[3]);
-    this->scale = (std::max)(1.0f, this->viewH * SCREEN_FRACTION / (float)UI_H);
+    this->scale = GameUI::menuScale(this->viewH);
     this->originX = std::floor((this->viewW - (float)UI_W * this->scale) * 0.5f);
     this->originY = std::floor((this->viewH - (float)UI_H * this->scale) * 0.5f);
     this->cursorX = mouseX * this->viewW / (std::max)(1.0f, logicalWidth);
@@ -120,6 +130,7 @@ void GameUI::begin(float mouseX, float mouseY, float logicalWidth, float logical
     this->mouseY = (int)std::floor((this->cursorY - this->originY) / this->scale);
     this->mouseDown = down;
     this->mousePressed = pressed;
+    this->rightPressed = false;
     this->picture->fillWithColor(TRANSPARENT_INDEX);
 }
 
@@ -180,11 +191,15 @@ void GameUI::drawText(FrameBuffer *target, int x, int y, const std::string &text
 
 void GameUI::label(const char *text, int centerX, int y, int scale) {
     std::string s = text;
-    const int width = this->textWidth(s);
     if (scale <= 1) {
-        this->drawText(this->picture, centerX - width / 2, y, s);
+        this->drawText(this->picture, centerX - this->textWidth(s) / 2, y, s);
         return;
     }
+    this->drawScaledText(s, centerX, y, scale);
+}
+
+void GameUI::drawScaledText(const std::string &s, int centerX, int y, int scale) {
+    const int width = this->textWidth(s);
     // draw once at font size on a scratch picture, then copy every pixel as a scale x scale block
     FrameBuffer scratch(UI_W, UI_H);
     scratch.fillWithColor(TRANSPARENT_INDEX);
@@ -241,8 +256,14 @@ bool GameUI::drawButton(int x, int y, int w, int h, const char *text, bool press
     std::string s = text;
     const int width = this->textWidth(s);
     const int shift = pressed ? 1 : 0;
-    // printText puts the top of the capitals one pixel below the given position
-    this->drawText(this->picture, x + (w - width) / 2 + shift, y + (h - this->capHeight) / 2 - 1 + shift, s);
+    if (this->buttonTextScale > 1 && !s.empty()) {
+        // the capitals of the enlarged text start one enlarged pixel below the given position
+        const int scale = this->buttonTextScale;
+        this->drawScaledText(s, x + w / 2 + shift, y + (h - this->capHeight * scale) / 2 - scale + shift, scale);
+    } else {
+        // printText puts the top of the capitals one pixel below the given position
+        this->drawText(this->picture, x + (w - width) / 2 + shift, y + (h - this->capHeight) / 2 - 1 + shift, s);
+    }
     return this->mouseX >= x && this->mouseX < x + w && this->mouseY >= y && this->mouseY < y + h && this->mousePressed;
 }
 
@@ -257,6 +278,59 @@ bool GameUI::toggle(int x, int y, int w, int h, const char *text, bool on) {
     const bool held = hover && this->mouseDown;
     const uint8_t fill = on ? (hover ? this->onHover : this->onBody) : (hover && !held ? this->light : this->body);
     return this->drawButton(x, y, w, h, text, on || held, fill);
+}
+
+void GameUI::text(const char *text, int x, int y) {
+    this->drawText(this->picture, x, y, std::string(text));
+}
+
+int GameUI::measure(const char *text) const {
+    return this->textWidth(std::string(text));
+}
+
+bool GameUI::hovered(int x, int y, int w, int h) const {
+    return this->mouseX >= x && this->mouseX < x + w && this->mouseY >= y && this->mouseY < y + h;
+}
+
+void GameUI::well(int x, int y, int w, int h) {
+    this->fillRect(x, y, w, h, this->body);
+    this->fillRect(x, y, w, 1, this->dark);
+    this->fillRect(x, y, 1, h, this->dark);
+    this->fillRect(x, y + h - 1, w, 1, this->light);
+    this->fillRect(x + w - 1, y, 1, h, this->light);
+}
+
+// small filled triangle pointing left or right, centered in a size x size square
+void GameUI::arrow(int x, int y, int size, bool right) {
+    const int half = (std::max)(2, size / 3);
+    const int cx = x + size / 2;
+    const int cy = y + size / 2;
+    for (int i = 0; i < half; i++) {
+        const int column = right ? cx - half / 2 + i : cx + half / 2 - i;
+        const int span = half - i;
+        this->fillRect(column, cy - span, 1, span * 2 + 1, TEXT_COLOR);
+    }
+}
+
+int GameUI::stepper(int x, int y, int w, int h, const char *text) {
+    const bool hoverLeft = this->hovered(x, y, h, h);
+    const bool hoverRight = this->hovered(x + w - h, y, h, h);
+    const bool hoverMiddle = this->hovered(x + h, y, w - 2 * h, h);
+    this->drawButton(x, y, h, h, "", hoverLeft && this->mouseDown, hoverLeft ? this->light : this->body);
+    this->arrow(x, y, h, false);
+    this->drawButton(x + w - h, y, h, h, "", hoverRight && this->mouseDown, hoverRight ? this->light : this->body);
+    this->arrow(x + w - h, y, h, true);
+    this->drawButton(x + h + 1, y, w - 2 * h - 2, h, text, hoverMiddle && this->mouseDown, hoverMiddle ? this->light : this->body);
+    if (!this->mousePressed) {
+        return 0;
+    }
+    if (hoverLeft) {
+        return -1;
+    }
+    if (hoverRight || hoverMiddle) {
+        return 1;
+    }
+    return 0;
 }
 
 void GameUI::sheet(const char *name) {
@@ -359,6 +433,10 @@ void GameUI::end(bool menu) {
     delete[] texels;
     if (this->texture == 0) {
         this->texture = SCRenderer::getInstance().createTexture(UI_W, UI_H, rgba.data(), false);
+        // whole-number enlargement: sharp pixels like the game's own screens
+        glBindTexture(GL_TEXTURE_2D, this->texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     }
 
     glPushAttrib(GL_ENABLE_BIT | GL_COLOR_BUFFER_BIT | GL_CURRENT_BIT | GL_DEPTH_BUFFER_BIT | GL_TEXTURE_BIT);
@@ -379,7 +457,7 @@ void GameUI::end(bool menu) {
 
     glDisable(GL_TEXTURE_2D);
     if (menu) {
-        glColor4f(0.0f, 0.0f, 0.0f, 0.55f);
+        glColor4f(0.0f, 0.0f, 0.0f, 0.7f);
         glBegin(GL_QUADS);
         glVertex2f(0.0f, 0.0f);
         glVertex2f(this->viewW, 0.0f);

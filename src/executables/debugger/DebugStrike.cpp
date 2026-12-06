@@ -1,5 +1,6 @@
 #include "DebugStrike.h"
 #include "../../strike_commander/SCAIBrain.h"
+#include "../../strike_commander/SCTrig.h"
 #include "../../engine/gametimer.h"
 #include <cctype>
 #include <cmath>
@@ -8,6 +9,8 @@
 #include <imgui_impl_sdl2.h>
 #include <optional>
 #include <tuple>
+#include <fstream>
+#include <sstream>
 
 struct imperial_plane_data {
     float LmaxDef{0.0f};
@@ -103,6 +106,1014 @@ void DebugStrike::runFrame(void) {
     }
     SCStrike::runFrame();
     this->decisionTracePoll();
+    this->autotestTick();
+}
+
+// Scripted test (debugger --autotest SCRIPT MISSION). Each script line is "FRAME COMMAND [ARG]":
+//   t / ctrl_t / alt_t : the target key with that modifier      zin / zout : radar range keys
+//   radar : radar MFD on/off      gnd : air/ground radar          weapon : next weapon (opens the MFD first)
+//   fire : trigger for one frame  autopilot : autopilot key       throttle N
+//   log : write target, radar and weapon state to autotest.log    shot NAME : save the frame as NAME.bmp
+//   quit : leave the program
+void DebugStrike::autotestTick() {
+    if (autotest_script.empty()) {
+        return;
+    }
+    if (!this->autotest_loaded) {
+        this->autotest_loaded = true;
+        std::ifstream f(autotest_script);
+        std::string line;
+        while (std::getline(f, line)) {
+            std::istringstream is(line);
+            int frame;
+            if (!(is >> frame)) {
+                continue;
+            }
+            std::string rest;
+            std::getline(is, rest);
+            size_t p = rest.find_first_not_of(" \t");
+            this->autotest.push_back({frame, p == std::string::npos ? "" : rest.substr(p)});
+        }
+    }
+    this->autotest_frame++;
+    if (this->current_mission != nullptr && this->current_mission->mission_ended) {
+        FILE *end_log = fopen("autotest.log", "a");
+        if (end_log != nullptr) {
+            fprintf(end_log, "frame %d: mission ended, exit %d, score %d, landed %d, alt %.0f speed %.0f\n",
+                    this->autotest_frame, (int) this->current_mission->exit_code, (int) GameState.mission_report.score, (int) this->player_plane->landed, this->player_plane->y,
+                    this->player_plane->worldVelocity().Length());
+            fclose(end_log);
+        }
+        std::exit(0);
+    }
+    if (this->hold_frames > 0 && this->hold_actor != nullptr) {
+        // the target is fixed in the world on the path of the first round fired, hold_distance from where that
+        // round was, raised by hold_offset m (the round flies straight into the point, or passes that far below it)
+        if (!this->hold_point_set) {
+            for (auto round : this->player_plane->weaps_object) {
+                if (round->alive && round->obj != nullptr && round->obj->entity_type == EntityType::tracer) {
+                    Vector3D v = {round->vx, round->vy, round->vz};
+                    if (v.Length() > 1.0f) {
+                        this->hold_point = Vector3D{round->x, round->y, round->z} + v * (this->hold_distance / v.Length()) +
+                                           Vector3D{0.0f, this->hold_offset, 0.0f};
+                        this->hold_point_set = true;
+                    }
+                    break;
+                }
+            }
+        }
+        Vector3D p = this->hold_point_set ? this->hold_point
+                                          : Vector3D{this->player_plane->x, this->player_plane->y + 2000.0f, this->player_plane->z};
+        this->hold_actor->plane->x = p.x;
+        this->hold_actor->plane->y = p.y;
+        this->hold_actor->plane->z = p.z;
+        this->hold_actor->object->position = p;
+        this->keyFirePrimary();
+        if (--this->hold_frames == 0) {
+            FILE *hold_log = fopen("autotest.log", "a");
+            if (hold_log != nullptr) {
+                fprintf(hold_log, "frame %d: held %s at %.0f m: health %d alive %d\n", this->autotest_frame,
+                        this->hold_actor->actor_name.c_str(), this->hold_distance, (int) this->hold_actor->health,
+                        this->hold_actor->object->alive ? 1 : 0);
+                fclose(hold_log);
+            }
+        }
+    }
+    for (auto &entry : this->autotest) {
+        if (entry.first != this->autotest_frame) {
+            continue;
+        }
+        std::istringstream is(entry.second);
+        std::string cmd, arg;
+        is >> cmd >> arg;
+        FILE *log = fopen("autotest.log", "a");
+        if (cmd == "t" || cmd == "ctrl_t" || cmd == "alt_t" || cmd == "shift_t") {
+            SDL_SetModState(cmd == "ctrl_t" ? KMOD_LCTRL : (cmd == "alt_t" ? KMOD_LALT : (cmd == "shift_t" ? KMOD_LSHIFT : KMOD_NONE)));
+            this->keyTargetNearest();
+            SDL_SetModState(KMOD_NONE);
+        } else if (cmd == "w" || cmd == "ctrl_w" || cmd == "alt_w" || cmd == "shift_w" || cmd == "g") {
+            SDL_SetModState(cmd == "ctrl_w" ? KMOD_LCTRL : (cmd == "alt_w" ? KMOD_LALT : (cmd == "shift_w" ? KMOD_LSHIFT : KMOD_NONE)));
+            if (cmd == "g") {
+                this->keyWeaponModeToggle();
+            } else {
+                this->keyMfdWeapons();
+            }
+            SDL_SetModState(KMOD_NONE);
+            if (log != nullptr) {
+                fprintf(log, "%s: selected %d mode %d show_stores %d", cmd.c_str(), this->player_plane->selected_weapon,
+                        (int) this->cockpit->weapon_mode, this->player_plane->show_stores ? 1 : 0);
+                for (size_t i = 0; i < this->player_plane->weaps_load.size(); i++) {
+                    auto *h = this->player_plane->weaps_load[i];
+                    if (h != nullptr) {
+                        fprintf(log, " [%zu %s x%d]", i, h->name.c_str(), h->nb_weap);
+                    }
+                }
+                fprintf(log, "\n");
+            }
+        } else if (cmd == "zin") {
+            this->keyRadarZoomIn();
+        } else if (cmd == "zout") {
+            this->keyRadarZoomOut();
+        } else if (cmd == "radar") {
+            this->keyMfdRadar();
+        } else if (cmd == "commlog" && log != nullptr) {
+            // commlog: the comm menu options each friendly would list now (seg016:0x2AC filter)
+            fprintf(log, "frame %d: comm D4 %d D5 %d D6 %d CD %d on_ground %d target %d\n", this->autotest_frame,
+                    this->current_mission->wing_in_formation, this->current_mission->wing_state2,
+                    this->current_mission->wing_silent, this->current_mission->enemy_air_up,
+                    (int)this->player_plane->on_ground, this->target != nullptr ? 1 : 0);
+            for (auto actor : this->current_mission->friendlies) {
+                if (actor == this->current_mission->player || actor->profile == nullptr) {
+                    continue;
+                }
+                fprintf(log, "  %s: ", actor->actor_name.c_str());
+                for (char c : actor->profile->radi.opts) {
+                    fprintf(log, "%c%s", c, this->cockpit->commOptionAvailable(actor, c) ? "+ " : "- ");
+                }
+                fprintf(log, "\n");
+            }
+        } else if (cmd == "storeat") {
+            // storeat NAME HEIGHT OFFSET: move the player's newest live store (not a gun round) HEIGHT above the first
+            // live actor named NAME, OFFSET units off it along x, at rest and with no target, so it falls straight
+            float height = 100.0f, offset = 0.0f;
+            is >> height >> offset;
+            SCMissionActors *target = nullptr;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->actor_name == arg && actor->object != nullptr && actor->object->alive && !actor->is_destroyed) {
+                    target = actor;
+                    break;
+                }
+            }
+            SCSimulatedObject *store = nullptr;
+            for (auto w : this->player_plane->weaps_object) {
+                if (w != nullptr && w->alive && w->obj != nullptr && w->obj->entity_type != EntityType::tracer) {
+                    store = w;
+                }
+            }
+            if (target != nullptr && store != nullptr) {
+                Vector3D t = target->object->position;
+                store->x = t.x + offset;
+                store->y = t.y + height;
+                store->z = t.z;
+                store->vx = store->vy = store->vz = 0.0f;
+                // and with no target, so a guided store (GBU-15) falls instead of flying on to it
+                if (store->target != nullptr) {
+                    store->target->weapon_shooted_at_me = nullptr;
+                    store->target = nullptr;
+                }
+                if (log != nullptr) {
+                    fprintf(log, "frame %d: storeat %s over %s#%d (%.0f %.0f %.0f), %.0f up, %.0f off\n",
+                            this->autotest_frame, store->obj->name.c_str(), arg.c_str(), target->actor_id, t.x, t.y,
+                            t.z, height, offset);
+                }
+            }
+        } else if (cmd == "approach") {
+            // approach NAME DIST HEIGHT: put the flying player DIST units short of the first live actor named NAME,
+            // along the player's current heading (so the target is straight ahead), HEIGHT above the ground there
+            float dist = 3000.0f, height = 500.0f;
+            is >> dist >> height;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->actor_name != arg || actor->object == nullptr || !actor->object->alive ||
+                    actor->is_destroyed) {
+                    continue;
+                }
+                Vector3D t = actor->object->position;
+                Vector3D f = this->player_plane->worldVelocity();
+                f.y = 0.0f;
+                if (f.Length() < 0.01f) {
+                    f = {1.0f, 0.0f, 0.0f};
+                }
+                f.Normalize();
+                float px = t.x - f.x * dist, pz = t.z - f.z * dist;
+                this->player_plane->x = px;
+                this->player_plane->z = pz;
+                this->player_plane->y = this->current_mission->area->getY(px, pz) + height;
+                this->player_plane->last_px = this->player_plane->x;
+                this->player_plane->last_py = this->player_plane->y;
+                this->player_plane->last_pz = this->player_plane->z;
+                if (log != nullptr) {
+                    fprintf(log, "frame %d: approach %s#%d at (%.0f %.0f %.0f) from %.0f, %.0f up\n",
+                            this->autotest_frame, arg.c_str(), actor->actor_id, t.x, t.y, t.z, dist, height);
+                }
+                break;
+            }
+        } else if (cmd == "where" && log != nullptr) {
+            // where NAME: positions of every actor named NAME (aircraft: also the previous step's position)
+            for (auto actor : this->current_mission->actors) {
+                if (actor->actor_name != arg || actor->object == nullptr) {
+                    continue;
+                }
+                Vector3D o = actor->object->position;
+                if (actor->plane != nullptr) {
+                    fprintf(log, "frame %d: %s#%d plane %.1f %.1f %.1f last %.1f %.1f %.1f object %.1f %.1f %.1f alive %d\n",
+                            this->autotest_frame, arg.c_str(), actor->actor_id, actor->plane->x, actor->plane->y,
+                            actor->plane->z, actor->plane->last_px, actor->plane->last_py, actor->plane->last_pz, o.x,
+                            o.y, o.z, actor->object->alive ? 1 : 0);
+                } else {
+                    fprintf(log, "frame %d: %s#%d object %.1f %.1f %.1f alive %d\n", this->autotest_frame,
+                            arg.c_str(), actor->actor_id, o.x, o.y, o.z, actor->object->alive ? 1 : 0);
+                }
+            }
+        } else if (cmd == "rawslog" && log != nullptr) {
+            // rawslog: each live aircraft's distance and nose angle to the player (SMART RAW SCOPE's 60 deg test)
+            fprintf(log, "frame %d: smart raw scope %d\n", this->autotest_frame,
+                    SCGameOptions::get(SCGameOptions::SMART_RAW_SCOPE) ? 1 : 0);
+            for (auto actor : this->current_mission->actors) {
+                if (actor == this->current_mission->player || actor->plane == nullptr || actor->object == nullptr ||
+                    !actor->object->alive) {
+                    continue;
+                }
+                Vector3D to_player = this->current_mission->player->object->position - actor->object->position;
+                fprintf(log, "  %s team %d: %.0f m, nose %.0f deg off the player, on ground %d active %d\n",
+                        actor->actor_name.c_str(), actor->team_id, to_player.Length(),
+                        actor->plane->forward.AngleBetween(to_player), actor->plane->on_ground ? 1 : 0,
+                        actor->is_active ? 1 : 0);
+            }
+        } else if (cmd == "gunkill") {
+            // gunkill: as if the player had just killed an enemy with the gun (byte_6E4CB + byte_6E4D2)
+            this->current_mission->player_gun_kill = true;
+        } else if (cmd == "pause") {
+            // pause: Alt+P toggle (sub_4FBF1)
+            this->keyPause();
+        } else if (cmd == "firedat") {
+            // firedat: as if an AI had just fired a store other than the gun at the player (byte_6E4C0)
+            this->current_mission->fired_at_player = true;
+        } else if (cmd == "tgtwing") {
+            // tgtwing: make the first friendly AI the player's target
+            for (auto actor : this->current_mission->friendlies) {
+                if (actor != this->current_mission->player && actor->brain != nullptr) {
+                    this->target = actor;
+                    break;
+                }
+            }
+        } else if (cmd == "teamkill") {
+            // teamkill: as if the player had just destroyed something of his own side (byte_6E4BE)
+            this->current_mission->player_team_kill = true;
+        } else if (cmd == "ffire") {
+            // ffire: as if the player's weapon had just hit every friendly AI (byte_6E4BD, last attacker +289h)
+            for (auto actor : this->current_mission->friendlies) {
+                if (actor != this->current_mission->player && actor->brain != nullptr) {
+                    actor->brain->last_attacker = this->current_mission->player;
+                }
+            }
+            this->current_mission->player_hit_friendly = true;
+        } else if (cmd == "trigtest") {
+            // trigtest: the original's fixed-point cos / sin / atan (SCTrig) on sample values
+            const int degrees[] = {0, 1, 30, 45, 60, 89, 90, 135, -30, -120, 180, 270};
+            for (int d : degrees) {
+                printf("TRIG %d deg: cos %d sin %d\n", d, SCTrig::cos88(d * 256), SCTrig::sin88(d * 256));
+            }
+            const float ratios[][2] = {{1, 1}, {1, 2}, {3, 1}, {-1, 1}, {1, -1}, {0.001f, 1}, {300, 0.5f}, {5, 0}, {-5, 0}};
+            for (auto &r : ratios) {
+                int32_t a = SCTrig::atan2xy88(SCTrig::toFixed(r[0]), SCTrig::toFixed(r[1]));
+                printf("TRIG atan(%g / %g) = %.2f deg (float %.2f)\n", r[0], r[1], a / 256.0f,
+                       std::atan2(r[0], r[1]) * 180.0f / 3.14159265f);
+            }
+        } else if (cmd == "bptest") {
+            // bptest: the collision broad phase (SCMission::broadPhasePair) on pairs placed around the player.
+            // Offsets are engine (x, z); the original's cell y is -z, so (+256 x, +256 z) is its missed (x+1, y-1)
+            Vector3D p = this->player_plane->position;
+            struct Case {
+                float ax, az, bx, bz, ra, rb;
+                const char *what;
+            };
+            Case cases[] = {
+                {0, 0, 10, 10, 5, 5, "same cell"},
+                {100, 0, 160, 0, 5, 5, "right neighbour (+x)"},
+                {0, 100, 0, 160, 5, 5, "neighbour in z"},
+                {100, 100, 160, 160, 5, 5, "diagonal +x +z (orig x+1, y-1): missed"},
+                {100, -100, 160, -160, 5, 5, "diagonal +x -z (orig x+1, y+1)"},
+                {-100, 100, -160, 160, 5, 5, "diagonal -x +z (orig x-1, y-1)"},
+                {0, 0, 600, 0, 5, 5, "two cells apart"},
+                {5000, 0, 9000, 0, 5, 5, "both clamped into the edge column"},
+                {0, 0, 600, 600, 300, 5, "big object and a far one"},
+                {0, 0, 10, 10, 300, 300, "two big objects"},
+            };
+            for (auto &cs : cases) {
+                Vector3D a = {p.x + cs.ax, p.y, p.z + cs.az};
+                Vector3D b = {p.x + cs.bx, p.y, p.z + cs.bz};
+                printf("BPTEST %-45s -> %s\n", cs.what,
+                       this->current_mission->broadPhasePair(a, cs.ra, b, cs.rb) ? "paired" : "not paired");
+            }
+        } else if (cmd == "exte") {
+            // exte NAME: the model NAME's EXTE (collision radius and parts, model frame x nose, y up, z right)
+            RSEntity *model = this->loadWeapon(arg);
+            if (model == nullptr) {
+                printf("EXTE %s: not found\n", arg.c_str());
+            } else {
+                printf("EXTE %s: radius %.2f, %d parts, type %d\n", arg.c_str(), model->exte_radius,
+                       (int) model->exte_parts.size(), (int) model->entity_type);
+                for (auto &p : model->exte_parts) {
+                    printf("EXTE   %c %-8s min (%.2f %.2f %.2f) max (%.2f %.2f %.2f) r %.2f\n", p.type, p.name.c_str(),
+                           p.min[0], p.min[1], p.min[2], p.max[0], p.max[1], p.max[2], p.radius);
+                }
+            }
+        } else if (cmd == "say") {
+            // say NAME N: actor NAME posts its radio message N (queue test)
+            std::string name = arg.substr(0, arg.find(' '));
+            int number = arg.find(' ') != std::string::npos ? std::atoi(arg.substr(arg.find(' ') + 1).c_str()) : 0;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->actor_name == name) {
+                    actor->setMessage((uint8_t) number);
+                    break;
+                }
+            }
+        } else if (cmd == "msgs" && log != nullptr) {
+            // msgs: the numbered radio messages of every actor with a pilot profile
+            for (auto actor : this->current_mission->actors) {
+                if (actor->profile == nullptr) {
+                    continue;
+                }
+                fprintf(log, "actor %s (%s):\n", actor->actor_name.c_str(), actor->profile->radi.info.callsign.c_str());
+                for (auto &m : actor->profile->radi.msgs) {
+                    fprintf(log, "  %02X: %s\n", m.first, m.second.c_str());
+                }
+                fprintf(log, "  opts: ");
+                for (char c : actor->profile->radi.opts) {
+                    fprintf(log, "%c", c);
+                }
+                fprintf(log, "\n");
+                for (auto &a : actor->profile->radi.asks) {
+                    fprintf(log, "  ask %s: %s\n", a.first.c_str(), a.second.c_str());
+                }
+            }
+        } else if (cmd == "ejlog" && log != nullptr) {
+            for (auto &e : this->current_mission->ai_ejections) {
+                fprintf(log, "frame %d: seat alive %d y %.0f vy %.1f ground %.0f chute %s\n", this->autotest_frame, e.seat->alive ? 1 : 0, e.seat->y, e.seat->vy, this->current_mission->area->getY(e.seat->x, e.seat->z), e.chute == nullptr ? "none" : (e.chute->alive ? "alive" : "dead"));
+            }
+        } else if (cmd == "aieject") {
+            Vector3D p = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+            this->current_mission->spawnEjection(p + this->player_plane->forward * 400.0f + Vector3D{0.0f, 10.0f, 0.0f},
+                                                 this->player_plane->worldVelocity(), this->player_plane->upAxis());
+        } else if (cmd == "eject") {
+            this->keyEject();
+        } else if (cmd == "plog" && log != nullptr && this->ejected_object != nullptr) {
+            fprintf(log, "frame %d: player ejected object y %.0f vy %.1f v %.1f camera %d\n", this->autotest_frame,
+                    this->ejected_object->y, this->ejected_object->vy,
+                    Vector3D{this->ejected_object->vx, this->ejected_object->vy, this->ejected_object->vz}.Length(),
+                    (int)this->camera_mode);
+        } else if (cmd == "flog" && log != nullptr) {
+            // flog: the player's flight-model state
+            SCPlane *p = this->player_plane;
+            fprintf(log, "frame %d: flog pos (%.1f %.1f %.1f) v (%.3f %.3f %.3f) a (%.3f %.3f %.3f) az %.3f el %.3f "
+                         "twist %.3f airspeed %d ae %.3f Cl %.3f on_ground %d\n",
+                    this->autotest_frame, p->x, p->y, p->z, p->vx, p->vy, p->vz, p->ax, p->ay, p->az, p->azimuthf,
+                    p->elevationf, p->twist, p->airspeed, p->ae, p->Cl, (int) p->on_ground);
+        } else if (cmd == "k") {
+            this->keySingleTargetMode();
+        } else if (cmd == "kill" && this->target != nullptr && this->target->object != nullptr) {
+            // the current target is lost at once (victim view test)
+            this->target->object->alive = false;
+        } else if (cmd == "vlog" && log != nullptr) {
+            SCMissionActors *a = this->current_object_to_view < this->current_mission->actors.size()
+                                     ? this->current_mission->actors[this->current_object_to_view]
+                                     : nullptr;
+            Vector3D cp = this->camera->getPosition();
+            fprintf(log, "frame %d: camera %d view object %s at %.0f %.0f %.0f, camera at %.0f %.0f %.0f\n",
+                    this->autotest_frame, (int) this->camera_mode, a ? a->actor_name.c_str() : "-",
+                    a ? a->object->position.x : 0.0f, a ? a->object->position.y : 0.0f,
+                    a ? a->object->position.z : 0.0f, cp.x, cp.y, cp.z);
+        } else if (cmd == "endweapon" && this->weapon_cam_object != nullptr) {
+            this->weapon_cam_object->alive = false;
+        } else if (cmd == "gforce") {
+            // gforce G: G load used by the G effects instead of the flight model's (0 = off)
+            this->g_load_override = (float) std::atof(arg.c_str());
+        } else if (cmd == "glog" && log != nullptr) {
+            float sun_angle = -1.0f;
+            if (this->current_mission->world != nullptr && this->current_mission->world->has_sun) {
+                const int32_t *s = this->current_mission->world->sun_position;
+                sun_angle = this->camera->getForward().AngleBetween(Vector3D{(float) s[0], (float) s[2], (float) -s[1]});
+            }
+            fprintf(log, "frame %d: G %.1f tolerance %.1f blackout %d redout %d sun %s at %.0f deg glare %.2f\n",
+                    this->autotest_frame,
+                    this->g_load_override != 0.0f ? this->g_load_override : this->player_plane->g_load,
+                    this->g_tolerance, this->g_blackout ? 1 : 0, this->g_redout ? 1 : 0,
+                    this->current_mission->world != nullptr ? this->current_mission->world->sky_name.c_str() : "-",
+                    sun_angle, this->sun_glare);
+        } else if (cmd == "agrd") {
+            this->cockpit->radar_mode = RadarMode::AGRD;
+        } else if (cmd == "gnd") {
+            this->keyRadarModeToggle();
+        } else if (cmd == "weapon") {
+            this->cockpit->show_weapons = true;
+            this->selectNextWeapon();
+        } else if (cmd == "fire") {
+            this->keyFirePrimary();
+        } else if (cmd == "ai" || cmd == "takeoff") {
+            // hand the jet to the AI pilot with a wingman's profile; "takeoff" also orders the take-off from the
+            // first nav point's spot
+            RSProf *profile = nullptr;
+            for (auto actor : this->current_mission->friendlies) {
+                if (actor != this->current_mission->player && actor->profile != nullptr) {
+                    profile = actor->profile;
+                    break;
+                }
+            }
+            if (profile != nullptr && this->current_mission->player->brain == nullptr) {
+                this->enablePlayerAI(profile);
+            }
+            if (cmd == "takeoff" && !this->current_mission->waypoints.empty()) {
+                auto &spots = this->current_mission->mission->mission_data.spots;
+                for (size_t i = 0; i < spots.size(); i++) {
+                    if (spots[i] == this->current_mission->waypoints[0]->spot) {
+                        this->giveDebugOrder(OP_SET_OBJ_TAKE_OFF, (uint8_t) i, 0xFF);
+                    }
+                }
+            }
+        } else if (cmd == "endflight") {
+            // the end-of-flight dialog's choice: 6 RESTART, 4 ABORT, 1 CONTINUE
+            this->endFlightFromDialog(std::atoi(arg.c_str()));
+        } else if (cmd == "nav") {
+            this->nav_point_id = (uint8_t) std::atoi(arg.c_str());
+        } else if (cmd == "noai") {
+            this->disablePlayerAI();
+        } else if (cmd == "cockpit") {
+            this->keyViewCockpit();
+        } else if (cmd == "front") {
+            this->keyLookForward();
+            this->zoom_cockpit = false;
+        } else if (cmd == "f1") {
+            this->keyLookForward();
+        } else if (cmd == "f2") {
+            this->keyViewBehind();
+        } else if (cmd == "f3") {
+            this->keyLookLeft();
+        } else if (cmd == "f5") {
+            this->keyLookBehind();
+        } else if (cmd == "f7") {
+            this->keyViewTarget();
+        } else if (cmd == "f8") {
+            this->keyViewWeapons();
+        } else if (cmd == "y") {
+            this->keyEyesOnTarget();
+        } else if (cmd == "flaps") {
+            this->keyToggleFlaps();
+        } else if (cmd == "brakes") {
+            int before = this->player_plane->GetSpoilers();
+            this->keyToggleBrakes();
+            printf("BRAKES key: spoilers %d -> %d\n", before, this->player_plane->GetSpoilers());
+        } else if (cmd == "ccrplog" && log != nullptr) {
+            Vector3D p{this->player_plane->x, this->player_plane->y, this->player_plane->z};
+            fprintf(log, "ccrp: mode %d visible %d desig %d miss %.1f point (%.0f %.0f %.0f) jet (%.0f %.0f %.0f) agl %.0f\n",
+                    (int) this->cockpit->weapon_mode, this->cockpit->ccrp_visible ? 1 : 0,
+                    this->cockpit->ccrp_designated ? 1 : 0, this->cockpit->ccrp_miss, this->cockpit->ccrp_point.x,
+                    this->cockpit->ccrp_point.y, this->cockpit->ccrp_point.z, p.x, p.y, p.z,
+                    p.y - this->current_mission->area->getY(p.x, p.z));
+            Vector3D v = this->player_plane->worldVelocity();
+            Vector3D imp = this->ccrpPredict(nullptr, 2, this->current_mission->area->getY(p.x, p.z));
+            fprintf(log, "      vel (%.1f %.1f %.1f) |%.1f| tps %d impact ahead %.0f\n", v.x, v.y, v.z, v.Length(),
+                    (int) this->player_plane->tps, sqrtf((imp.x - p.x) * (imp.x - p.x) + (imp.z - p.z) * (imp.z - p.z)));
+        } else if (cmd == "droptest" && log != nullptr) {
+            // droptest V H: an Mk82 (or the first bomb carried) released level at V m/s from H m over flat ground,
+            // stepped at 30 ticks/s with the bomb's own motion; logs the range and time of fall
+            float v0 = (float) std::atof(arg.c_str());
+            float h0 = 0.0f;
+            is >> h0;
+            RSEntity *bomb = nullptr;
+            for (auto w : this->player_plane->weaps_load) {
+                if (w != nullptr && w->objct != nullptr && w->objct->wdat != nullptr && w->objct->wdat->launch_class == 9) {
+                    bomb = w->objct;
+                    break;
+                }
+            }
+            if (bomb != nullptr) {
+                GunSimulatedObject g;
+                g.obj = bomb;
+                g.weight = bomb->weight_in_kg;
+                g.x = 0.0f;
+                g.y = h0;
+                g.z = 0.0f;
+                g.vx = v0;
+                g.vy = 0.0f;
+                g.vz = 0.0f;
+                int ticks = 0;
+                Vector3D p{0, 0, 0};
+                Vector3D vel{0, 0, 0};
+                while (g.y > 0.0f && ticks < 100000) {
+                    std::tie(p, vel) = g.ComputeTrajectory(30);
+                    g.x = p.x; g.y = p.y; g.z = p.z;
+                    g.vx = vel.x; g.vy = vel.y; g.vz = vel.z;
+                    ticks++;
+                }
+                fprintf(log, "droptest %s v %.0f h %.0f: range %.0f time %.2f s (ATMO %.4f mass %d)\n",
+                        bomb->wdat->weapon_id == ID_MK82 ? "MK82" : "bomb", v0, h0, g.x, ticks / 30.0f,
+                        bomb->drag_coefficient, bomb->weight_in_kg);
+            }
+        } else if (cmd == "loadstore") {
+            // loadstore NAME N: replace the player's stores (gun kept) by N of the store NAME (e.g. DURANDAL), as the
+            // PLYR loadout path in SCStrike::setMission does
+            int count = 0;
+            is >> count;
+            auto &weaps = this->player_plane->object->entity->weaps;
+            RSEntity::WEAPS *gun = nullptr;
+            for (auto *w : weaps) {
+                if (w != nullptr && w->name == "20MM") {
+                    gun = w;
+                }
+            }
+            weaps.clear();
+            if (gun != nullptr) {
+                weaps.push_back(gun);
+            }
+            RSEntity::WEAPS *store = new RSEntity::WEAPS();
+            store->name = arg;
+            store->nb_weap = count;
+            store->objct = this->loadWeapon(arg);
+            weaps.push_back(store);
+            for (auto &slot : this->player_plane->weaps_load) {
+                slot = nullptr;
+            }
+            this->player_plane->InitLoadout();
+            if (log != nullptr) {
+                fprintf(log, "loadstore %s x%d: wdat %d\n", arg.c_str(), count,
+                        store->objct != nullptr && store->objct->wdat != nullptr ? 1 : 0);
+            }
+        } else if (cmd == "durtest" && log != nullptr) {
+            // durtest V H: load DURANDAL.IFF, log what the loader read, then release one level at V m/s, H above
+            // the ground under the player, and log its scripted DURD flight every 0.5 s until it hits the ground
+            float v0 = (float) std::atof(arg.c_str());
+            float h0 = 0.0f;
+            is >> h0;
+            AssetManager &am = AssetManager::getInstance();
+            std::string dname = am.object_root_path + "DURANDAL.IFF";
+            TreEntry *entry = am.GetEntryByName(dname);
+            if (entry == nullptr) {
+                fprintf(log, "durtest: %s not found\n", dname.c_str());
+            } else {
+                RSEntity *dur = new RSEntity();
+                dur->InitFromRAM(entry->data, entry->size, dname);
+                fprintf(log, "durtest load: wdat %d id %d class %d radius %d type %d arming %d dapr %d (verts %d) mass %d\n",
+                        dur->wdat != nullptr ? 1 : 0, dur->wdat != nullptr ? dur->wdat->weapon_id : -1,
+                        dur->wdat != nullptr ? dur->wdat->launch_class : -1,
+                        dur->wdat != nullptr ? (int) dur->wdat->radius : -1, (int) dur->entity_type,
+                        (int) dur->bomb_arming_delay, dur->dapr_appearance != nullptr ? 1 : 0,
+                        dur->dapr_appearance != nullptr ? (int) dur->dapr_appearance->vertices.size() : 0,
+                        dur->weight_in_kg);
+                Vector3D pp = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+                float gy = this->current_mission->area->getY(pp.x, pp.z);
+                GunSimulatedObject g;
+                g.obj = dur;
+                g.mission = this->current_mission;
+                g.weight = dur->weight_in_kg;
+                g.x = pp.x;
+                g.y = gy + h0;
+                g.z = pp.z;
+                g.vx = v0;
+                g.vy = 0.0f;
+                g.vz = 0.0f;
+                fprintf(log, "durtest v %.0f h %.0f over ground %.0f\n", v0, h0, gy);
+                int ticks = 0;
+                Vector3D p{0, 0, 0};
+                Vector3D vel{0, 0, 0};
+                while (ticks < 30 * 120) {
+                    std::tie(p, vel) = g.ComputeTrajectory(30);
+                    g.x = p.x; g.y = p.y; g.z = p.z;
+                    g.vx = vel.x; g.vy = vel.y; g.vz = vel.z;
+                    ticks++;
+                    float ground = this->current_mission->area->getY(g.x, g.z);
+                    bool hit = g.y < ground;
+                    if (ticks % 15 == 0 || hit) {
+                        fprintf(log, "  t %.2f dx %.0f dz %.0f agl %.1f v (%.1f %.1f %.1f) phase2 %d\n", ticks / 30.0f,
+                                g.x - pp.x, g.z - pp.z, g.y - ground, g.vx, g.vy, g.vz, g.durd_phase2 ? 1 : 0);
+                    }
+                    if (hit) {
+                        break;
+                    }
+                }
+            }
+        } else if (cmd == "decoylog" && log != nullptr) {
+            // decoylog: chaff and flares of every aircraft in the mission (WEAP/DCOY)
+            for (auto *a : this->current_mission->actors) {
+                if (a != nullptr && a->plane != nullptr && a->object != nullptr && a->object->entity != nullptr) {
+                    fprintf(log, "decoys %s#%d (%s, load %s): chaff %d flares %d\n", a->actor_name.c_str(), a->actor_id,
+                            a->object->member_name.c_str(), a->object->weapon_load.c_str(), a->plane->chaffs,
+                            a->plane->flares);
+                }
+            }
+        } else if (cmd == "catlog" && log != nullptr) {
+            for (auto w : this->player_plane->weaps_load) {
+                if (w != nullptr && w->objct != nullptr && w->objct->wdat != nullptr) {
+                    fprintf(log, "store %s id %d category %d domain %d aspec %d class %d eff %d\n", w->name.c_str(),
+                            w->objct->wdat->weapon_id, w->objct->wdat->weapon_category, w->objct->wdat->target_domain,
+                            w->objct->wdat->weapon_aspec, w->objct->wdat->launch_class, (int) w->objct->wdat->effective_range);
+                }
+            }
+        } else if (cmd == "samtest") {
+            // samtest DIST HEIGHT: put the player DIST units (horizontally, along +x) from the first live enemy SAM
+            // launcher (a SWPN whose weapon is a missile), HEIGHT above it (blast hit-zone test)
+            float height = 1000.0f;
+            is >> height;
+            float dist = arg.empty() ? 3000.0f : (float) std::atof(arg.c_str());
+            for (auto actor : this->current_mission->actors) {
+                RSEntity *e = actor->object != nullptr ? actor->object->entity : nullptr;
+                if (e == nullptr || e->swpn_data == nullptr || e->swpn_data->weapon_entity == nullptr ||
+                    e->swpn_data->weapon_entity->entity_type != EntityType::missiles || !actor->object->alive ||
+                    actor->is_destroyed || actor->team_id == this->current_mission->player->team_id ||
+                    actor->object->position.y == 0.0f) {
+                    // (a launcher on a ship still at its placeholder position, 0 high, is skipped)
+                    continue;
+                }
+                if (dist >= 0.0f && !actor->is_active) {
+                    // the mission's own activation: area offset added, set on the ground
+                    actor->activateTarget(actor->actor_id);
+                }
+                Vector3D p = actor->object->position;
+                if (dist < 0.0f) {
+                    // samtest -1: log the launcher's state instead of moving the player
+                    if (log != nullptr) {
+                        Vector3D to = this->current_mission->player->object->position - p;
+                        fprintf(log, "frame %d: sam %s#%d active %d ammo %d distance %.0f height %.0f detection %d "
+                                "player (%.0f %.0f %.0f) v (%.1f %.1f %.1f) sam (%.0f %.0f %.0f)\n",
+                                this->autotest_frame, actor->actor_name.c_str(), actor->actor_id,
+                                actor->is_active ? 1 : 0, e->swpn_data->weapons_round, to.Length(), to.y,
+                                e->swpn_data->detection_range, this->player_plane->x, this->player_plane->y,
+                                this->player_plane->z, this->player_plane->vx, this->player_plane->vy,
+                                this->player_plane->vz, p.x, p.y, p.z);
+                    }
+                    break;
+                }
+                this->player_plane->x = p.x + dist;
+                this->player_plane->y = p.y + height;
+                this->player_plane->z = p.z;
+                this->player_plane->last_px = this->player_plane->x;
+                this->player_plane->last_py = this->player_plane->y;
+                this->player_plane->last_pz = this->player_plane->z;
+                if (log != nullptr) {
+                    fprintf(log, "frame %d: samtest near %s#%d (%s) at %.0f, %.0f up\n", this->autotest_frame,
+                            actor->actor_name.c_str(), actor->actor_id, e->swpn_data->weapon_entity->name.c_str(), dist,
+                            height);
+                }
+                break;
+            }
+        } else if (cmd == "hitme") {
+            // hitme: the damage routine's player-hit flag, as a hit would set it
+            this->current_mission->player_hit = true;
+        } else if (cmd == "viewlog" && log != nullptr) {
+            fprintf(log, "view %d auto_switching %d\n", (int) this->camera_mode,
+                    SCGameOptions::get(SCGameOptions::AUTO_SWITCHING) ? 1 : 0);
+        } else if (cmd == "bomblog" && log != nullptr) {
+            // bomblog: every store the player dropped (launch class 9, or any bomb object), its position, velocity
+            // per frame, height above ground and distance to the CCRP point
+            for (auto w : this->player_plane->weaps_object) {
+                if (w == nullptr || w->obj == nullptr || w->obj->wdat == nullptr ||
+                    (w->obj->wdat->launch_class != 9 && w->obj->entity_type != EntityType::bomb)) {
+                    continue;
+                }
+                float gy = this->current_mission->area->getY(w->x, w->z);
+                float dx = w->x - this->cockpit->ccrp_point.x;
+                float dz = w->z - this->cockpit->ccrp_point.z;
+                fprintf(log, "frame %d: bomb %s alive %d pos (%.0f %.0f %.0f) v (%.1f %.1f %.1f) agl %.0f to_point %.0f "
+                             "target %s\n",
+                        this->autotest_frame, w->obj->name.c_str(), w->alive ? 1 : 0, w->x, w->y, w->z, w->vx, w->vy,
+                        w->vz, w->y - gy, sqrtf(dx * dx + dz * dz),
+                        w->target != nullptr ? w->target->actor_name.c_str() : "-");
+            }
+        } else if (cmd == "dive") {
+            // dive N: put the jet N units above the ground under it, level
+            float n = (float) std::atof(arg.c_str());
+            this->player_plane->y = this->current_mission->area->getY(this->player_plane->x, this->player_plane->z) + n;
+            this->player_plane->last_py = this->player_plane->y;
+        } else if (cmd == "f9" || cmd == "f10") {
+            if (cmd == "f9") {
+                this->keyVictimViewToggle();
+            } else {
+                this->keyWeaponCameraToggle();
+            }
+            if (log != nullptr) {
+                fprintf(log, "%s: victim_view %d weapon_camera %d msg \"%s\"\n", cmd.c_str(),
+                        SCGameOptions::get(SCGameOptions::VICTIM_VIEW) ? 1 : 0,
+                        SCGameOptions::get(SCGameOptions::WEAPON_CAMERA) ? 1 : 0,
+                        this->current_mission->cockpit_text.c_str());
+            }
+        } else if (cmd == "s") {
+            this->keyAirspeedMode();
+        } else if (cmd == "options") {
+            this->openFlightOptions();
+        } else if (cmd == "optscreen" && this->flight_options != nullptr) {
+            // optscreen N: show options sub-screen N (SCFlightOptions::Screen order)
+            this->flight_options->showScreen((SCFlightOptions::Screen) std::atoi(arg.c_str()));
+        } else if (cmd == "inpath") {
+            // inpath NAME [DIST]: put aircraft NAME on the path of the player's newest live missile, DIST m ahead of
+            // it (missile launcher-clearance / en-route collision test)
+            float ahead = 60.0f;
+            is >> ahead;
+            SCSimulatedObject *m = nullptr;
+            for (auto w : this->player_plane->weaps_object) {
+                if (w != nullptr && w->alive) {
+                    m = w;
+                }
+            }
+            for (auto actor : this->current_mission->actors) {
+                if (m != nullptr && actor->actor_name == arg && actor->plane != nullptr && actor->object->alive) {
+                    Vector3D v = {m->vx, m->vy, m->vz};
+                    v.Normalize();
+                    Vector3D p = Vector3D{m->x, m->y, m->z} + v * ahead;
+                    actor->plane->x = p.x;
+                    actor->plane->y = p.y;
+                    actor->plane->z = p.z;
+                    actor->object->position = p;
+                    if (log != nullptr) {
+                        fprintf(log, "frame %d: %s put %.0f m ahead of the missile\n", this->autotest_frame,
+                                arg.c_str(), ahead);
+                    }
+                    break;
+                }
+            }
+        } else if (cmd == "ramai") {
+            // ramai A B: put aircraft B on aircraft A (AI midair collision test)
+            std::string other;
+            is >> other;
+            SCMissionActors *a = nullptr;
+            SCMissionActors *b = nullptr;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->plane != nullptr && actor->object->alive) {
+                    if (actor->actor_name == arg && a == nullptr) {
+                        a = actor;
+                    } else if (actor->actor_name == other && b == nullptr) {
+                        b = actor;
+                    }
+                }
+            }
+            if (a != nullptr && b != nullptr) {
+                b->plane->x = a->plane->x;
+                b->plane->y = a->plane->y;
+                b->plane->z = a->plane->z;
+                b->object->position = a->object->position;
+                if (log != nullptr) {
+                    fprintf(log, "frame %d: ramai %s on %s ground %d/%d\n", this->autotest_frame, other.c_str(),
+                            arg.c_str(), a->plane->on_ground ? 1 : 0, b->plane->on_ground ? 1 : 0);
+                }
+            }
+        } else if (cmd == "ramobj") {
+            // ramobj A [NAME]: put aircraft A halfway up the box of ground object NAME (or of the first ground
+            // object with a box), AI aircraft against a building test
+            std::string other;
+            is >> other;
+            SCMissionActors *a = nullptr;
+            SCMissionActors *b = nullptr;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->object == nullptr || !actor->object->alive || actor->object->entity == nullptr) {
+                    continue;
+                }
+                if (actor->plane != nullptr && actor->actor_name == arg && a == nullptr) {
+                    a = actor;
+                } else if (actor->plane == nullptr && actor->is_active && b == nullptr &&
+                           actor->object->entity->GetBoudingBpx() != nullptr &&
+                           actor->object->entity->entity_type != EntityType::rnwy &&
+                           (other.empty() || actor->actor_name == other)) {
+                    b = actor;
+                }
+            }
+            if (other == "list" && log != nullptr) {
+                for (auto actor : this->current_mission->actors) {
+                    if (actor->plane == nullptr && actor->object != nullptr && actor->object->entity != nullptr &&
+                        actor->object->entity->GetBoudingBpx() != nullptr) {
+                        BoudingBox *bb = actor->object->entity->GetBoudingBpx();
+                        fprintf(log, "frame %d: object %s#%d type %d active %d box %.0f..%.0f %.0f..%.0f %.0f..%.0f\n",
+                                this->autotest_frame, actor->actor_name.c_str(), actor->actor_id,
+                                (int) actor->object->entity->entity_type, actor->is_active ? 1 : 0, bb->min.x,
+                                bb->max.x, bb->min.y, bb->max.y, bb->min.z, bb->max.z);
+                    }
+                }
+                b = nullptr;
+            }
+            if (a != nullptr && b != nullptr) {
+                Vector3D c = b->object->position;
+                c.y += b->object->entity->GetBoudingBpx()->max.y * 0.35f;
+                a->plane->x = c.x;
+                a->plane->y = c.y;
+                a->plane->z = c.z;
+                a->object->position = c;
+                if (log != nullptr) {
+                    fprintf(log, "frame %d: ramobj %s into %s#%d (type %d) ground %d\n", this->autotest_frame,
+                            arg.c_str(), b->actor_name.c_str(), b->actor_id, (int) b->object->entity->entity_type,
+                            a->plane->on_ground ? 1 : 0);
+                }
+            }
+        } else if (cmd == "esc") {
+            // the Esc key's action (end of flight; skips the player's automatic landing)
+            this->keyEndMission();
+        } else if (cmd == "altx") {
+            // altx: the Alt+X "exit to DOS?" dialog (sub_27F9E)
+            this->openFlightOptions(true);
+        } else if (cmd == "altxno") {
+            // altxno: answer NO (N / Esc) to the Alt+X dialog
+            if (this->flight_options != nullptr) {
+                this->flight_options->answerExitConfirm(false);
+            }
+        } else if (cmd == "preset") {
+            SCGameOptions::applyPreset(std::atoi(arg.c_str()));
+            this->applyGameOptions();
+        } else if (cmd == "opt") {
+            // opt ID VALUE: set one SCGameOptions entry (enum order) and apply it
+            int value = 0;
+            is >> value;
+            SCGameOptions::set((SCGameOptions::Id) std::atoi(arg.c_str()), value != 0);
+            this->applyGameOptions();
+        } else if (cmd == "hold") {
+            // hold D N [OFFSET]
+            int frames = 0;
+            float offset = 0.0f;
+            is >> frames >> offset;
+            this->hold_distance = (float) std::atof(arg.c_str());
+            this->hold_frames = frames;
+            this->hold_offset = offset;
+            this->hold_point_set = false;
+            this->hold_actor = nullptr;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->team_id == 255 && actor->plane != nullptr && actor->object->alive && !actor->plane->on_ground) {
+                    this->hold_actor = actor;
+                    break;
+                }
+            }
+            if (log != nullptr && this->hold_actor != nullptr) {
+                BoudingBox *bb = this->hold_actor->object->entity->GetBoudingBpx();
+                SCWeaponLoadoutHardPoint *gun = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+                if (gun != nullptr && gun->objct != nullptr && gun->objct->wdat != nullptr) {
+                    fprintf(log, "frame %d: gun %s effective range %u\n", this->autotest_frame, gun->objct->name.c_str(),
+                            (unsigned) gun->objct->wdat->effective_range);
+                }
+                fprintf(log, "frame %d: hold %s health %d box %.0f..%.0f %.0f..%.0f %.0f..%.0f\n", this->autotest_frame,
+                        this->hold_actor->actor_name.c_str(), (int) this->hold_actor->health,
+                        bb ? (float) bb->min.x : 0.0f, bb ? (float) bb->max.x : 0.0f, bb ? (float) bb->min.y : 0.0f,
+                        bb ? (float) bb->max.y : 0.0f, bb ? (float) bb->min.z : 0.0f, bb ? (float) bb->max.z : 0.0f);
+            }
+        } else if (cmd == "ram") {
+            // ram [DIST [NAME]]: put the first other airborne aircraft (or the one named) just ahead of the player
+            // (midair collision test)
+            std::string ram_name;
+            is >> ram_name;
+            for (auto actor : this->current_mission->actors) {
+                if (actor != this->current_mission->player && actor->plane != nullptr && actor->object->alive &&
+                    !actor->plane->on_ground && (ram_name.empty() || actor->actor_name == ram_name)) {
+                    Vector3D p = Vector3D{this->player_plane->x, this->player_plane->y, this->player_plane->z} +
+                                 this->player_plane->forward * (arg.empty() ? 3.0f : (float) std::atof(arg.c_str()));
+                    actor->plane->x = p.x;
+                    actor->plane->y = p.y;
+                    actor->plane->z = p.z;
+                    actor->object->position = p;
+                    if (log != nullptr) {
+                        fprintf(log, "frame %d: ram %s\n", this->autotest_frame, actor->actor_name.c_str());
+                    }
+                    break;
+                }
+            }
+        } else if (cmd == "sweeptest" && log != nullptr) {
+            // sweeptest: the collision closest-approach test on the player's box with synthetic passes, relative
+            // move per step 40 m (a head-on pass at 600 m/s closure and 15 steps/s)
+            BoudingBox *bb = this->current_mission->player->object->entity->GetBoudingBpx();
+            Vector3D o = {0.0f, 0.0f, 0.0f};
+            struct Case {
+                const char *name;
+                Vector3D a0, a1;
+            } cases[] = {
+                {"head-on through the centre", {0, 0, 20}, {0, 0, -20}},
+                {"head-on 1 m off", {1, 0, 20}, {1, 0, -20}},
+                {"head-on 30 m off", {30, 0, 20}, {30, 0, -20}},
+                {"still closing, 30 m ahead", {0, 0, 70}, {0, 0, 30}},
+                {"jump of 500 m through it", {0, 0, 250}, {0, 0, -250}},
+            };
+            fprintf(log, "frame %d: player box x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f\n", this->autotest_frame,
+                    bb->min.x, bb->max.x, bb->min.y, bb->max.y, bb->min.z, bb->max.z);
+            for (auto &c : cases) {
+                fprintf(log, "frame %d: sweep %s: end-only %d swept %d\n", this->autotest_frame, c.name,
+                        SCMission::sweptInsideBox(c.a1, c.a1, o, o, bb, 0.7f) ? 1 : 0,
+                        SCMission::sweptInsideBox(c.a0, c.a1, o, o, bb, 0.7f) ? 1 : 0);
+            }
+        } else if (cmd == "alive" && log != nullptr) {
+            fprintf(log, "frame %d: player alive %d crashed %d blown_up %d\n", this->autotest_frame,
+                    this->current_mission->player->object->alive ? 1 : 0, this->player_plane->crached ? 1 : 0,
+                    this->player_plane->blown_up ? 1 : 0);
+        } else if (cmd == "olog" && log != nullptr) {
+            int enemy_aa = -1;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->plane != nullptr && actor->profile != nullptr && actor->team_id == 255) {
+                    enemy_aa = actor->profile->ai.atrb.AA;
+                    break;
+                }
+            }
+            fprintf(log, "frame %d: realism %d difficulty %d unlimited_ammo %d stalls %d enemy AA %d\n",
+                    this->autotest_frame, SCGameOptions::realism(), SCGameOptions::difficulty(),
+                    this->player_plane->infinite_ammo ? 1 : 0, SCGameOptions::get(SCGameOptions::STALLS) ? 1 : 0,
+                    enemy_aa);
+        } else if (cmd == "drive") {
+            // drive DX DZ: the first ground vehicle is activated and driven (FLY_TO_WP) to its position + (DX, DZ)
+            float dz = 0.0f;
+            is >> dz;
+            float dx = (float) std::atof(arg.c_str());
+            for (auto actor : this->current_mission->actors) {
+                if (actor->isGroundVehicle() && actor->object->alive) {
+                    actor->is_active = true;
+                    actor->ground_point = actor->object->position + Vector3D{dx, 0.0f, dz};
+                    actor->ground_driving = true;
+                    actor->current_command = prog_op::OP_SET_OBJ_FLY_TO_WP;
+                    printf("DRIVE %s#%d from (%.0f, %.0f) heading %d to (%.0f, %.0f)\n", actor->actor_name.c_str(),
+                           actor->actor_id, actor->object->position.x, actor->object->position.z,
+                           (int) actor->object->azymuth, actor->ground_point.x, actor->ground_point.z);
+                    break;
+                }
+            }
+        } else if (cmd == "thinks" && log != nullptr) {
+            // thinks: each AI aircraft's think count, its last think's time step and the frame's simulation steps
+            for (auto actor : this->current_mission->actors) {
+                if (actor->brain != nullptr && actor->plane != nullptr && actor != this->current_mission->player) {
+                    fprintf(log, "frame %d: steps %d %s#%d thinks %d dt %.3f pos %.0f %.0f %.0f\n", this->autotest_frame,
+                            this->current_mission->frame_steps, actor->actor_name.c_str(), actor->actor_id,
+                            actor->brain->debug_ticks, actor->brain->tick_dt, actor->plane->x, actor->plane->y,
+                            actor->plane->z);
+                }
+            }
+        } else if (cmd == "veh" && log != nullptr) {
+            // veh: every driving ground vehicle's position, speed and heading, with the steps of this frame
+            for (auto actor : this->current_mission->actors) {
+                if (actor->isGroundVehicle() && actor->object->alive) {
+                    float s = sqrtf(actor->ground_velocity.x * actor->ground_velocity.x +
+                                    actor->ground_velocity.z * actor->ground_velocity.z);
+                    if (s > 0.0f || actor->ground_driving) {
+                        fprintf(log, "frame %d: steps %d %s#%d pos %.1f %.1f speed %.2f heading %d\n",
+                                this->autotest_frame, this->current_mission->frame_steps, actor->actor_name.c_str(),
+                                actor->actor_id, actor->object->position.x, actor->object->position.z, s,
+                                (int) actor->object->azymuth);
+                    }
+                }
+            }
+        } else if (cmd == "tc") {
+            this->keyTimeCompression();
+        } else if (cmd == "tab") {
+            // tab N: hold Tab (Time Burst) for N frames
+            this->tab_hold_override = std::atoi(arg.c_str());
+        } else if (cmd == "burstlog" && log != nullptr) {
+            std::string msgs;
+            if (this->current_mission->cockpit_text_active) {
+                msgs += "[" + this->current_mission->cockpit_text + "]";
+            }
+            if (this->current_mission->radio_on_show != nullptr) {
+                msgs += "[" + this->current_mission->radio_on_show->message + "]";
+            }
+            for (auto *m : this->current_mission->radio_messages) {
+                msgs += "[" + m->message + "]";
+            }
+            fprintf(log, "frame %d: burst %d steps %d pacing %d window %.2f pause %.2f tc %dx pos %.0f %.0f messages %s\n",
+                    this->autotest_frame, this->time_burst ? 1 : 0, this->time_burst ? 6 : this->time_compression,
+                    this->compression_frame, this->burst_window, this->burst_pause, this->time_compression, this->player_plane->x,
+                    this->player_plane->z, msgs.c_str());
+        } else if (cmd == "autopilot") {
+            this->keyAutopilot();
+        } else if (cmd == "fuelpct") {
+            // fuelpct N: set the player's fuel to N% of the capacity
+            if (auto *jp = dynamic_cast<SCJetpPlane *>(this->player_plane)) {
+                jp->setFuelKg(jp->fuelCapacityKg() * (float) std::atof(arg.c_str()) / 100.0f);
+                if (log != nullptr) {
+                    fprintf(log, "fuelpct: fuel %.0f of %.0f kg\n", jp->fuelKg(), jp->fuelCapacityKg());
+                }
+            }
+        } else if (cmd == "throttle") {
+            this->player_plane->SetThrottle(std::atoi(arg.c_str()));
+        } else if (cmd == "shot") {
+            pending_shot = arg + ".bmp";
+        } else if (cmd == "quit") {
+            if (log != nullptr) {
+                fclose(log);
+            }
+            std::exit(0);
+        } else if (cmd == "log" && log != nullptr) {
+            SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
+            int rounds = 0;
+            for (auto w : this->player_plane->weaps_load) {
+                if (w != nullptr) {
+                    rounds += w->nb_weap;
+                }
+            }
+            fprintf(log, "frame %d: dt %.4f msg %d %.2f paused %d tc %dx target %s", this->autotest_frame,
+                    GameTimer::getInstance().getDeltaTime(), (int)this->current_mission->radio_messages.size(),
+                    this->current_mission->radio_show_left, this->pause_simu ? 1 : 0, this->time_compression,
+                    this->target != nullptr ? this->target->actor_name.c_str() : "none");
+            if (this->target != nullptr) {
+                Vector3D tp = this->target->plane != nullptr ? this->target->plane->position : this->target->object->position;
+                Vector3D d = tp - Vector3D{this->player_plane->x, this->player_plane->y, this->player_plane->z};
+                fprintf(log, " (%s %s team %d, %.0f m, %.0f deg off nose)", this->target->object->member_name.c_str(),
+                        this->target->plane != nullptr ? "air" : "ground", this->target->team_id, d.Length(),
+                        this->player_plane->forward.AngleBetween(d));
+            }
+            fprintf(log, ", weapon %s, stores %d, radar %s air %d nm gnd %.0f m %dx, alt %.0f\n",
+                    station != nullptr ? station->objct->name.c_str() : "none", rounds,
+                    this->cockpit->radar_mode == RadarMode::AGRD ? "GND" : (this->cockpit->radar_mode == RadarMode::ASST ? "SINGLE" : "AIR"), this->cockpit->air_range_nm,
+                    this->cockpit->gnd_range, this->cockpit->gnd_zoom, this->player_plane->y);
+            std::string nav_obj;
+            if (this->nav_point_id < this->current_mission->waypoints.size() &&
+                this->current_mission->waypoints[this->nav_point_id]->objective != nullptr) {
+                nav_obj = *this->current_mission->waypoints[this->nav_point_id]->objective;
+                std::replace(nav_obj.begin(), nav_obj.end(), '\n', ' ');
+            }
+            fprintf(log, "    pos %.0f %.0f speed %.0f nav %d/%zu \"%s\" on_ground %d camera %d throttle %d\n",
+                    this->player_plane->x, this->player_plane->z, this->player_plane->worldVelocity().Length(),
+                    this->nav_point_id, this->current_mission->waypoints.size(), nav_obj.c_str(),
+                    (int) this->player_plane->on_ground, (int) this->camera_mode, this->player_plane->GetThrottle());
+        }
+        if (log != nullptr) {
+            fclose(log);
+        }
+    }
 }
 static std::string actorLabel(SCMissionActors *actor);
 // changer d'acteur suivi repart d'une trace vide, pour ne pas melanger deux acteurs
@@ -2343,7 +3354,7 @@ void DebugStrike::renderMenu() {
             ImGui::SameLine();
             ImGui::Text("Mouse control enabled");
         }
-        ImGui::Text("Target %s", this->current_mission->actors[this->current_target]->actor_name.c_str());
+        ImGui::Text("Target %s", this->target != nullptr ? this->target->actor_name.c_str() : "none");
         if (this->target != nullptr && this->target->object != nullptr) {
             Vector3D targetPos = {this->target->object->position.x, this->target->object->position.y,
                                 this->target->object->position.z};

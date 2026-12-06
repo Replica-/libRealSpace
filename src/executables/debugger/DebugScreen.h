@@ -38,7 +38,9 @@ private:
     
     void setVideoProperties();
 public:
-    
+    // --headless: the window is created hidden (the frame still renders for the autotest's "shot" command)
+    static inline bool headless{false};
+
     DebugScreen();
     ~DebugScreen() override;
 

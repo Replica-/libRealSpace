@@ -90,15 +90,52 @@ protected:
      * @brief Whether to pause the simulation
      */
     bool pause_simu{false};
+    // word_7046E: Shift+Tab time compression factor (1, 2, 4)
+    int time_compression{1};
+    // Time Burst (sub_4FBF1 / sub_500F6): Tab held without Shift runs the simulation at 6x (dword_70468 = 600h)
+    bool time_burst{false};          // byte_7046C
+    bool time_burst_message{false};  // byte_7046D: show "Time Burst" when the burst (re)starts
+    float burst_window{0.0f};        // dword_72A65: seconds of burst left before the short pause
+    float burst_pause{0.0f};         // dword_72A69: the burst is allowed only while this is negative
+    int burst_hold{0};               // timer 59B0h (mode 1, frames): keeps the burst one frame after Tab is let go
+    bool tab_was_down{false};
+    int compression_frame{0};        // word_70495: frame counter 0..12 of the time compression pacing
+    int tab_hold_override{0};        // debugger: frames during which Tab counts as held
+    void updateTimeBurstKeys();
+    void updateTimeBurstFrame();
+    void endTimeBurst();
+    // G EFFECTS (byte_72364, sub_15B67): the pilot's G tolerance and the blackout / redout it gives
+    float g_tolerance{100.0f};
+    float g_load_override{0.0f};
+    // WEAPON CAMERA / VICTIM VIEW / AUTO SWITCHING (byte_72367 / 72368 / 7236A, camera switcher sub_22F53)
+    SCSimulatedObject *weapon_cam_object{nullptr};
+    SCMissionActors *weapon_cam_target{nullptr};
+    SCMissionActors *victim_actor{nullptr};
+    float victim_timer{0.0f};
+    View view_before_weapon_cam{View::FRONT};
+    bool weapon_cam_active{false};
+    void onPlayerWeaponLaunched(SCSimulatedObject *weapon, SCMissionActors *aimed_at);
+    void updateWeaponCamera(float dt); // debugger only: a G load used instead of the flight model's when not 0
+    bool g_blackout{false};
+    bool g_redout{false};
+    void updateGEffects(float dt);
+    void renderGEffects();
+    // SUN GLARE (byte_72365, sub_15B67 loc_15E83): how much of the screen is washed out by the sun, 0..1
+    float sun_glare{0.0f};
+    void setTimeCompression(int factor, bool announce);
     /**
      * @brief Panneau CONFIGURATION (ALT+O), créé à la première ouverture
      */
     SCFlightOptions *flight_options{ nullptr };
     bool options_pause_before{ false };
     bool options_mouse_before{ false };
-    void openFlightOptions();
+    // exit_confirm: the Alt+X "exit to DOS?" dialog (sub_27F9E) instead of the Alt+O panel
+    void openFlightOptions(bool exit_confirm = false);
+    // options record -> the flight in progress: enemy skill (word_7235F), unlimited ammo (byte_72358), stalls (byte_72354)
+    void applyGameOptions();
     void closeFlightOptions();
     void renderFlightOptions();
+    void renderPauseBox();
     /**
      * @brief The main game camera
      */
@@ -136,16 +173,16 @@ protected:
     /**
      * @brief The navigation screen
      */
-    SCNavMap *nav_screen;
+    SCNavMap *nav_screen{nullptr};
     /**
      * @brief The player plane
      */
-    SCPlane *player_plane;
+    SCPlane *player_plane{nullptr};
 
     /**
      * @brief The cockpit
      */
-    SCCockpit *cockpit;
+    SCCockpit *cockpit{nullptr};
 
     /**
      * @brief Whether to use autopilot
@@ -205,7 +242,15 @@ protected:
 
 
     void autopilotCompute();
-    void findTarget();
+    const char *autopilotRefusal(bool landing = false);
+    void findTarget(int direction = 1);
+    void advanceNavPoint();
+    void updateNavPoint();
+    int targetSearchMode(RSEntity **weapon_out);
+    void syncTargetMode();
+    // target kept for the other search mode (STRIKE.EXE weapon system +0x0F) and the current mode (1 air, 2 ground)
+    SCMissionActors *other_mode_target{nullptr};
+    int target_mode{1};
 
     float mouseAxisAccumX = 0.0f;
     float mouseAxisAccumY = 0.0f;
@@ -224,6 +269,8 @@ protected:
     int world_lod{BLOCK_LOD_MAX};
     std::vector<SCSimulatedObject*> simulated_objects;
     SCSimulatedObject* ejected_object{nullptr};
+    bool restart_pending{false};
+    void endFlightFromDialog(int choice);
     int max_stick_x{0};
     int max_stick_y{0};
     int stick_sensitivity{1};
@@ -280,6 +327,28 @@ protected:
     virtual void keyWeaponModeToggle();
     virtual void keyInfiniteAmmoToggle();
     virtual void keySingleTargetMode();
+    virtual void keyAirspeedMode();
+    void jettisonStores(bool ground);
+    // CCRP bombing (decoded from loc_185EC, loc_41311, sub_9E027, sub_3E744, sub_3F8C0)
+    SCWeaponLoadoutHardPoint *ccrpStation();
+    Vector3D ccrpPredict(RSEntity *store, int mode, float target_y);
+    bool ccrpTrigger();
+    void ccrpUpdate();
+    bool playerInverted();
+    Vector3D ccrp_last_check_pos{0.0f, 0.0f, 0.0f};
+    virtual void keyThrottle0();
+    virtual void keyVictimViewToggle();
+    virtual void keyWeaponCameraToggle();
+    void showCockpitText(const std::string &text);
+    void autoSwitchOnHit();
+    // cockpit voice warnings (sub_15FD3), latches byte_6D8AD..byte_6D8B0
+    void updateBetty();
+    // AIM-9 seeker tones (sub_15FD3 tail); the effect playing now, -1 none (debugger log)
+    int seeker_tone{-1};
+    void updateSeekerTone(bool active);
+    void toggleAudioOption(SCGameOptions::Id id);
+    bool betty_missile{false}, betty_pullup{false}, betty_stall{false}, betty_fuel{false};
+    int betty_frames{0};
     virtual void keyThrottle10();
     virtual void keyThrottle20();
     virtual void keyThrottle30();
@@ -299,6 +368,7 @@ protected:
     virtual void keyCommRadioM7();
     virtual void keyCommRadioM8();
     virtual void keyPause();
+    virtual void keyTimeCompression();
     virtual void keyPitchUp();
     virtual void keyPitchDown();
     virtual void keyRollLeft();

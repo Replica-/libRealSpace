@@ -77,18 +77,18 @@ void SCAIBrain::updateTimers() {
     }
     debug_ticks++;
     // horloge +0x175, fenetres de ciblage rearmees a leur fermeture
-    retarget.advance(TICK_DURATION);
+    retarget.advance(tick_dt);
     if (mood.mutiny) {
         air_target = this->playerActor();
     }
     morale = this->computeMorale();
-    mood.discipline_timer -= TICK_DURATION;
+    mood.discipline_timer -= tick_dt;
     if (mood.discipline_timer <= 0.0f) {
         static const int adjust[4] = {7, 4, -3, -5};
-        mood.disciplined = owner->profile->ai.atrb.LY + adjust[morale - 2] > 7;
+        mood.disciplined = this->loyalty() + adjust[morale - 2] > 7;
         mood.discipline_timer = 3.0f;
     }
-    mood.timer -= TICK_DURATION;
+    mood.timer -= tick_dt;
     ground_attack_active = false;
 }
 
@@ -168,7 +168,7 @@ bool SCAIBrain::engageAttackerReaction() {
     Vector3D to_target = air_target->plane->position - owner->plane->position;
     float nose_vs_target_nose = owner->plane->forward.AngleBetween(air_target->plane->forward);
     float nose_vs_direction = owner->plane->forward.AngleBetween(to_target);
-    bool on_my_six = nose_vs_direction > 150.0f && nose_vs_target_nose < 30.0f && to_target.Length() < (float) owner->mission->intel.range_close;
+    bool on_my_six = nose_vs_direction > 150.0f && nose_vs_target_nose < 30.0f && to_target.Length() < (float) owner->mission->intel.range_gun; // sub_E246: dword_7201C, the gun range
     if (!just_hit && !on_my_six) {
         return false;
     }
@@ -198,7 +198,7 @@ bool SCAIBrain::engageAttackerReaction() {
         owner->target = air_target;
         engage_target = air_target;
         if (leader_is_player) {
-            owner->setMessage(0x12);
+            this->say(0x12, true);
         }
         return false;
     }
@@ -221,8 +221,15 @@ bool SCAIBrain::engageAttackerReaction() {
 
 bool SCAIBrain::followAllyOrder(uint8_t arg) {
     // Goal_SelectTransition
-    bool formed = this->followAllyExec(this->followLeader());
-    SCMissionActors *leader = formation.leader;
+    SCMissionActors *leader = this->followLeader();
+    // 07cd:02c8: FOLLOW ends when the leader has no sim any more (inactive: not yet activated, or its wreck is gone),
+    // so escorts written as "FOLLOW(x) GOTO_IF_BUSY DESTROY_T(y)" move on when their leader dies
+    if (leader != nullptr && leader != this->playerActor() && !leader->is_active) {
+        formation.leader = nullptr;
+        leader = nullptr;
+    }
+    bool formed = this->followAllyExec(leader);
+    leader = formation.leader;
     if (!formed && leader == nullptr) {
         owner->current_command_executed = true;
         return false;
@@ -262,7 +269,7 @@ bool SCAIBrain::followAllyOrder(uint8_t arg) {
             air_target = threat;
             engage_target = threat;
             objective_locked = true;
-            owner->setMessage(0x10);
+            this->say(0x10, true);
         } else if (!formation.active) {
             if (maneuver.id == 0 && reaction_level == REACT_MISSILE) {
                 this->combatStep(false);
@@ -274,7 +281,8 @@ bool SCAIBrain::followAllyOrder(uint8_t arg) {
     if (formation.leader_state == 3) {
         // Goal_SelectTransition etat 3 (loc_BC7E) : ordre verrouille
         objective_locked = true;
-        this->combatStep(false);
+        // a ground target given by the 'attack my target' radio command is attacked with the ground weapons
+        this->combatStep(ground_target != nullptr && owner->target == ground_target);
     } else if (formation.leader_state == 1) {
         objective_locked = true;
         this->combatStep(!mood.mutiny);
@@ -289,6 +297,288 @@ SCMissionActors *SCAIBrain::playerActor() {
         }
     }
     return nullptr;
+}
+
+// STRIKE.EXE 0911:0cfd (file 0x1200D). Only the player is answered. A wingman busy with an order of its own (not
+// FOLLOW, not state 1, not already under a radio order) refuses everything but the status request. Status replies
+// with the morale (2-5). The other commands need the player as leader; g/h/i/k/l also need obedience
+// (LY + {7,4,-3,-5}[morale-2] > 7), 'j' and 'm' do not.
+int SCAIBrain::loyalty() const {
+    return (int) owner->profile->ai.atrb.LY - ly_penalty;
+}
+
+int SCAIBrain::confidence() const {
+    return (int) owner->profile->ai.atrb.CN - cn_penalty;
+}
+
+bool SCAIBrain::talkGate(uint8_t message) {
+    // sub_CC7A: the talk value is TH (+0B2h) for messages 6, 7, 8, 10h, 11h and 20h, 16 for any other
+    int talk = 16;
+    switch (message) {
+    case 6:
+    case 7:
+    case 8:
+    case 0x10:
+    case 0x11:
+    case 0x20:
+        talk = owner->profile->ai.atrb.TH;
+        break;
+    default:
+        break;
+    }
+    // the same message as last time is less likely
+    if (last_message == message && message != 0xFF && talk > 3) {
+        talk -= 3;
+    }
+    if (talk == 0 || formation.leader_state == 2) {
+        return false;
+    }
+    if (talk > 14) {
+        return true;
+    }
+    // seconds since the last message (+175h >> 8 - +156h) over 80 / 60 / 40 / 20
+    int elapsed = (int) floorf(retarget.clock) - last_message_time;
+    int limit = talk < 4 ? 80 : talk < 8 ? 60 : talk < 12 ? 40 : 20;    return elapsed > limit;
+}
+
+bool SCAIBrain::say(uint8_t message, bool forced) {
+    bool said = false;
+    if (!muted && (forced || this->talkGate(message))) {
+        said = owner->setMessage(message);
+        last_message_time = (int) floorf(retarget.clock);
+        last_message = message;
+    }
+    if (message == 9 || message == 0x0A) {
+        muted = true;
+    }
+    return said;
+}
+
+void SCAIBrain::friendlyFireCall(SCMissionActors *player) {
+    if (player == nullptr || owner == player || owner->is_destroyed || !owner->is_active ||
+        owner->team_id != player->team_id || last_attacker != player) {
+        return;
+    }
+    if (this->say(0x0E)) {
+        cn_penalty += 3;
+        printf("AI %s#%d friendly fire call, confidence %d\n", owner->actor_name.c_str(), owner->actor_id,
+               this->confidence());
+    }
+}
+
+void SCAIBrain::playerConductReaction(SCMissionActors *player, bool team_kill, bool targeted) {
+    if (player == nullptr || owner == player || owner->is_destroyed || !owner->is_active ||
+        owner->team_id != player->team_id) {
+        return;
+    }
+    if (team_kill) {
+        owner->mission->team_kill_pending = true;
+        cn_penalty += 8;
+        printf("AI %s#%d team kill by the player, confidence %d\n", owner->actor_name.c_str(), owner->actor_id,
+               this->confidence());
+    }
+    // loc_C018: sub_CC7A(0Eh), then one chance in four, then forced
+    if (owner->mission->team_kill_pending && this->talkGate(0x0E) && (std::rand() & 3) == 0) {
+        this->say(0x0E, true);
+        owner->mission->team_kill_pending = false;
+    }
+    // loc_C054
+    if (targeted) {
+        cn_penalty += 2;
+        last_attacker = player;
+        printf("AI %s#%d targeted by the player, confidence %d\n", owner->actor_name.c_str(), owner->actor_id,
+               this->confidence());
+    }
+}
+
+void SCAIBrain::incomingMissileCall(SCMissionActors *player) {
+    // sub_BD3F: only for an AI whose leader (+145h / +147h) is the player
+    if (player == nullptr || owner->is_destroyed || !owner->is_active ||
+        (formation.leader != player && this->leaderActor() != player)) {
+        return;
+    }
+    // within 2000 (0x7D000 in 24.8) of the player, or under FOLLOW_ALLY (+11Dh == AAh) holding its slot (+149h == 0)
+    Vector3D delta = player->object->position - owner->object->position;
+    bool close = delta.Length() < 2000.0f;
+    bool in_formation = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && formation.leader_state == 0;
+    if ((close || in_formation) && this->say(0x11)) {
+        printf("AI %s#%d incoming missile call (distance %.0f, formation %d)\n", owner->actor_name.c_str(),
+               owner->actor_id, delta.Length(), in_formation ? 1 : 0);
+    }
+}
+
+// sub_BE76 loc_BF8E..loc_BFE9, for an AI whose leader (+145h) is the player: byte_6E4CB (a kill across sides, kill
+// handler sub_53A94) with the killer word_722EC the player and byte_6E4D2 (the killing object's class, vtable +34h,
+// is 0Dh: the TRCR instance, vtable 31A6h, built by the tracer model 255Ch, i.e. a gun round), then sub_70D & 3 == 0,
+// then sub_CB45 with the talk gate (flag 0): message 0Fh
+void SCAIBrain::gunKillCall(SCMissionActors *player, bool gun_kill, bool collided) {
+    if (player == nullptr || owner->is_destroyed || !owner->is_active || owner->object == nullptr ||
+        !owner->object->alive ||
+        (formation.leader != player && this->leaderActor() != player)) {
+        return;
+    }
+    // loc_BF9A: byte_6E4D1 set -> sub_CB45(1Ch, flag 0), the gun kill test is skipped
+    if (collided) {
+        if (this->say(0x1C)) {
+            printf("AI %s#%d collision call\n", owner->actor_name.c_str(), owner->actor_id);
+        }
+        return;
+    }
+    if (gun_kill && (std::rand() & 3) == 0 && this->say(0x0F)) {
+        printf("AI %s#%d gun kill call\n", owner->actor_name.c_str(), owner->actor_id);
+    }
+}
+
+// each branch: the talk gate (sub_CC7A), then sub_70D & 3 == 0, then byte_6E4BA = 1 and sub_CB45 with flag 0 (the
+// gate again)
+void SCAIBrain::enemyActivityCall(bool enemy_air, bool enemy_ground) {
+    SCMission *mission = owner->mission;
+    if (mission == nullptr || owner->is_destroyed || !owner->is_active) {
+        return;
+    }
+    int message = 0;
+    if (!mission->enemy_call_done && enemy_air) {
+        message = 0x0C;
+    } else if (!mission->enemy_call_done && !enemy_air && enemy_ground) {
+        message = 0x0B;
+    }
+    if (message == 0 || !this->talkGate(message) || (std::rand() & 3) != 0) {
+        return;
+    }
+    mission->enemy_call_done = true;
+    if (this->say(message)) {
+        printf("AI %s#%d enemy activity call %02X\n", owner->actor_name.c_str(), owner->actor_id, message);
+    }
+}
+
+void SCAIBrain::killerCall() {
+    if (owner->is_destroyed || !owner->is_active) {
+        return;
+    }
+    if (this->say(0x0D)) {
+        printf("AI %s#%d kill call\n", owner->actor_name.c_str(), owner->actor_id);
+    }
+}
+
+bool SCAIBrain::wingmanStatus(SCMissionActors *player, bool &in_formation, bool &state2, bool &silent) {
+    if (player == nullptr || owner->is_destroyed || !owner->is_active ||
+        (formation.leader != player && this->leaderActor() != player) ||
+        owner->current_command != OP_SET_OBJ_FOLLOW_ALLY) {
+        return false;
+    }
+    in_formation = formation.leader_state == 0;
+    state2 = formation.leader_state == 2;
+    silent = this->muted;
+    return true;
+}
+
+int SCAIBrain::radioCommand(char cmd, SCMissionActors *sender) {
+    SCMissionActors *player = this->playerActor();
+    if (sender == nullptr || sender != player) {
+        return 0;
+    }
+    bool following = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY;
+    if (!following && owner->current_command != prog_op::OP_NOOP && formation.leader_state != 1 &&
+        !objective_locked && cmd != 'd') {
+        return 0;
+    }
+    if (cmd == 'd') {
+        return morale;
+    }
+    bool led = formation.leader == sender || this->leaderActor() == sender;
+    if (!led) {
+        return 0;
+    }
+    bool obey = mood.disciplined;
+    int LY = this->loyalty();
+    switch (cmd) {
+    case 'g':
+        if (!obey) {
+            return 0;
+        }
+        formation.leader_state = 1;
+        objective_locked = true;
+        return 1;
+    case 'h':
+        if (!obey) {
+            return 0;
+        }
+        formation.leader_state = 0;
+        objective_locked = false;
+        return 1;
+    case 'i': {
+        if (!obey) {
+            return 0;
+        }
+        SCMissionActors *t = sender->target;
+        bool ok = false;
+        if (t != nullptr && t->plane != nullptr) {
+            ok = !(LY <= 14 && t->team_id == 1);
+            if (ok) {
+                air_target = t;
+                engage_target = t;
+                ground_target = nullptr;
+            }
+        } else if (t != nullptr && t != owner && !t->is_destroyed) {
+            ok = LY > 14 || (int8_t) t->team_id == -(int8_t) owner->team_id;
+            if (ok) {
+                ground_target = t;
+                air_target = nullptr;
+                engage_target = nullptr;
+            }
+        }
+        if (ok) {
+            owner->target = t;
+            formation.leader_state = 3;
+        }
+        objective_locked = ok;
+        return ok ? 1 : 0;
+    }
+    case 'j':
+        if (!following && formation.leader_state != 1) {
+            return 0;
+        }
+        if (!(LY > 12 || morale == 4 || morale == 5)) {
+            return 0;
+        }
+        // the original also lowers the pilot's LY by 4 (its own copy, byte arithmetic)
+        this->ly_penalty += 4;
+        this->leaveFight();   // reply 8, state 2, home + 1000
+        return -1;
+    case 'k': {
+        if (!obey) {
+            return 0;
+        }
+        SCMissionActors *a = owner->mission->player_tail_threat;
+        if (a == nullptr) {
+            a = sender->attacker;
+        }
+        if (a != nullptr && !a->is_destroyed) {
+            formation.leader_state = 3;
+            owner->target = a;
+            air_target = a;
+            engage_target = a;
+            ground_target = nullptr;
+            objective_locked = true;
+        } else {
+            formation.leader_state = 0;
+            objective_locked = false;
+        }
+        return 1;
+    }
+    case 'l':
+        if (!obey) {
+            return 0;
+        }
+        this->say(1, true);
+        owner->talkative = false;
+        return -1;
+    case 'm':
+        owner->talkative = true;
+        return 1;
+    default:   // e, f
+        return 0;
+    }
 }
 
 SCMissionActors *SCAIBrain::leaderActor() {
@@ -343,24 +633,28 @@ int SCAIBrain::computeMorale() {
     if (!this->canHoldOrder()) {
         score -= 50;
     }
-    mood.enemies_alive = 0;
-    mood.own_losses = 0;
     mood.enemies_active = false;
     float radar_range = (float) owner->mission->intel.range_far;
     for (auto actor : owner->mission->actors) {
-        if (actor->plane == nullptr) {
-            continue;
+        if (actor->plane != nullptr && actor->team_id != owner->team_id && actor->team_id != 0 && actor->is_active &&
+            !actor->is_destroyed && (actor->plane->position - owner->plane->position).Length() < radar_range) {
+            mood.enemies_active = true;
         }
-        if (actor->team_id == owner->team_id) {
-            if (actor->is_destroyed) {
-                mood.own_losses++;
-            }
-        } else if (!actor->is_destroyed && actor->is_active) {
-            mood.enemies_alive++;
-            if ((actor->plane->position - owner->plane->position).Length() < radar_range) {
-                mood.enemies_active = true;
-            }
-        }
+    }
+    // sub_CD4A+17A..1F8: the unit term uses the camp counters (every mission part, aircraft or not, counted since
+    // the player entered the current area). With no camp-1 part, or counters where more were destroyed than
+    // activated, the morale is not recomputed and the previous value (+0xF5) is kept.
+    SCMission *m = owner->mission;
+    if (m->camp_activated[0] == 0 || m->camp_activated[0] < m->camp_destroyed[0] ||
+        m->camp_activated[1] < m->camp_destroyed[1]) {
+        return morale;
+    }
+    int own = SCMission::campIndex(owner->team_id);
+    mood.enemies_alive = 0;
+    mood.own_losses = 0;
+    if (own >= 0) {
+        mood.enemies_alive = m->camp_activated[1 - own] - m->camp_destroyed[1 - own];
+        mood.own_losses = m->camp_destroyed[own];
     }
     if (mood.enemies_alive > 0) {
         score += -8 * mood.enemies_alive - 32 * mood.own_losses;
@@ -368,7 +662,7 @@ int SCAIBrain::computeMorale() {
     if (reaction_level != REACT_NONE) {
         score -= 50;
     }
-    int confidence = owner->profile->ai.atrb.CN;
+    int confidence = this->confidence();
     score += confidence < 3 ? 0 : confidence < 6 ? 15 : confidence < 12 ? 30 : confidence < 15 ? 50 : 75;
     if (mood.enemies_alive > 0 && score >= 80) {
         score = 79;
@@ -383,7 +677,7 @@ int SCAIBrain::computeMorale() {
 }
 
 void SCAIBrain::leaveFight() {
-    owner->setMessage(8);
+    this->say(8, true);
     formation.leader_state = 2;
     objective_locked = true;
     mood.destination = mood.home;
@@ -402,14 +696,15 @@ bool SCAIBrain::moraleReaction() {
     SCMissionActors *player = this->playerActor();
     bool player_side = player != nullptr && owner->team_id == player->team_id;
     SCMissionActors *leader = this->leaderActor();
-    bool leader_is_player = leader != nullptr && leader == player;
+    // 0521:0218: the player's wingman is a plane whose leader (+0x132) or escort target (+0x134, set by B5) is the player
+    bool leader_is_player = player != nullptr && ((leader != nullptr && leader == player) || owner->escort_of == player);
     bool following = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY;
     if (morale >= 4) {
         if (!player_side) {
             if (mood.fleeing) {
                 return false;
             }
-            owner->setMessage(8);
+            this->say(8, true);
             mood.fleeing = true;
             objective_locked = true;
             mood.destination = mood.home;
@@ -426,7 +721,7 @@ bool SCAIBrain::moraleReaction() {
                 air_target = player;
                 formation.leader_state = 1;
                 objective_locked = true;
-                owner->setMessage(0x20);
+                this->say(0x20, true);
                 printf("AI %s#%d morale=%d turns on the player\n", owner->actor_name.c_str(), owner->actor_id, morale);
                 this->combatStep(false);
                 return true;
@@ -438,12 +733,12 @@ bool SCAIBrain::moraleReaction() {
             return false;
         }
         if (leader_is_player && (reaction_level == REACT_ENGAGED || reaction_level == REACT_MISSILE)) {
-            owner->setMessage(6);
+            this->say(6, true);
         }
         return false;
     }
     if (player_side && leader_is_player && !mood.disciplined && formation.leader_state != 1 && formation.leader_state != 2 && following && mood.enemies_active) {
-        owner->setMessage(0x12);
+        this->say(0x12, true);
         formation.leader_state = 1;
         objective_locked = true;
         printf("AI %s#%d morale=%d engages on its own\n", owner->actor_name.c_str(), owner->actor_id, morale);
@@ -533,7 +828,7 @@ void SCAIBrain::applyNavigation(Vector3D point, Vector3D velocity, float duratio
 
 // MVRS_ID21_TickAutopilotNav_11B16
 void SCAIBrain::tickNavigation() {
-    nav.timer -= TICK_DURATION;
+    nav.timer -= tick_dt;
     owner->pilot->target_waypoint = nav.point;
     if (!owner->pilot->autopilotActive()) {
         if (std::fabs(owner->pilot->NosePitch()) < 15.0f) {
@@ -676,14 +971,10 @@ void SCAIBrain::wander() {
 
 // Goal_IsComplete 0xA8/0xA9 : camp 1 -> word_706A7 - word_706A9, sinon word_706A3 - word_706A5
 int SCAIBrain::opposingCampAlive() {
-    int camp = owner->team_id == 1 ? 0xFF : 1;
-    int alive = 0;
-    for (auto actor : owner->mission->actors) {
-        if (actor->team_id == camp && !actor->is_destroyed && (actor->is_active || actor->actor_name == "PLAYER")) {
-            alive++;
-        }
-    }
-    return alive;
+    // the original reads its camp counters (activated minus destroyed since the player entered the area)
+    SCMission *m = owner->mission;
+    int other = owner->team_id == 1 ? 1 : 0;
+    return m->camp_activated[other] - m->camp_destroyed[other];
 }
 
 // Goal_ExecuteAction_A8AC, cas 0xA8/0xA9 (loc_A9DB)
@@ -707,7 +998,9 @@ bool SCAIBrain::defendTargetOrder(uint8_t arg) {
         }
     }
     // Goal_IsComplete 0xA8 : actif tant que la reference +0x137 existe
-    if (defended == nullptr || defended->is_destroyed || (defended->plane != nullptr && defended->plane->object->alive == 0)) {
+    // ... and a defended object without a sim (inactive) ends it too (0x56823)
+    if (defended == nullptr || defended->is_destroyed || (defended->plane != nullptr && defended->plane->object->alive == 0) ||
+        (defended != this->playerActor() && !defended->is_active)) {
         owner->current_command_executed = true;
         objective_locked = false;
         return false;
@@ -733,6 +1026,47 @@ bool SCAIBrain::defendAreaOrder(uint8_t arg) {
     }
     owner->current_command_executed = false;
     return this->defendExec();
+}
+
+// Goal_SetObjective_A307 0xAC: +0x111 = +0x11F = spot[param1] (no reference object). Goal_ExecuteAction_A8AC 0xAC:
+// a running behaviour goes first; else the combat selector with ground attacks allowed (sub_9D05(1)), whose target
+// becomes the order's reference (+0x137 = +0x283); with nothing to fight, the patrol around the centre (sub_8548,
+// also the no-order behaviour). Goal_IsComplete 0xAC always answers "in progress".
+// The second operand (opcode 9) names a spot whose three values are the patrol block (raw 0x100bb): +0x126 radius =
+// c0, +0x12a altitude above ground = c2 (as PROG B1), +0x12e speed = c1 (as PROG B2). 6X: AC(3/6) OP9(19), C3: AC(2)
+// OP9(11).
+bool SCAIBrain::attackAreaOrder(uint8_t arg, uint8_t params_spot) {
+    std::vector<SPOT *> &spots = owner->mission->mission->mission_data.spots;
+    nav.reference = nullptr;
+    nav.center = arg < spots.size() ? spots[arg]->position : Vector3D(0.0f, 0.0f, 0.0f);
+    if (params_spot < spots.size()) {
+        // spot position = (c0, c2, -c1) at scale 1
+        Vector3D p = spots[params_spot]->position;
+        nav.radius = p.x;
+        nav.altitude = p.y;
+        nav.speed = -p.z;
+    }
+    if (params_spot < spots.size() && !attack_area_params_logged) {
+        attack_area_params_logged = true;
+        printf("AC %s#%d: patrol radius %.0f, altitude %.0f, speed %.0f (spot %d)\n", owner->actor_name.c_str(),
+               owner->actor_id, nav.radius, nav.altitude, nav.speed, params_spot);
+    }
+    owner->current_objective = OP_SET_OBJ_ATTACK_AREA;
+    owner->current_command_executed = false;
+    if (this->behaviorRunning()) {
+        this->tickBehavior();
+        return true;
+    }
+    if (this->combatStep(true)) {
+        if (engage_target != nullptr) {
+            owner->target = engage_target;
+        }
+        return true;
+    }
+    if (!this->navSolutionToPoint()) {
+        this->wander();
+    }
+    return true;
 }
 
 bool SCAIBrain::flyToWaypointOrder(uint8_t point_spot, uint8_t velocity_spot) {
@@ -770,7 +1104,8 @@ bool SCAIBrain::destroyTargetOrder(uint8_t arg) {
     }
     // +0x137 est pose par SCMissionActors::setObjective (Goal_SetObjective_A307) ; nul -> Goal_IsComplete 0xA7 : termine
     SCMissionActors *target = owner->target;
-    if (target == nullptr) {
+    // Goal_IsComplete 0xA7 (0x10415): done when the reference is gone (no sim) or no loaded weapon can attack it
+    if (target == nullptr || (target != this->playerActor() && !target->is_active) || !this->canHoldOrder()) {
         owner->current_command_executed = true;
         objective_locked = false;
         return false;
@@ -779,9 +1114,7 @@ bool SCAIBrain::destroyTargetOrder(uint8_t arg) {
     if (is_new_target) {
         announced_target = target;
         target->attacker = owner;
-        if (std::rand() % 16 >= owner->profile->ai.atrb.VB) {
-            owner->setMessage(target->plane == nullptr ? 11 : 12);
-        }
+        // no radio call here: STRIKE.EXE says 0Bh / 0Ch only from sub_BE76, once per mission (enemyActivityCall)
     }
     if (target->is_destroyed || (target->plane != nullptr && target->plane->object->alive == 0)) {
         if (owner->current_target != SCMissionActors::NO_TARGET) {
@@ -791,9 +1124,7 @@ bool SCAIBrain::destroyTargetOrder(uint8_t arg) {
         owner->current_target = SCMissionActors::NO_TARGET;
         target->attacker = nullptr;
         owner->target = nullptr;
-        if (!is_new_target && std::rand() % 16 >= owner->profile->ai.atrb.VB) {
-            owner->setMessage(13);
-        }
+        // no radio call here: 0Dh comes from the killer itself (sub_BE76 loc_C14E, killerCall)
         owner->current_command_executed = true;
         return false;
     }
@@ -1105,6 +1436,8 @@ bool SCAIBrain::executeGoalAction() {
             return this->defendTargetOrder(owner->current_command_arg);
         case OP_SET_OBJ_DEFEND_AREA:
             return this->defendAreaOrder(owner->current_command_arg);
+        case OP_SET_OBJ_ATTACK_AREA:
+            return this->attackAreaOrder(owner->current_command_arg, owner->current_command_arg2);
         case OP_SET_OBJ_PATROL_POSITION:
             owner->current_command_executed = false;
             if (!this->navSolutionToPoint()) {
@@ -1593,6 +1926,7 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
             return;
         }
         ground.target = target;
+        ground.lifetime = 2.0f;
         // GroundAttack_Start_7709A ; lance par le tournoi, c'est la manoeuvre 19 qui est empilee
         if (maneuver.id != 19) {
             this->pushBehavior(BEHAVIOR_GROUND_ATTACK);
@@ -1644,6 +1978,15 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
     }
 
     bool wings_level = false;
+    if (ground.phase <= 1) {
+        // sub_77282: the behaviour's 2 s lifetime runs out in the inbound phases; it ends (finished) so the
+        // stall / ground / collision reflexes, skipped while a behaviour runs, are checked before it restarts
+        ground.lifetime -= tick_dt;
+        if (ground.lifetime < 0.0f) {
+            this->resetGroundAttack(true);
+            return;
+        }
+    }
     if (ground.phase <= 1) {
         bool aligned = angle > 170.0f;
         bool close = horizontal_distance < 5000.0f;
@@ -1726,7 +2069,7 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
             return;
         }
         if (ground.weapon->wdat->weapon_id == ID_LAU3) {
-            ground.phase3_time += TICK_DURATION;
+            ground.phase3_time += tick_dt;
             if (ground.phase3_time >= 3.0f) {
                 ground.known_objects = owner->plane->weaps_object;
                 owner->pilot->Fire(1 << (ground.weapon->wdat->weapon_id - 1), target);
@@ -1756,7 +2099,7 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
         float ballistic_time = drop_height > 0.0f ? (-descent_speed + sqrtf(descent_speed * descent_speed + 2.0f * 9.8f * drop_height)) / 9.8f : 0.0f;
         float ballistic_range = sqrtf(own_velocity.x * own_velocity.x + own_velocity.z * own_velocity.z) * ballistic_time;
         float miss = sqrtf((impact.x - target_position.x) * (impact.x - target_position.x) + (impact.z - target_position.z) * (impact.z - target_position.z));
-        float tolerance = 20.0f + own_speed * TICK_DURATION;
+        float tolerance = 20.0f + own_speed * tick_dt;
         if ((std::rand() & 0xF) > owner->profile->ai.atrb.AG) {
             tolerance += 150.0f;
         }
@@ -1830,7 +2173,7 @@ bool SCAIBrain::reactToMissile() {
     if (band != 3) {
         SCMissionActors *player = this->playerActor();
         if (missile_threat != complained_missile && missile_threat->shooter != nullptr && missile_threat->shooter == player && player->team_id == owner->team_id) {
-            owner->setMessage(0x0E);
+            this->say(0x0E);
             complained_missile = missile_threat;
         }
         this->missileCountermeasures();
@@ -1930,7 +2273,7 @@ bool SCAIBrain::takeoffOrder() {
     switch (ground_ops.phase) {
         case 0: {
             pilot->CmdGroundControls(0.0f, 10, plane->GetFlaps(), 1, 0);
-            ground_ops.time += TICK_DURATION;
+            ground_ops.time += tick_dt;
             float speed = entity->takeoff_roll_accel * ground_ops.time;
             if (speed > entity->takeoff_rotate_speed) {
                 pilot->CmdKinematic(false, ground_ops.axis * speed, ground_ops.axis, 0.0f);
@@ -1973,6 +2316,18 @@ bool SCAIBrain::takeoffOrder() {
             return true;
     }
     return false;
+}
+
+bool SCAIBrain::skipLanding(uint8_t approach_spot, uint8_t touchdown_spot) {
+    if (ground_ops.landing_done) {
+        return true;
+    }
+    if (ground_ops.kind != GROUND_OP_LANDING) {
+        // the behaviour was started by the key (sub_75746) before its first tick here
+        this->landingOrder(approach_spot, touchdown_spot);
+    }
+    ground_ops.phase = 5;
+    return this->landingOrder(approach_spot, touchdown_spot);
 }
 
 bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
@@ -2020,7 +2375,7 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
     switch (ground_ops.phase) {
         case 2: {
             // Landing_Phase2_Approach_76325
-            ground_ops.time += TICK_DURATION;
+            ground_ops.time += tick_dt;
             ground_ops.landing_counter -= 1;
             if (ground_ops.landing_counter < entity->landing_pitch_steps) {
                 ground_ops.landing_counter = entity->landing_pitch_steps;
@@ -2045,7 +2400,7 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
             } else {
                 ground_ops.landing_pitch -= 1.0f;
             }
-            ground_ops.time += TICK_DURATION;
+            ground_ops.time += tick_dt;
             if (ground_ops.landing_counter == 0 && !ground_ops.landing_leveled) {
                 ground_ops.landing_pitch = 0.0f;
                 ground_ops.landing_leveled = true;
@@ -2057,7 +2412,7 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
         }
         case 4: {
             // Landing_Phase4_Braking_76C09 : la vitesse baisse par secondes entieres
-            ground_ops.time += TICK_DURATION;
+            ground_ops.time += tick_dt;
             int speed = (int) ground_ops.landing_speed - 2 * (int) ground_ops.time;
             pilot->CmdKinematic(true, ground_ops.axis * (float) speed, ground_ops.axis, 0.0f);
             if (speed <= 0) {
@@ -2131,7 +2486,10 @@ bool SCAIBrain::followAllyExec(SCMissionActors *leader) {
     // Goal_FollowAllyExec
     bool held_elsewhere = ground_ops.kind != GROUND_OP_NONE || ground_ops.landing_done;
     bool may_hold = formation.active || !held_elsewhere;
-    if (leader != nullptr && leader->plane != nullptr && leader->plane->ejected) {
+    // a leader who ejected or was shot down (falling wreck) is no longer followed: wingmen copied the wreck's
+    // nose and flew into the ground with it
+    if (leader != nullptr && leader->plane != nullptr &&
+        (leader->plane->ejected || leader->is_destroyed || leader->plane->object->alive == 0)) {
         formation.leader = nullptr;
         leader = nullptr;
     }
@@ -2199,7 +2557,7 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
     // Formation_GuidanceSolution : l'ailier est deplace en cinematique (physique suspendue, objet +0x59)
     SCPlane *plane = owner->plane;
     SCPlane *lead = leader->plane;
-    const float dt = TICK_DURATION;
+    const float dt = tick_dt;
     bool active = formation.active;
     Vector3D lead_nose = lead->forward;
     Vector3D own_nose = plane->forward;
@@ -2270,8 +2628,12 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
     mean_span = mean_span * (1.0f / 32.0f);
     Vector3D motion = mean_nose * step;
     Vector3D toward = to_slot - motion;
-    toward.Normalize();
-    motion = motion + toward * correction;
+    // a wingman placed exactly on its slot (scene placement next to a leader that is not moving yet) has nothing to
+    // correct; normalising the zero vector gave a NaN velocity that stuck to the aircraft for the rest of the mission
+    if (toward.Length() > 1e-3f) {
+        toward.Normalize();
+        motion = motion + toward * correction;
+    }
     // orientation : nez du leader, envergure moyenne
     PlaneKinematicEvent event;
     event.plane = plane;
