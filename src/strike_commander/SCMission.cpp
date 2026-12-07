@@ -571,6 +571,26 @@ void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, float
     this->Mixer.playOrUpdateSoundFx(fx, emitter, distance);
 }
 
+// sub_59B10 -> slot 0Bh: nothing new starts while the slot is still sounding (sub_59AD7); one digitized take is
+// picked for the whole pass
+void SCMission::playPassBy(float distance) {
+    if (!this->sound_applied) {
+        return;
+    }
+    int fx = this->sound.fxEffect(SoundEffectIds::PLANE_PASS_BY_1);
+    MemSound *sound = this->sound.effect(SoundEffectIds::PLANE_PASS_BY_1);
+    if (sound != nullptr && (this->digital_fx || fx < 0)) {
+        if (this->Mixer.isEmitterPlaying(&this->pass_by_emitter)) {
+            return;
+        }
+        this->Mixer.playOrUpdateSoundVoc(sound->data, sound->size, &this->pass_by_emitter, distance);
+        return;
+    }
+    if (fx >= 0) {
+        this->Mixer.playOrUpdateSoundFx(fx, &this->pass_by_emitter, distance);
+    }
+}
+
 // Effet ponctuel à une position : volume selon la distance à la caméra, même choix que playOrUpdateEffect.
 void SCMission::playEffect(SoundEffectIds id, Vector3D position) {
     if (!this->sound_applied) {

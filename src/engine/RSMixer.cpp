@@ -746,6 +746,16 @@ void RSMixer::playOrUpdateSoundVoc(uint8_t *data, size_t vocSize, const void *em
     vocData[this->channel] = data;
 }
 
+// true while a digitized sound started by playOrUpdateSoundVoc for this emitter is still playing
+bool RSMixer::isEmitterPlaying(const void *emitter) {
+    for (auto &kv : vocEmitters) {
+        if (kv.second == emitter && Mix_Playing(kv.first) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void RSMixer::playSoundVocAtDistance(uint8_t *data, size_t vocSize, float distance) {
     int volume = distanceVolume(distance);
     if (volume == 0) {

@@ -145,6 +145,7 @@ public:
     void playOrUpdateSoundVoc(uint8_t *data, size_t vocSize, const void *emitter, float distance);
     // Son numérisé joué une fois, volume selon la distance.
     void playSoundVocAtDistance(uint8_t *data, size_t vocSize, float distance);
+    bool isEmitterPlaying(const void *emitter);
     void setVolume(int volume, int channel = -1);
     bool isSoundPlaying();
     bool isSoundPlaying(int chanl);

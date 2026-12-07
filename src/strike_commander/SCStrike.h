@@ -139,7 +139,13 @@ protected:
     /**
      * @brief The main game camera
      */
-    Camera *camera;
+    Camera *camera{nullptr};
+    // sub_59B10: the view of the last frame (word_7087D); no fly-by sound on the frame the view changes
+    int pass_by_view{-1};
+    void updatePassBySound();
+    // sub_9D910: the player's on-ground state of the last frame, for the touchdown sound
+    bool touchdown_on_ground{true};
+    void updateTouchdownSound();
     /**
      * @brief The current position of the camera
      */

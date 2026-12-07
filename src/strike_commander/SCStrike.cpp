@@ -337,6 +337,12 @@ void SCStrike::autopilotCompute() {
         if (this->player_plane->GetWheel() != 0) {
             this->player_plane->SetWheel();
         }
+        // the jump stands for minutes of flight: the gear is already stowed when the AUTO_PILOT fly-by shows the jet.
+        // Before, the flag went up but the model's gear animation (frozen while the fly-by pauses the simulation)
+        // still drew the wheels down, so the gear looked as if it had stayed out.
+        if (this->player_plane->GetWheel() == 0) {
+            this->player_plane->StowGear();
+        }
     }
 
     
@@ -349,9 +355,23 @@ void SCStrike::autopilotCompute() {
     this->player_plane->Simulate();
     this->player_plane->alignVelocityToNose();
     this->player_plane->velocity = this->player_plane->forward * jump_speed;
-    Vector3D formation_pos_offset{80.0f, 0.0f, 40.0f};
+    // sub_79DA0 (called by sub_7A054 after the player's jump): the wingmen are placed on the leader's heading toward
+    // the nav point, in left/right pairs. A = right * 100 m (right = forward x up, sub_576E5), B = forward * -50 m;
+    // wingman 1 goes to leader + B + A, wingman 2 to leader + B - A, wingman 3 to leader + 3B + A, wingman 4 to
+    // leader + 3B - A, ... (odd: pos -= 2A, even: pos += 2A + 2B). Before, each wingman was stepped by a fixed world
+    // offset from the previous one, whatever the heading.
+    Vector3D formation_heading{destination.x - jump_start.x, 0.0f, destination.y - jump_start.z};
+    float heading_length = sqrtf(formation_heading.x * formation_heading.x + formation_heading.z * formation_heading.z);
+    if (heading_length > 1.0f) {
+        formation_heading = Vector3D(formation_heading.x / heading_length, 0.0f, formation_heading.z / heading_length);
+    } else {
+        formation_heading = Vector3D(0.0f, 0.0f, -1.0f);
+    }
+    // x east, y up, z south: right = forward x up = (-fz, 0, fx)
+    const Vector3D formation_right(-formation_heading.z * 100.0f, 0.0f, formation_heading.x * 100.0f);
+    const Vector3D formation_back(formation_heading.x * -50.0f, 0.0f, formation_heading.z * -50.0f);
     int team_number = 1;
-    Vector3D prev={this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    Vector3D prev = Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z) + formation_back + formation_right;
     for (auto team: this->current_mission->friendlies) {
         if (team->is_active) {
             if (team->plane != nullptr && team->plane != this->player_plane) {
@@ -361,7 +381,6 @@ void SCStrike::autopilotCompute() {
                     team->pilot->CmdKinematic(false, team->plane->worldVelocity(), team->plane->forward, team->pilot->NosePitch());
                     MessageBus::getInstance().processEvents();
                 }
-                prev += formation_pos_offset;
                 team->taken_off = true;
                 team->plane->x = prev.x;
                 team->plane->z = prev.z;
@@ -376,6 +395,12 @@ void SCStrike::autopilotCompute() {
                 team->plane->ptw.rotateM(0, 0, 0, 1);
                 team->plane->Simulate();
                 team->plane->alignVelocityToNose();
+                // next slot (sub_79DA0): after an odd wingman slide to the left, after an even one step back and right
+                if ((team_number & 1) == 1) {
+                    prev = prev - formation_right - formation_right;
+                } else {
+                    prev = prev + formation_right + formation_right + formation_back + formation_back;
+                }
                 team_number++;
             }
         }
@@ -1215,7 +1240,10 @@ void SCStrike::keyLandingGear() {
         return;
     }
     this->player_plane->SetWheel();
-    if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
+    // sub_3DEA2 (the gear's part animation): slot 4 as it starts up, slot 5 as it starts down, only for the player and
+    // only in the F1 cockpit view (byte_72A8E == 4); outside views the gear moves silently
+    if (this->camera_mode == View::FRONT && this->current_mission->sound.sounds.size() > 0 &&
+        this->current_mission->sound_applied) {
         if (this->player_plane->GetWheel()) {
             MemSound *gears = this->current_mission->sound.effect(SoundEffectIds::GEARS_UP);
             if (gears != nullptr) {
@@ -2436,6 +2464,9 @@ void SCStrike::setMission(char const *missionName) {
         this->cockpit->gnd_range = 0.0f;
     }
     this->nav_point_id = 0;
+    // no touchdown sound for a jet that starts on the runway, nor a fly-by on the first frame
+    this->touchdown_on_ground = true;
+    this->pass_by_view = -1;
     this->player_plane = this->current_mission->player->plane;
     this->player_plane->yaw = (360 - playerCoord->azymuth) * 10.0f;
     this->player_plane->object = playerCoord;
@@ -2647,6 +2678,61 @@ void SCStrike::setCameraLookat(Vector3D obj_pos) {
  * - Rendering the world, mission objects, and cockpit interface.
  * - Managing the display of cockpit elements like communication and weapons.
  */
+// sub_59B10 (every frame, from the sound manager sub_59CFA): the fly-by whoosh. Nothing on the frame the view changes.
+// Otherwise, for every aircraft but the one the view is on, within 200 m (0xC8) of the camera: when the line of sight
+// to it turns by more than 30 degrees (1Eh) over its next second of flight (position + velocity), it is crossing in
+// front of the camera, and slot 0Bh plays at its distance (one at a time). The pass-by sounds were never played before.
+void SCStrike::updatePassBySound() {
+    SCMission *m = this->current_mission;
+    if (m == nullptr || this->camera == nullptr || this->player_plane == nullptr) {
+        return;
+    }
+    int view = (int) this->camera_mode;
+    if (view != this->pass_by_view) {
+        this->pass_by_view = view;
+        return;
+    }
+    Vector3D cam = this->camera->getPosition();
+    for (auto actor : m->actors) {
+        SCPlane *plane = actor->plane;
+        if (plane == nullptr || plane == this->player_plane || !actor->is_active || actor->is_destroyed ||
+            plane->crached) {
+            continue;
+        }
+        Vector3D pos = {plane->x, plane->y, plane->z};
+        Vector3D now = pos - cam;
+        float distance = now.Length();
+        if (distance >= 200.0f) {
+            continue;
+        }
+        Vector3D later = pos + plane->worldVelocity() - cam;
+        float later_length = later.Length();
+        if (distance < 1e-3f || later_length < 1e-3f) {
+            continue;
+        }
+        float cosine = (now.x * later.x + now.y * later.y + now.z * later.z) / (distance * later_length);
+        cosine = (std::max)(-1.0f, (std::min)(1.0f, cosine));
+        if (radToDegree(acosf(cosine)) > 30.0f) {
+            m->playPassBy(distance);
+        }
+    }
+}
+
+// sub_9D910 (the aircraft's TERRAIN hit handler): when the player's touchdown test holds the jet on the ground (+20h
+// set by the contact), slot 0Ch plays, only in the F1 cockpit view (byte_72A8E == 4). Before, TOUCH_DOWN was never
+// played.
+void SCStrike::updateTouchdownSound() {
+    if (this->player_plane == nullptr || this->current_mission == nullptr) {
+        return;
+    }
+    bool on_ground = this->player_plane->on_ground != 0 && !this->player_plane->crached;
+    if (on_ground && !this->touchdown_on_ground && this->camera_mode == View::FRONT) {
+        Vector3D jet = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        this->current_mission->playEffect(SoundEffectIds::TOUCH_DOWN, jet);
+    }
+    this->touchdown_on_ground = on_ground;
+}
+
 void SCStrike::runFrame(void) {
     if (this->restart_pending) {
         // exit 6: the mission is loaded again and flown from the start (raw 0x5792c -> 0x57807)
@@ -2660,7 +2746,21 @@ void SCStrike::runFrame(void) {
         printf("STRIKE: mission relancee %s\n", name.c_str());
         this->setMission(name.c_str());
     }
-    Mixer.setVolume(this->engine_channel_volume, 5);
+    {
+        // sub_59CFA (every frame, via sub_5AB79): the engine sound (slot 0Dh) is played at the distance between the
+        // view's position (word_72A8F +14h) and the player's aircraft, so in an outside view it fades with the camera's
+        // distance and swells as a fly-by camera passes the jet (the autopilot's AUTOPILT sequence). Before, the
+        // engine channel kept the same volume whatever the view.
+        int volume = this->engine_channel_volume;
+        if (this->player_plane != nullptr && this->camera != nullptr) {
+            Vector3D jet = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+            float distance = (this->camera->getPosition() - jet).Length();
+            volume = volume * RSMixer::distanceVolume(distance) / 100;
+        }
+        Mixer.setVolume(volume, 5);
+    }
+    this->updatePassBySound();
+    this->updateTouchdownSound();
     this->checkKeyboard();
     this->afterInput();
     // sub_3F8C0+0xEF6 -> sub_42D8C: the target is dropped once it is beyond the aircraft's search range (WEAP INFO,

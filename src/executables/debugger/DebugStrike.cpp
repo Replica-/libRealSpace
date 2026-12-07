@@ -525,6 +525,8 @@ void DebugStrike::autotestTick() {
             this->endFlightFromDialog(std::atoi(arg.c_str()));
         } else if (cmd == "nav") {
             this->nav_point_id = (uint8_t) std::atoi(arg.c_str());
+        } else if (cmd == "gear") {
+            this->keyLandingGear();
         } else if (cmd == "noai") {
             this->disablePlayerAI();
         } else if (cmd == "cockpit") {
@@ -1095,6 +1097,39 @@ void DebugStrike::autotestTick() {
                         this->target->plane != nullptr ? "air" : "ground", this->target->team_id, d.Length(),
                         this->player_plane->forward.AngleBetween(d));
             }
+            {
+                // radar check: how far each jet's mission part (what the radar reads) is from its flight model
+                float worst = 0.0f;
+                for (auto a : this->current_mission->actors) {
+                    if (a->plane != nullptr && a->is_active && a->plane != this->player_plane) {
+                        worst = (std::max)(worst, (a->object->position - a->plane->position).Length());
+                    }
+                }
+                fprintf(log, " part_vs_plane %.0f", worst);
+                const std::vector<uint8_t> &mi = this->cockpit->cockpit->MONI.INFO;
+                const std::vector<uint8_t> &ai = this->cockpit->cockpit->MONI.MFDS.AARD.INFO;
+                auto w16 = [](const std::vector<uint8_t> &v, size_t i) { return i + 1 < v.size() ? (int)(int16_t)(v[i] | (v[i + 1] << 8)) : -1; };
+                fprintf(log, " radar_screen %d,%d %dx%d aard_w9 %d", w16(mi, 7), w16(mi, 9), w16(mi, 11), w16(mi, 13), w16(ai, 9));
+                {
+                    auto &moni = this->cockpit->cockpit->MONI;
+                    RLEShape *bg = moni.MFDS.AARD.ARTS.GetShape(4);
+                    fprintf(log, " moni %dx%d", moni.SHAP.GetWidth(), moni.SHAP.GetHeight());
+                    if (bg != nullptr) {
+                        // bg drawn at x = -5 + moni_w/2 - bg_w/2, y = moni_h/2 - bg_h/2 (RenderMFDSRadarImplementation)
+                        fprintf(log, " aard_bg %dx%d at %d,%d", bg->GetWidth(), bg->GetHeight(),
+                                -5 + moni.SHAP.GetWidth() / 2 - bg->GetWidth() / 2, moni.SHAP.GetHeight() / 2 - bg->GetHeight() / 2);
+                    }
+                    std::string info_hex;
+                    char b[8];
+                    for (size_t k = 0; k < moni.INFO.size() && k < 24; k++) {
+                        snprintf(b, sizeof(b), "%02X", moni.INFO[k]);
+                        info_hex += b;
+                    }
+                    fprintf(log, " moni_info %s", info_hex.c_str());
+                }
+            }
+            fprintf(log, " gear %d wheel_index %d on_ground %d cam %d", (int)this->player_plane->GetWheel(),
+                    this->player_plane->wheel_index, (int)this->player_plane->on_ground, (int)this->camera_mode);
             fprintf(log, ", weapon %s, stores %d, radar %s air %d nm gnd %.0f m %dx, alt %.0f\n",
                     station != nullptr ? station->objct->name.c_str() : "none", rounds,
                     this->cockpit->radar_mode == RadarMode::AGRD ? "GND" : (this->cockpit->radar_mode == RadarMode::ASST ? "SINGLE" : "AIR"), this->cockpit->air_range_nm,

@@ -98,6 +98,15 @@ void RSSound::initEffects() {
         this->effects[SoundEffectIds::WATER_SPLASH].push_back(this->sounds[SoundEffectIds::EXPLOSION_1]);
     }
     this->fx_effects[SoundEffectIds::GUN_FIRE] = 2;
+    // fly-by of another aircraft near the camera (sub_59B10 plays slot 0Bh): the digitized set has three takes,
+    // clips 16..18, one picked at random for each pass
+    if (this->sounds.size() > SoundEffectIds::PLANE_PASS_BY_3) {
+        this->effects[SoundEffectIds::PLANE_PASS_BY_1].push_back(this->sounds[SoundEffectIds::PLANE_PASS_BY_2]);
+        this->effects[SoundEffectIds::PLANE_PASS_BY_1].push_back(this->sounds[SoundEffectIds::PLANE_PASS_BY_3]);
+    }
+    this->fx_effects[SoundEffectIds::PLANE_PASS_BY_1] = 11;
+    // the player's touchdown (sub_9D910 -> slot 0Ch)
+    this->fx_effects[SoundEffectIds::TOUCH_DOWN] = 12;
     // STRIKE.EXE loads SOUND\SOUNDFX.ADL / .ROL (sub_AB592: 14 sequences, entry i in slot i) and plays an effect by
     // its slot (sub_59902), so effect n is sequence n. The seeker tones are effects 6 and 7 (sub_15FD3); they have no
     // digitized clip, so they always use the sequence.

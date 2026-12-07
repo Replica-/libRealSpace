@@ -1256,27 +1256,42 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
             float ahead = fx * dx + fz * dz;
             float lateral = -fz * dx + fx * dz;
             float off_nose = radToDegree(atan2f(fabsf(lateral), ahead));
-            float distance = sqrtf(dx * dx + dz * dz);
+            // seg030:03EC / loc_1D671: the range test uses the length of the whole offset, altitude included
+            // ([bp-1Ch] = |rotated offset|), not its horizontal part
+            float dy = object->object->position.y - this->player->position.y;
+            float distance = sqrtf(dx * dx + dy * dy + dz * dz);
             int half_angle = this->radarHalfAngle();
             // the MFD's screen rectangle ([di+4] +0x3B..+0x41)
             int left, top, width, height;
             this->radarScreen(pmfd_left, left, top, width, height);
             int bottom = top + height - 1;
+            int range_m = (int) range;
             if (radar_360) {
                 // 360 radar (loc_1D671): a plan view centred on the aircraft, every contact within range all round,
-                // at range / (half the width or height) metres per pixel
+                // at range / (half the width or height) whole metres per pixel (idiv), the 8.8 result floored
                 if (distance > range) {
                     return;
                 }
-                screenPos.x = left + width / 2 + (int) (lateral * (float) (width / 2) / range);
-                screenPos.y = top + height / 2 - (int) (ahead * (float) (height / 2) / range);
+                int mpp_x = (std::max)(1, range_m / (width / 2));
+                int mpp_y = (std::max)(1, range_m / (height / 2));
+                screenPos.x = (int) floorf((float) (left + width / 2) + lateral / (float) mpp_x);
+                screenPos.y = (int) floorf((float) (top + height / 2) - ahead / (float) mpp_y);
             } else {
-            if (ahead <= 0.0f || off_nose > (float) half_angle || distance > range) {
+            if (ahead <= 0.0f || distance > range) {
                 return;
             }
-            float dx_px = off_nose * (float) width / (float) (4 * half_angle);
-            screenPos.x = left + width / 2 + (int) (lateral > 0.0f ? dx_px : -dx_px);
-            screenPos.y = bottom - (int) (ahead * (float) height / range);
+            // seg030:0436: the angle off the nose is kept in whole degrees ([bp-37h]) and shown if <= [di+29h]
+            int angle = (int) off_nose;
+            if (angle > half_angle) {
+                return;
+            }
+            // seg030:0620: whole degrees per pixel = 2 * scan width ([di+27h], twice the half angle) / screen width,
+            // then x = centre +- angle / that, y = bottom - ahead / (range / height whole metres per pixel), floored
+            int deg_per_px = (std::max)(1, (4 * half_angle) / width);
+            int mpp = (std::max)(1, range_m / height);
+            float centre = (float) (left + width / 2);
+            screenPos.x = (int) floorf(centre + (lateral > 0.0f ? 1.0f : -1.0f) * (float) angle / (float) deg_per_px);
+            screenPos.y = (int) floorf((float) bottom - ahead / (float) mpp);
             }
         } else if (!air_mode && this->player_plane != nullptr) {
             // Ground radar (seg030 loc_1E2FB, IDA seg030:13EB..1B0F): heading-up picture of every ground object,

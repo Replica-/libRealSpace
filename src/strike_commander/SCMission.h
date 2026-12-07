@@ -137,6 +137,9 @@ public:
     void playOrUpdateEffect(SoundEffectIds id, const void *emitter, float distance);
     void playEffect(SoundEffectIds id, Vector3D position);
     void stopEffect(SoundEffectIds id, const void *emitter);
+    // sub_59B10: another aircraft passes the camera (one fly-by sound at a time)
+    void playPassBy(float distance);
+    char pass_by_emitter{0};
     bool digital_fx{false};
     // AUDIO options (byte_7236B / 7236C): the last tune asked for, and the music / sound states last applied
     int last_music_tune{-1};

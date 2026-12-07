@@ -354,6 +354,8 @@ public:
     void SetSpoilers();
     void SetWheel();
     short GetWheel();
+    // gear up and its retract animation already finished (autopilot jump)
+    void StowGear() { this->wheels = 0; this->wheel_index = 0; }
     int GetFlaps();
     int GetSpoilers();
 
