@@ -998,6 +998,9 @@ void SCPlane::checkStatus() {
             this->takeoff = true;
             this->landed = false;
         }
+        if (this->y - this->groundlevel > 300.0f) {
+            this->flown_high = true;  // sub_53586 +19h
+        }
         if (this->on_ground) {
             this->Cdp /= 3.0;
             this->min_throttle = 0;
@@ -1045,7 +1048,7 @@ void SCPlane::checkStatus() {
             this->vy = 0.0f;
             this->vz = 0.0f;
             this->airspeed = 0;
-            if (this->takeoff) {
+            if (this->takeoff && this->flown_high) {
                 this->landed = true;
             }
         }
@@ -1454,6 +1457,64 @@ Vector3D SCPlane::getWeaponIntialVector(float speedFactor) {
     return planeVelocity + this->forward * speedFactor;
 
 }
+bool SCPlane::gunPredict(const Vector3D &target_position, const Vector3D &target_velocity, Vector3D &line) {
+    RSEntity *gun = nullptr;
+    for (SCWeaponLoadoutHardPoint *hardpoint : this->weaps_load) {
+        if (hardpoint != nullptr && hardpoint->objct != nullptr && hardpoint->objct->wdat != nullptr &&
+            hardpoint->objct->wdat->weapon_id == ID_20MM && hardpoint->nb_weap > 0) {
+            gun = hardpoint->objct;
+            break;
+        }
+    }
+    if (gun == nullptr) {
+        return false;
+    }
+    Vector3D nose = this->forward;
+    // model +7Ch: the round's muzzle speed (TRCR), as launchDirect fires it
+    float muzzle = 1000.0f;
+    if (gun->tracer_info != nullptr && gun->tracer_info->muzzle_speed > 0.0f) {
+        muzzle = gun->tracer_info->muzzle_speed;
+    }
+    // Vr = nose x muzzle + shooter velocity - target velocity; g = world gravity; R = target - shooter; the original
+    // works in the shooter's body frame, where "along the nose" is body y
+    Vector3D relative = nose * muzzle + this->worldVelocity() - target_velocity;
+    Vector3D gravity(0.0f, -9.8f, 0.0f);
+    Vector3D range = target_position - this->position;
+    float r = range.DotProduct(&nose);
+    float v = relative.DotProduct(&nose);
+    float g = gravity.DotProduct(&nose);
+    float t = -1.0f;
+    if (g == 0.0f) {
+        if (v != 0.0f) {
+            t = r / v;
+        }
+    } else {
+        // R.y = Vr.y t + g.y t^2 / 2 : the smallest positive root
+        float disc = v * v + 2.0f * g * r;
+        if (disc >= 0.0f) {
+            float root = sqrtf(disc);
+            float t1 = (-v + root) / g;
+            float t2 = (-v - root) / g;
+            if (t1 > 0.0f && (t2 <= 0.0f || t1 < t2)) {
+                t = t1;
+            } else if (t2 > 0.0f) {
+                t = t2;
+            }
+        }
+    }
+    if (t < 0.0f) {
+        return false;
+    }
+    // body output (Vr.x t + g.x t^2/2, R.y, Vr.z t + g.z t^2/2)
+    Vector3D w = relative * t + gravity * (0.5f * t * t);
+    w = w - nose * w.DotProduct(&nose) + nose * r;
+    if (w.Length() < 1e-4f) {
+        return false;
+    }
+    w.Normalize();
+    line = w;
+    return true;
+}
 Vector3D SCPlane::applyGunSpread(Vector3D velocity, float spreadDeg) {
     float speed = velocity.Length();
     if (speed < 1e-4f) return velocity;
@@ -1567,7 +1628,9 @@ int SCPlane::fullestHardpoint(uint8_t weapon_id) {
 }
 void SCPlane::launchOne(int weapon_hard_point_id, SCMissionActors *target, SCMission *mission, bool allow_prediction) {
     SCWeaponLoadoutHardPoint *weap_loadout = this->weaps_load[weapon_hard_point_id];
-    if (allow_prediction && this->pilot != nullptr && this->pilot->actor_name != "PLAYER") {
+    // an AI gun round leaves along the nose like the player's (the AI's lead is in its aim, SCAIBrain::gunAim)
+    if (allow_prediction && this->pilot != nullptr && this->pilot->actor_name != "PLAYER" &&
+        weap_loadout->objct->wdat->weapon_id != ID_20MM) {
         int precision = std::rand() % 16;
         if (precision <= this->pilot->profile->ai.atrb.AA || weap_loadout->objct->wdat->weapon_id == ID_MK20 || weap_loadout->objct->wdat->weapon_id == ID_MK82) {
             this->ShootWithPrediction(weapon_hard_point_id, target, mission);
@@ -1627,15 +1690,44 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
     }
     SCSimulatedObject *weap{nullptr};
     Vector3D initial_trust = {0,0,0};
-    
+    Vector3D gun_start_advance = {0, 0, 0};
+
     RSEntity *wobj = nullptr;
     wobj = this->weaps_load[weapon_hard_point_id]->objct;
     switch (wobj->wdat->weapon_id) {
         case ID_20MM:
             weap = new GunSimulatedObject();
             this->pilot->mission->playOrUpdateEffect(SoundEffectIds::GUN_FIRE, this, (this->position - Renderer.getCamera()->getPosition()).Length());
-            initial_trust = this->getWeaponIntialVector(1000.0f); // coefficient ajustable
-            initial_trust = this->applyGunSpread(initial_trust, 0.4f); // ~0.4° de dispersion
+            // sub_3E744 -> sub_4E3F3 -> sub_4E192 : la balle part le long du nez (ligne +0Ch de la matrice), sans
+            // dispersion, a la vitesse de bouche du TRCR (+7Ch) +/- sa gigue (+72h), plus la vitesse du tireur ;
+            // son point de depart avance de vitesse x TRCR +76h x dt
+            {
+                float speed = 1000.0f;
+                float jitter = 0.0f;
+                float advance = 0.0f;
+                if (wobj->tracer_info != nullptr && wobj->tracer_info->muzzle_speed > 0.0f) {
+                    speed = wobj->tracer_info->muzzle_speed;
+                    jitter = wobj->tracer_info->speed_jitter;
+                    advance = wobj->tracer_info->shooter_speed_part;
+                }
+                int j = (int) (jitter * 256.0f);
+                if (j > 0) {
+                    speed += (float) (2 * j * (std::rand() % 32768) / 32768 - j) / 256.0f;
+                }
+                initial_trust = this->getWeaponIntialVector(speed);
+                // "this frame" is a frame of the original (about 1/32 s in DOSBox, see GunSimulatedObject::Render);
+                // the remake's shorter frames put the start nearer the gun and higher on screen than the original
+                float frame_time = (std::max)(1.0f / (float) this->tps, 1.0f / 32.0f);
+                gun_start_advance = initial_trust * (advance * frame_time);
+                // sub_3E744 +EC5: the station's HPTS point (24.8, SC body frame: x right, y forward, z up; the F-16
+                // gun 1.3 m left, 6.1 m ahead), turned into the world (sub_58828) and added to the start point
+                // (sub_4E192, with the shooter's own move this frame, vtable +44h)
+                const Vector3D &hp = weap_loadout->position;  // engine order: x right, y up, z forward
+                Vector3D right(this->ptw.v[0][0], this->ptw.v[0][1], this->ptw.v[0][2]);
+                gun_start_advance = gun_start_advance + right * (hp.x / 256.0f) + this->upAxis() * (hp.y / 256.0f) +
+                                    this->forward * (hp.z / 256.0f) +
+                                    this->worldVelocity() * frame_time;
+            }
 
         break;
         case ID_MK20:
@@ -1710,9 +1802,9 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
     }
     weap->obj = wobj;
 
-    weap->x = this->x;
-    weap->y = this->y;
-    weap->z = this->z;
+    weap->x = this->x + gun_start_advance.x;
+    weap->y = this->y + gun_start_advance.y;
+    weap->z = this->z + gun_start_advance.z;
     weap->azimuthf = this->yaw;
     weap->elevationf = this->pitch;
     weap->vx = initial_trust.x;

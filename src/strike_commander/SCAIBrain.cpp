@@ -198,7 +198,7 @@ bool SCAIBrain::engageAttackerReaction() {
         owner->target = air_target;
         engage_target = air_target;
         if (leader_is_player) {
-            this->say(0x12, true);
+            this->say(0x12);  // gated, flag 0 as in the original
         }
         return false;
     }
@@ -269,7 +269,9 @@ bool SCAIBrain::followAllyOrder(uint8_t arg) {
             air_target = threat;
             engage_target = threat;
             objective_locked = true;
+            // loc_BAE2: forced 10h now, and 12h ("I'll deal with this one") left in +15Bh for sub_BD3F
             this->say(0x10, true);
+            pending_message = 0x12;
         } else if (!formation.active) {
             if (maneuver.id == 0 && reaction_level == REACT_MISSILE) {
                 this->combatStep(false);
@@ -344,7 +346,20 @@ bool SCAIBrain::talkGate(uint8_t message) {
 bool SCAIBrain::say(uint8_t message, bool forced) {
     bool said = false;
     if (!muted && (forced || this->talkGate(message))) {
-        said = owner->setMessage(message);
+        // sub_CB45: the generic enemy voice (radio +51h, the profile's SPCH, == 0Ch) turns 09 / 0Ah into one of its
+        // cries on sub_70D & 7. 09: 0 -> 17h, 1 -> 18h, 2..5 -> 19h, 6..7 -> 09. 0Ah: 0 -> 00 when the roll's low six
+        // bits are all 0, else 1Ah; 1..6 -> 1Bh; 7 -> 1Ah. The gate and the record keep the asked id.
+        uint8_t spoken = message;
+        if ((message == 9 || message == 0x0A) && owner->profile != nullptr && owner->profile->radi.spch == 0x0C) {
+            int roll = std::rand();
+            int r = roll & 7;
+            if (message == 9) {
+                spoken = r == 0 ? 0x17 : r == 1 ? 0x18 : r <= 5 ? 0x19 : 9;
+            } else {
+                spoken = r == 0 ? ((roll & 0x3F) == 0 ? 0 : 0x1A) : r <= 6 ? 0x1B : 0x1A;
+            }
+        }
+        said = owner->setMessage(spoken);
         last_message_time = (int) floorf(retarget.clock);
         last_message = message;
     }
@@ -391,7 +406,7 @@ void SCAIBrain::playerConductReaction(SCMissionActors *player, bool team_kill, b
     }
 }
 
-void SCAIBrain::incomingMissileCall(SCMissionActors *player) {
+void SCAIBrain::leaderCalls(SCMissionActors *player, bool fired_at_player) {
     // sub_BD3F: only for an AI whose leader (+145h / +147h) is the player
     if (player == nullptr || owner->is_destroyed || !owner->is_active ||
         (formation.leader != player && this->leaderActor() != player)) {
@@ -401,9 +416,25 @@ void SCAIBrain::incomingMissileCall(SCMissionActors *player) {
     Vector3D delta = player->object->position - owner->object->position;
     bool close = delta.Length() < 2000.0f;
     bool in_formation = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && formation.leader_state == 0;
-    if ((close || in_formation) && this->say(0x11)) {
+    if ((close || in_formation) && owner->mission->player_tail_threat != nullptr && this->say(0x10)) {
+        printf("AI %s#%d six call (distance %.0f, formation %d)\n", owner->actor_name.c_str(), owner->actor_id,
+               delta.Length(), in_formation ? 1 : 0);
+    }
+    if (fired_at_player && (close || in_formation) && this->say(0x11)) {
         printf("AI %s#%d incoming missile call (distance %.0f, formation %d)\n", owner->actor_name.c_str(),
                owner->actor_id, delta.Length(), in_formation ? 1 : 0);
+    }
+    // loc_BE36: the pending reply is said (forced) once sub_5AB2C(1) finds the voice channel free (always with
+    // SPEECH off), then cleared
+    if (pending_message != 0xFF) {
+        bool voice_busy = SCGameOptions::get(SCGameOptions::SPEECH) && owner->mission->radio_voice_left > 0.0f;
+        if (!voice_busy) {
+            uint8_t message = (uint8_t) pending_message;
+            pending_message = 0xFF;
+            if (this->say(message, true)) {
+                printf("AI %s#%d pending call %02X\n", owner->actor_name.c_str(), owner->actor_id, message);
+            }
+        }
     }
 }
 
@@ -448,6 +479,52 @@ void SCAIBrain::enemyActivityCall(bool enemy_air, bool enemy_ground) {
     mission->enemy_call_done = true;
     if (this->say(message)) {
         printf("AI %s#%d enemy activity call %02X\n", owner->actor_name.c_str(), owner->actor_id, message);
+    }
+}
+
+// seg004 loc_A002 (the pilot's hit handler, vtable +18h), for a hit by something other than the player or the aircraft
+// itself (those set byte_6E4BC / 6E4BD and the collision call). Only a pilot of the player's side (+50h == 1) speaks:
+//   - shot by a ground object (shooter's object +11h == 2): 13h, gated, only while the player is within the order's
+//     radius (+139h, 30000 by default) of this aircraft, else nothing;
+//   - otherwise: 07 if the aircraft had already taken system damage (sub_43D0F sums the damage of its system
+//     records, before this hit is applied) and the talk gate passes for 07; else 06 if the gate passes for 06. Both
+//     are then said forced (flag 1).
+void SCAIBrain::hitCall(SCMissionActors *shooter) {
+    SCMissionActors *player = owner->mission != nullptr ? owner->mission->player : nullptr;
+    if (player == nullptr || owner->team_id != 1 || owner->is_destroyed || owner->plane == nullptr) {
+        return;
+    }
+    if (shooter != nullptr && shooter->object != nullptr && shooter->object->entity != nullptr &&
+        shooter->object->entity->target_type == 2) {
+        Vector3D player_position = player->plane != nullptr ? player->plane->position : player->object->position;
+        float distance = (player_position - owner->plane->position).Length();
+        if (nav.radius > distance && this->say(0x13)) {
+            printf("AI %s#%d ground fire call\n", owner->actor_name.c_str(), owner->actor_id);
+        }
+        return;
+    }
+    bool damaged = false;
+    auto &maxima = owner->object->entity->sysm;
+    for (auto &zone : owner->plane->system_health) {
+        auto mz = maxima.find(zone.first);
+        if (mz == maxima.end()) {
+            continue;
+        }
+        for (auto &sys : zone.second) {
+            auto ms = mz->second.find(sys.first);
+            if (ms != mz->second.end() && sys.second < (int) ms->second) {
+                damaged = true;
+            }
+        }
+    }
+    uint8_t message = 0;
+    if (damaged && this->talkGate(7)) {
+        message = 7;
+    } else if (this->talkGate(6)) {
+        message = 6;
+    }
+    if (message != 0 && this->say(message, true)) {
+        printf("AI %s#%d hit call %02X\n", owner->actor_name.c_str(), owner->actor_id, message);
     }
 }
 
@@ -677,7 +754,7 @@ int SCAIBrain::computeMorale() {
 }
 
 void SCAIBrain::leaveFight() {
-    this->say(8, true);
+    this->say(8);  // gated, flag 0 as in the original
     formation.leader_state = 2;
     objective_locked = true;
     mood.destination = mood.home;
@@ -704,7 +781,7 @@ bool SCAIBrain::moraleReaction() {
             if (mood.fleeing) {
                 return false;
             }
-            this->say(8, true);
+            this->say(8);  // gated, flag 0 as in the original
             mood.fleeing = true;
             objective_locked = true;
             mood.destination = mood.home;
@@ -721,7 +798,7 @@ bool SCAIBrain::moraleReaction() {
                 air_target = player;
                 formation.leader_state = 1;
                 objective_locked = true;
-                this->say(0x20, true);
+                this->say(0x20);  // gated, flag 0 as in the original
                 printf("AI %s#%d morale=%d turns on the player\n", owner->actor_name.c_str(), owner->actor_id, morale);
                 this->combatStep(false);
                 return true;
@@ -733,12 +810,12 @@ bool SCAIBrain::moraleReaction() {
             return false;
         }
         if (leader_is_player && (reaction_level == REACT_ENGAGED || reaction_level == REACT_MISSILE)) {
-            this->say(6, true);
+            this->say(6);  // gated, flag 0 as in the original
         }
         return false;
     }
     if (player_side && leader_is_player && !mood.disciplined && formation.leader_state != 1 && formation.leader_state != 2 && following && mood.enemies_active) {
-        this->say(0x12, true);
+        this->say(0x12);  // gated, flag 0 as in the original
         formation.leader_state = 1;
         objective_locked = true;
         printf("AI %s#%d morale=%d engages on its own\n", owner->actor_name.c_str(), owner->actor_id, morale);
@@ -1627,8 +1704,9 @@ int SCAIBrain::computeFireSolutionQuality() {
         if (distance >= intel.range_gun) {
             return 0;
         }
-        // erreur de visee : caps et elevations monde de D et de W (= le nez), ecart de cap non ramene a +/-180
-        Vector3D nose = owner->plane->forward;
+        // erreur de visee : caps et elevations monde de D et de W (sub_91DF -> sub_6469 : la ligne de tir predite),
+        // ecart de cap non ramene a +/-180
+        Vector3D nose = this->gunAim(air_target);
         float d_elevation = delta.Elevation() - nose.Elevation();
         float d_heading = delta.Azimuth() - nose.Azimuth();
         float error = sqrtf(d_heading * d_heading + d_elevation * d_elevation);
@@ -1760,7 +1838,7 @@ bool SCAIBrain::behaviorSelector() {
         // rafale en cours : gachette sans remettre +0x109 a l'heure
         burst_remaining--;
         pilot->Fire(0x800, air_target);
-        pilot->CmdGuidance(direction);
+        pilot->CmdGuidance(direction, this->gunAim(air_target));
         return true;
     }
     if (!busy) {
@@ -1773,6 +1851,7 @@ bool SCAIBrain::behaviorSelector() {
         quality = this->computeFireSolutionQuality();
         fire_solution_quality = quality;
         if (weapon_mask == 0x800) {
+            this->selected_mask = 0x800;  // loc_8E48: sub_6F3B selects the gun before the trigger test
             if (snapped && quality > 5) {
                 quality = 10;
             }
@@ -1785,6 +1864,7 @@ bool SCAIBrain::behaviorSelector() {
                 }
             }
         } else if (quality > 0) {
+            this->selected_mask = weapon_mask;  // loc_8ECE: sub_6F3B selects the missile station
             // AI_FireWeaponTrigger : point d'emport compatible engage
             RSEntity *missile = this->loadedMissile(weapon_mask);
             if (missile != nullptr) {
@@ -1815,9 +1895,9 @@ bool SCAIBrain::behaviorSelector() {
     if (!trigger && quality <= 0) {
         return false;
     }
-    // AI_GuidanceSolution_Major(D, W = AI_Sensor_WeaponVelocityCache = le nez) : poursuite pure
+    // sub_8D30 end: sub_6469 then sub_702A(plane, D, W), W = the predicted gun line (the nose without a gun)
     if (!snapped) {
-        pilot->CmdGuidance(direction);
+        pilot->CmdGuidance(direction, this->gunAim(air_target));
     }
     return true;
 }

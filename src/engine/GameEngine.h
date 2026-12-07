@@ -105,6 +105,10 @@ enum SimActionOfst {
     VICTIM_VIEW_TOGGLE = 72,
     WEAPON_CAMERA_TOGGLE = 73,
     EXIT_GAME = 74,
+    // remake extras for stick buttons: fire the gun / an air-to-air missile whatever store is selected
+    FIRE_GUN = 75,
+    FIRE_MISSILE = 76,
+    TARGET_CLOSEST = 77,
 };
 
 class GameEngine{

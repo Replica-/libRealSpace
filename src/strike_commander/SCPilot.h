@@ -109,7 +109,8 @@ private:
     void runGuidance(float dt);
     float bankAngle();
     float nosePitch();
-    bool guidanceSolution(Vector3D direction, float dt);
+    // sub_702A: steer so that the reference direction (the nose, or the AI's predicted gun line W) meets direction
+    bool guidanceSolution(Vector3D direction, float dt, const Vector3D *reference_dir = nullptr);
     bool combatDecision(float h, float v, float r, float dt);
     bool bankError(float error, float deadzone, float dt);
     bool rollToAngle(float bank, float deadzone, float dt);
@@ -142,6 +143,7 @@ public:
     bool CmdRollTo(float bank_deg, float deadzone_deg);
     bool CmdPitchTo(float pitch_deg, float deadzone_deg);
     bool CmdGuidance(Vector3D direction);
+    bool CmdGuidance(Vector3D direction, Vector3D reference_dir);
     static void AttitudeFromAxes(Vector3D nose, Vector3D span, float &yaw, float &pitch, float &roll);
     void CmdPitchStick(float stick16);
     void CmdRollStick(float stick16);

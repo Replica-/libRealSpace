@@ -25,6 +25,9 @@ RSEntity::~RSEntity() {
 
 void RSEntity::InitFromRAM(uint8_t *data, size_t size, std::string name) {
     this->name = name;
+    if (getenv("SC_ENTLOG") != nullptr) {
+        printf("ENTITY %s\n", name.c_str());
+    }
     IFFSaxLexer lexer;
     std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
     handlers["REAL"] = std::bind(&RSEntity::parseREAL, this, std::placeholders::_1, std::placeholders::_2);
@@ -381,6 +384,9 @@ void RSEntity::parseREAL_OBJT_PODR_DATA(uint8_t *data, size_t size){
     ByteStream bs(data, size);
     std::string podr_subweapon_name = bs.ReadString(8);
     uint8_t podr_subweapon_number = bs.ReadByte();
+    if (size >= 11) {
+        this->podr_speed = (int16_t) bs.ReadUShort();
+    }
     WEAPS *podr_data = new WEAPS();
     podr_data->name = podr_subweapon_name;
     podr_data->nb_weap = podr_subweapon_number;
@@ -626,7 +632,37 @@ void RSEntity::parseREAL_OBJT_JETP_EXPL(uint8_t *data, size_t size) {
     }
     this->explos = expl;
 }
-void RSEntity::parseREAL_OBJT_JETP_DEBR(uint8_t *data, size_t size) {}
+// sub_9BA85 'DEBR': word pieces per destruction, then (size - 2) / 26 entries of name[8] and nine int16
+void RSEntity::parseREAL_OBJT_JETP_DEBR(uint8_t *data, size_t size) {
+    if (size < 2) {
+        return;
+    }
+    ByteStream bs(data, size);
+    this->debris_count = (int16_t) bs.ReadUShort();
+    size_t entries = (size - 2) / 26;
+    for (size_t i = 0; i < entries; i++) {
+        DEBRIS_PIECE piece;
+        piece.name = bs.ReadString(8);
+        for (int k = 0; k < 3; k++) {
+            piece.position_spread[k] = bs.ReadShort();
+        }
+        for (int k = 0; k < 3; k++) {
+            piece.velocity_base[k] = bs.ReadShort();
+        }
+        for (int k = 0; k < 3; k++) {
+            piece.velocity_spread[k] = bs.ReadShort();
+        }
+        std::string name = piece.name;
+        std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+        piece.name = name;
+        TreEntry *entry = assetsManager.GetEntryByName(assetsManager.object_root_path + name + ".IFF");
+        if (entry != nullptr) {
+            piece.objct = new RSEntity();
+            piece.objct->InitFromRAM(entry->data, entry->size, assetsManager.object_root_path + name + ".IFF");
+        }
+        this->debris_pieces.push_back(piece);
+    }
+}
 void RSEntity::parseREAL_OBJT_JETP_DEST(uint8_t *data, size_t size) {
     ByteStream bs(data, size);
     std::string tmpname = bs.ReadString(8);
@@ -1014,7 +1050,22 @@ void RSEntity::parseREAL_APPR(uint8_t *data, size_t size) {
     handlers["POLY"] = std::bind(&RSEntity::parseREAL_APPR_POLY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["AFTB"] = std::bind(&RSEntity::parseREAL_APPR_POLY, this, std::placeholders::_1, std::placeholders::_2);
     handlers["ANIM"] = std::bind(&RSEntity::parseREAL_APPR_ANIM, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["TRCR"] = std::bind(&RSEntity::parseREAL_APPR_TRCR, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
+}
+// tracer appearance (sub_94710 'TRCR' -> sub_A68A2, class 1594h): INFO = two palette bytes
+void RSEntity::parseREAL_APPR_TRCR(uint8_t *data, size_t size) {
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["INFO"] = std::bind(&RSEntity::parseREAL_APPR_TRCR_INFO, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+void RSEntity::parseREAL_APPR_TRCR_INFO(uint8_t *data, size_t size) {
+    if (size < 2) {
+        return;
+    }
+    this->tracer_color[0] = data[0];
+    this->tracer_color[1] = data[1];
 }
 void RSEntity::parseREAL_APPR_POLY(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
@@ -1539,6 +1590,24 @@ void RSEntity::parseREAL_OBJT_OMOB(uint8_t *data, size_t size) {
 }
 void RSEntity::parseREAL_OBJT_DEBR(uint8_t *data, size_t size) {
     this->entity_type = EntityType::debris;
+    IFFSaxLexer lexer;
+    std::unordered_map<std::string, std::function<void(uint8_t * data, size_t size)>> handlers;
+    handlers["INFO"] = std::bind(&RSEntity::parseREAL_OBJT_DEBR_INFO, this, std::placeholders::_1, std::placeholders::_2);
+    handlers["DYNM"] = std::bind(&RSEntity::parseREAL_OBJT_MISS_DYNM, this, std::placeholders::_1, std::placeholders::_2);
+    lexer.InitFromRAM(data, size, handlers);
+}
+// sub_4B90B: word lifetime (+37h), byte smoke trail (+39h), and when set the smoke type byte (+3Ah)
+void RSEntity::parseREAL_OBJT_DEBR_INFO(uint8_t *data, size_t size) {
+    ByteStream bs(data, size);
+    if (size >= 2) {
+        this->debris_lifetime = bs.ReadUShort();
+    }
+    if (size >= 3) {
+        this->debris_smoke = bs.ReadByte() != 0;
+    }
+    if (this->debris_smoke && size >= 4) {
+        this->debris_smoke_type = bs.ReadByte();
+    }
 }
 void RSEntity::parseREAL_OBJT_SMKG(uint8_t *data, size_t size) {
     this->entity_type = EntityType::destroyed_object;
@@ -1549,6 +1618,8 @@ void RSEntity::parseREAL_OBJT_SMKG(uint8_t *data, size_t size) {
     // DAMG 200. Without these they took the default 10 points.
     handlers["DAMG"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_DAMG, this, std::placeholders::_1, std::placeholders::_2);
     handlers["TRGT"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_TRGT, this, std::placeholders::_1, std::placeholders::_2);
+    // the generic object loader (sub_9BA85) reads DEBR for every class; D40MMAA carries one
+    handlers["DEBR"] = std::bind(&RSEntity::parseREAL_OBJT_JETP_DEBR, this, std::placeholders::_1, std::placeholders::_2);
     lexer.InitFromRAM(data, size, handlers);
 }
 void RSEntity::parseREAL_OBJT_SMKG_INFO(uint8_t *data, size_t size) {

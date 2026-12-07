@@ -137,7 +137,10 @@ void GameEngine::initKeyboard() {
         SimActionOfst::CONTROLLER_STICK_RIGHT_Y,
         SimActionOfst::RADAR_MODE_TOGGLE,
         SimActionOfst::RUDDER_LEFT,
-        SimActionOfst::RUDDER_RIGHT
+        SimActionOfst::RUDDER_RIGHT,
+        SimActionOfst::FIRE_GUN,
+        SimActionOfst::FIRE_MISSILE,
+        SimActionOfst::TARGET_CLOSEST
     };
     
     for (auto action : allActions) {

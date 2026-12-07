@@ -14,6 +14,9 @@
 #include "../engine/gametimer.h"
 #include "../realspace/RSAirdens.h"
 
+// sub_8D2C9: the background colour of every MFD screen object (byte +45h, set to D9h)
+static const uint8_t MFD_SCREEN_COLOUR = 0xD9;
+
 
 static bool projectRealToHUD( Vector3D targetWorld,  Matrix planeFromWorld,  Vector3D eyeLocal,
                               FrameBuffer *fb, int &outX, int &outY) {
@@ -223,6 +226,36 @@ void SCCockpit::init() {
     }
     debug_framebuffer = new FrameBuffer(320, 200);
 }
+// sub_15155 (seg015:0971..09F0): the cockpit camera is the plane's position plus the eye vector of the cockpit view
+// (copied to the cockpit's +167h from the CKPT INFO view entry's +11h/+15h/+19h by sub_84EC0), turned by the plane's
+// matrix (sub_58828). The entries are 29 bytes after a 2-byte header, in the HPTS order (lateral, forward, up,
+// 24.8); the F-16's five views all hold (0, 7.875, 1.5625), the pilot's eye 7.9 ahead of the model origin and 1.6
+// above it. The gun port (HPTS 0) is 1.2 below and 1.3 left of that eye, so the gun stream runs from the lower left
+// of the HUD toward the pipper.
+Vector3D SCCockpit::eyeOffset(int entry) const {
+    Vector3D none = {0.0f, 0.0f, 0.0f};
+    if (this->cockpit == nullptr || this->player_plane == nullptr || entry < 0 || entry > 4) {
+        return none;
+    }
+    const std::vector<uint8_t> &info = this->cockpit->infoData();
+    size_t base = 2 + (size_t) entry * 29 + 0x11;
+    if (info.size() < base + 12) {
+        return none;
+    }
+    auto i32 = [&info](size_t p) {
+        return (int32_t) ((uint32_t) info[p] | ((uint32_t) info[p + 1] << 8) | ((uint32_t) info[p + 2] << 16) |
+                          ((uint32_t) info[p + 3] << 24));
+    };
+    float lateral = (float) i32(base) / 256.0f;
+    float ahead = (float) i32(base + 4) / 256.0f;
+    float up = (float) i32(base + 8) / 256.0f;
+    const Matrix &m = this->player_plane->ptw;
+    Vector3D right_axis(m.v[0][0], m.v[0][1], m.v[0][2]);
+    Vector3D up_axis(m.v[1][0], m.v[1][1], m.v[1][2]);
+    Vector3D nose_axis(-m.v[2][0], -m.v[2][1], -m.v[2][2]);
+    return right_axis * lateral + up_axis * up + nose_axis * ahead;
+}
+
 void SCCockpit::RenderMFDS(Point2D mfds, FrameBuffer *fb = nullptr) {
     if (this->cockpit->MONI.SHAP.data == nullptr) {
         return;
@@ -231,8 +264,10 @@ void SCCockpit::RenderMFDS(Point2D mfds, FrameBuffer *fb = nullptr) {
         fb = VGA.getFrameBuffer();
     }
     this->cockpit->MONI.SHAP.SetPosition(&mfds);
+    // sub_8D2C9: every MFD screen object gets the colours D9h (background, +45h -> +18h), DCh (+46h -> +17h) and
+    // DFh (+47h); the screen is cleared to D9h, the dark green behind the radar and the other displays
     for (int i = 0; i < this->cockpit->MONI.SHAP.GetHeight(); i++) {
-        fb->line(mfds.x, mfds.y + i, mfds.x + this->cockpit->MONI.SHAP.GetWidth(), mfds.y + i, 2);
+        fb->line(mfds.x, mfds.y + i, mfds.x + this->cockpit->MONI.SHAP.GetWidth(), mfds.y + i, MFD_SCREEN_COLOUR);
     }
     fb->drawShape(&this->cockpit->MONI.SHAP);
 }
@@ -352,147 +387,29 @@ void SCCockpit::RenderTargetingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
         return;
     }
     float target_distance = 0.0f;
-    const float dt = (this->player_plane->tps > 0) ? (1.0f / (float)this->player_plane->tps) : (1.0f / 60.0f);
-
     Vector3D avion_pos {
         this->player_plane->x,
         this->player_plane->y,
         this->player_plane->z
     };
-    Vector3D planeVelWorld = {
-        (this->player_plane->x - this->player_plane->last_px),
-        (this->player_plane->y - this->player_plane->last_py),
-        (this->player_plane->z - this->player_plane->last_pz)
-    };
-    
-    float timeOfFlight = 0.5f;
-    float debutTimeOfFlight = timeOfFlight;
-    
-    float projectile_speed = 1000.0f;
-    
-    Vector3D initial_trust{0, 0, 0};
-
-    initial_trust = this->player_plane->getWeaponIntialVector(projectile_speed);
-    float projectile_speed_world = initial_trust.Length();
-    // === LEAD ANGLE: vitesse de la cible ===
-    Vector3D targetVelocityWorld = {0.0f, 0.0f, 0.0f};
-    Vector3D predictedTargetPos = (this->current_target != nullptr) 
-        ? this->current_target->position 
-        : avion_pos;
-    float newDist = 0.0f;
+    // loc_175BC (LCOS): the gun predict (weapon model vtable +18h, mode 0) against the locked target, normalised and
+    // projected onto the HUD (x / y and z / y in the body frame, depth floored at dword_6E9A6); without a target, or
+    // without a solution, the pipper sits on the boresight (the HUD centre, the nose)
+    Vector3D line = this->player_plane->forward;
+    float pipper_range = 1000.0f;
     if (this->current_target != nullptr) {
-        Vector3D toTarget = {
-            this->current_target->position.x - avion_pos.x,
-            this->current_target->position.y - avion_pos.y,
-            this->current_target->position.z - avion_pos.z
-        };
-        target_distance = toTarget.Length();
-        
-        // Temps de vol vers la cible courante
-        float tof = target_distance / projectile_speed_world;
-        int nbsteps_predict = tof * this->player_plane->tps;
-        timeOfFlight = tof;
-        debutTimeOfFlight = timeOfFlight;
-        // Récupérer la vitesse de la cible depuis l'acteur mission
-        // On cherche l'acteur correspondant à this->current_target
-        SCMissionActors *targetActor = this->current_target_actor;
-
-        if (targetActor != nullptr && targetActor->plane != nullptr) {
-            
-            /**/
-            Vector3D targetVelocityWorld = {
-                (targetActor->plane->x - targetActor->plane->last_px) / dt,
-                (targetActor->plane->y - targetActor->plane->last_py) / dt,
-                (targetActor->plane->z - targetActor->plane->last_pz) / dt
-            };
+        Vector3D target_position = this->current_target->position;
+        Vector3D target_velocity = {0.0f, 0.0f, 0.0f};
+        if (this->current_target_actor != nullptr && this->current_target_actor->plane != nullptr) {
+            target_velocity = this->current_target_actor->plane->worldVelocity();
         }
-
-        // Position prédite de la cible à l'instant d'impact (lead)
-        // On itère: la position prédite change le ToF, qui change la position prédite
-        // 2-3 itérations suffisent pour converger
-        for (int iter = 0; iter < 3; iter++) {
-            predictedTargetPos = {
-                this->current_target->position.x + targetVelocityWorld.x * tof,
-                this->current_target->position.y + targetVelocityWorld.y * tof,
-                this->current_target->position.z + targetVelocityWorld.z * tof
-            };
-            // Recalcul du ToF avec la nouvelle distance prédite
-            Vector3D toPredict = {
-                predictedTargetPos.x - avion_pos.x,
-                predictedTargetPos.y - avion_pos.y,
-                predictedTargetPos.z - avion_pos.z
-            };
-            newDist = toPredict.Length();
-            tof = (projectile_speed_world > 0.0f) ? (newDist / projectile_speed_world) : 0.0f;
-            nbsteps_predict = tof * this->player_plane->tps;
+        target_distance = (target_position - avion_pos).Length();
+        if (target_distance > 1.0f) {
+            pipper_range = target_distance;
         }
-        
-        timeOfFlight = tof;
+        this->player_plane->gunPredict(target_position, target_velocity, line);
     }
-
-    int nbsteps = timeOfFlight * this->player_plane->tps;
-    GunSimulatedObject *weap = new GunSimulatedObject();
-    
-    Vector3D omegaLocal = this->player_plane->angular_velocity;
-    
-    Matrix &ptw = this->player_plane->ptw;
-    Vector3D omegaStep = {
-        ptw.v[0][0] * omegaLocal.x + ptw.v[1][0] * omegaLocal.y + ptw.v[2][0] * omegaLocal.z,
-        ptw.v[0][1] * omegaLocal.x + ptw.v[1][1] * omegaLocal.y + ptw.v[2][1] * omegaLocal.z,
-        ptw.v[0][2] * omegaLocal.x + ptw.v[1][2] * omegaLocal.y + ptw.v[2][2] * omegaLocal.z
-    };
-
-    initial_trust = this->player_plane->getWeaponIntialVector(projectile_speed);
-    Vector3D planeDispAccum{0, 0, 0};
-    
-    weap->obj = this->player_plane->weaps_load[0]->objct;
-    weap->x = this->player_plane->x + planeDispAccum.x;
-    weap->y = this->player_plane->y + planeDispAccum.y;
-    weap->z = this->player_plane->z + planeDispAccum.z;
-    weap->vx = initial_trust.x;
-    weap->vy = initial_trust.y;
-    weap->vz = initial_trust.z;
-    weap->weight = this->player_plane->weaps_load[0]->objct->weight_in_kg;
-    weap->azimuthf = this->player_plane->azimuthf;
-    weap->elevationf = this->player_plane->elevationf;
-    weap->target = nullptr;
-
-    Vector3D impact{0, 0, 0};
-    Vector3D velo{0, 0, 0};
-    bool firstIter = true;
-    float bulletSpeedAfterShot = 0.0f;
-    for (int i = 0; i < nbsteps; i++) {
-        // 1. Accumuler le déplacement avion
-        planeDispAccum = planeDispAccum + planeVelWorld;
-        planeVelWorld = planeVelWorld.rotateByAxis(omegaStep);
-
-        std::tie(impact, velo) = weap->ComputeTrajectory(this->player_plane->tps);
-        
-        Vector3D finalPos = {
-            impact.x + planeDispAccum.x,
-            impact.y + planeDispAccum.y,
-            impact.z + planeDispAccum.z
-        };
-
-        weap->x = impact.x;
-        weap->y = impact.y;
-        weap->z = impact.z;
-        
-        weap->vx = velo.x;
-        weap->vy = velo.y;
-        weap->vz = velo.z;
-
-        if (firstIter) {
-            bulletSpeedAfterShot = velo.Length();
-            firstIter = false;
-        }
-    }
-
-    const Vector3D impactWorld = {
-        impact.x + planeDispAccum.x,
-        impact.y + planeDispAccum.y,
-        impact.z + planeDispAccum.z
-    };
+    const Vector3D impactWorld = avion_pos + line * pipper_range;
     this->targetImpactPointWorld = impactWorld;
 
     
@@ -561,41 +478,42 @@ void SCCockpit::RenderTargetingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
         }
     }
 
-    // === Affichage du LEAD DIAMOND sur la cible prédite ===
-    // On projette la position future de la cible (avec lead)
+    // (the engine's own "lead diamond" is gone: loc_175BC draws only the pipper and its range shape)
     if (this->current_target != nullptr) {
-        int Xlead = 0, Ylead = 0;
-        if (project_to_screen(predictedTargetPos, Xlead, Ylead)) {
-            if (this->is_3d_cockpit == false) {
-                Xlead = Xlead - hudCenter.x + hud_center_x + hudTopLeft.x;
-                Ylead = Ylead - hudCenter.y + hud_center_y + hudTopLeft.y;
-            }
-            // Dessine un losange/diamond autour de la position prédite de la cible
-            int diamond_size = 4;
-            if (this->face == CP_BIG) {
-                diamond_size = 6;
-            }
-            fb->lineWithBox(Xlead, Ylead - diamond_size, Xlead + diamond_size, Ylead, 223, 0, 320, 0, 200);
-            fb->lineWithBox(Xlead + diamond_size, Ylead, Xlead, Ylead + diamond_size, 223, 0, 320, 0, 200);
-            fb->lineWithBox(Xlead, Ylead + diamond_size, Xlead - diamond_size, Ylead, 223, 0, 320, 0, 200);
-            fb->lineWithBox(Xlead - diamond_size, Ylead, Xlead, Ylead - diamond_size, 223, 0, 320, 0, 200);
-        }
-
         int Xtarget = 0, Ytarget = 0;
         if (project_to_screen(this->current_target->position, Xtarget, Ytarget)) {
             if (this->is_3d_cockpit == false) {
                 Xtarget = Xtarget - hudCenter.x + hud_center_x + hudTopLeft.x;
                 Ytarget = Ytarget - hudCenter.y + hud_center_y + hudTopLeft.y;
             }
-            // Dessine un carré autour de la position actuelle de la cible
-            int box_size = 3;
-            if (this->face == CP_BIG) {
-                box_size = 5;
+            // TARG HUD object (class 0BB0h, draw loc_1782D, air modes 0..2 with a target): sub_19BCB clips the line
+            // from the HUD centre to the target's screen point against the HUD box. Inside: TARG shape 1, a plain square, on
+            // the target (shape 0, a crossed square, when the target record's +50h byte is 1, a case not mapped
+            // here). Clipped: shape 2, a small X, at the point where the line leaves the HUD.
+            CHUD *chud = (this->face == CP_BIG) ? this->hud->large_hud : this->hud->small_hud;
+            RSImageSet *targ = (chud != nullptr && chud->TARG != nullptr) ? chud->TARG->SHAPSET : nullptr;
+            int cx = hudTopLeft.x + hud_center_x;
+            int cy = hudTopLeft.y + hud_center_y;
+            int x1 = hudTopLeft.x, y1 = hudTopLeft.y, x2 = hudBottomRight.x - 1, y2 = hudBottomRight.y - 1;
+            bool inside = Xtarget >= x1 && Xtarget <= x2 && Ytarget >= y1 && Ytarget <= y2;
+            size_t shape_index = 1;
+            if (!inside) {
+                float dx = (float) (Xtarget - cx), dy = (float) (Ytarget - cy);
+                float t = 1.0f;
+                if (dx > 0.0f) t = (std::min)(t, (x2 - cx) / dx);
+                if (dx < 0.0f) t = (std::min)(t, (x1 - cx) / dx);
+                if (dy > 0.0f) t = (std::min)(t, (y2 - cy) / dy);
+                if (dy < 0.0f) t = (std::min)(t, (y1 - cy) / dy);
+                Xtarget = cx + (int) (dx * t);
+                Ytarget = cy + (int) (dy * t);
+                shape_index = 2;
             }
-            fb->lineWithBox(Xtarget - box_size, Ytarget - box_size, Xtarget + box_size, Ytarget - box_size, 223, 0, 320, 0, 200);
-            fb->lineWithBox(Xtarget + box_size, Ytarget - box_size, Xtarget + box_size, Ytarget + box_size, 223, 0, 320, 0, 200);
-            fb->lineWithBox(Xtarget + box_size, Ytarget + box_size, Xtarget - box_size, Ytarget + box_size, 223, 0, 320, 0, 200);
-            fb->lineWithBox(Xtarget - box_size, Ytarget + box_size, Xtarget - box_size, Ytarget - box_size, 223, 0, 320, 0, 200);
+            if (targ != nullptr && targ->GetNumImages() > shape_index) {
+                RLEShape *mark = targ->GetShape(shape_index);
+                Point2D p = {Xtarget - mark->GetWidth() / 2, Ytarget - mark->GetHeight() / 2};
+                mark->SetPosition(&p);
+                fb->drawShapeWithBox(mark, hudTopLeft.x, hudBottomRight.x, hudTopLeft.y, hudBottomRight.y);
+            }
         }
     }
 
@@ -604,25 +522,13 @@ void SCCockpit::RenderTargetingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
         std::string debugTxt5 = "Angular speed: " + std::to_string(this->player_plane->angular_velocity.x) + ", " + std::to_string(this->player_plane->angular_velocity.y) + ", " + std::to_string(this->player_plane->angular_velocity.z);
         debug_framebuffer->printText(this->big_font, &debugPos, (char *)debugTxt5.c_str(), 0, 0, (uint32_t)debugTxt5.length(), 1, 2);
 
-        std::string debugTxt = "TOF: " + std::to_string(timeOfFlight) + "s nbsteps: " + std::to_string(nbsteps);
-        debugPos.x = 5;
-        debugPos.y += 8;
-        debug_framebuffer->printText(this->big_font, &debugPos, (char *)debugTxt.c_str(), 0, 0, (uint32_t)debugTxt.length(), 1, 2);
-        std::string debugTxt2 = "Dist: " + std::to_string((int)target_distance) + "m predict: " + std::to_string((int)newDist) + "m";
+        Vector3D nose = this->player_plane->forward;
+        std::string debugTxt2 = "Dist: " + std::to_string((int)target_distance) + "m lead: " +
+                                std::to_string(radToDegree(acosf((std::clamp)(line.DotProduct(&nose), -1.0f, 1.0f)))) + " deg";
         debugPos.x = 5;
         debugPos.y += 8;
         debug_framebuffer->printText(this->big_font, &debugPos, (char *)debugTxt2.c_str(), 0, 0, (uint32_t)debugTxt2.length(), 1, 2);
-        std::string debugTxt3 = "Debug TOF: " + std::to_string(debutTimeOfFlight) + "s";
-        debugPos.x = 5;
-        debugPos.y += 8;
-        debug_framebuffer->printText(this->big_font, &debugPos, (char *)debugTxt3.c_str(), 0, 0, (uint32_t)debugTxt3.length(), 1, 2);
-        float predictedImpactDistance = (this->targetImpactPointWorld - avion_pos).Length();
-        std::string debugTxt4 = "Predicted Impact Dist: " + std::to_string((int)predictedImpactDistance) + "m bullet speed: " + std::to_string((int)projectile_speed_world) + " m/s after shot: " + std::to_string((int)bulletSpeedAfterShot) + " m/s";
-        debugPos.x = 5;
-        debugPos.y += 8;
-        debug_framebuffer->printText(this->big_font, &debugPos, (char *)debugTxt4.c_str(), 0, 0, (uint32_t)debugTxt4.length(), 1, 2);
     }
-    delete weap;
 }
 void SCCockpit::RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter) {
     int hud_width = hudBottomRight.x - hudTopLeft.x;
@@ -638,99 +544,54 @@ void SCCockpit::RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
     if (!this->player_plane) {
         return;
     }
-    float target_distance = 0.0f;
-    const float dt = (this->player_plane->tps > 0) ? (1.0f / (float)this->player_plane->tps) : (1.0f / 60.0f);
-
-    Vector3D avion_pos {
-        this->player_plane->x,
-        this->player_plane->y,
-        this->player_plane->z
-    };
-    Vector3D planeVelWorld = {
-        (this->player_plane->x - this->player_plane->last_px),
-        (this->player_plane->y - this->player_plane->last_py),
-        (this->player_plane->z - this->player_plane->last_pz)
-    };
-    
-    float timeOfFlight = 0.5f;
-    float debutTimeOfFlight = timeOfFlight;
-    
-    float projectile_speed = 1000.0f / this->player_plane->tps;
-    
-    Vector3D initial_trust{0, 0, 0};
-
-    initial_trust = this->player_plane->getWeaponIntialVector(projectile_speed);
-    float projectile_speed_world = initial_trust.Length();
-    // === LEAD ANGLE: vitesse de la cible ===
-    Vector3D targetVelocityWorld = {0.0f, 0.0f, 0.0f};
-    Vector3D predictedTargetPos = (this->current_target != nullptr) 
-        ? this->current_target->position 
-        : avion_pos;
-    float newDist = 0.0f;
-
-    int nbsteps = timeOfFlight * this->player_plane->tps;
-    GunSimulatedObject *weap = new GunSimulatedObject();
-    
-    Vector3D omegaLocal = this->player_plane->angular_velocity;
-    
-    Matrix &ptw = this->player_plane->ptw;
-    Vector3D omegaStep = {
-        ptw.v[0][0] * omegaLocal.x + ptw.v[1][0] * omegaLocal.y + ptw.v[2][0] * omegaLocal.z,
-        ptw.v[0][1] * omegaLocal.x + ptw.v[1][1] * omegaLocal.y + ptw.v[2][1] * omegaLocal.z,
-        ptw.v[0][2] * omegaLocal.x + ptw.v[1][2] * omegaLocal.y + ptw.v[2][2] * omegaLocal.z
-    };
-
-    initial_trust = this->player_plane->getWeaponIntialVector(projectile_speed);
-    Vector3D planeDispAccum{0, 0, 0};
-    
-    weap->obj = this->player_plane->weaps_load[0]->objct;
-    weap->x = this->player_plane->x + planeDispAccum.x;
-    weap->y = this->player_plane->y + planeDispAccum.y;
-    weap->z = this->player_plane->z + planeDispAccum.z;
-    weap->vx = initial_trust.x;
-    weap->vy = initial_trust.y;
-    weap->vz = initial_trust.z;
-    weap->weight = this->player_plane->weaps_load[0]->objct->weight_in_kg;
-    weap->azimuthf = this->player_plane->azimuthf;
-    weap->elevationf = this->player_plane->elevationf;
-    weap->target = nullptr;
-
-    Vector3D impact{0, 0, 0};
-    Vector3D velo{0, 0, 0};
-    bool firstIter = true;
-    float bulletSpeedAfterShot = 0.0f;
-    for (int i = 0; i < nbsteps; i++) {
-        // 1. Accumuler le déplacement avion
-        planeDispAccum = planeDispAccum + planeVelWorld;
-        planeVelWorld = planeVelWorld.rotateByAxis(omegaStep);
-
-        std::tie(impact, velo) = weap->ComputeTrajectory(this->player_plane->tps);
-        
-        Vector3D finalPos = {
-            impact.x + planeDispAccum.x,
-            impact.y + planeDispAccum.y,
-            impact.z + planeDispAccum.z
-        };
-
-        weap->x = impact.x;
-        weap->y = impact.y;
-        weap->z = impact.z;
-        
-        weap->vx = velo.x;
-        weap->vy = velo.y;
-        weap->vz = velo.z;
-
-        if (firstIter) {
-            bulletSpeedAfterShot = velo.Length();
-            firstIter = false;
-        }
+    // loc_191A0 (STRF): the gun predict with no target, mode 1 (loc_4DC8E): the round leaves at the muzzle speed
+    // (+7Ch) along the nose plus the plane's velocity, falls under gravity alone from the height above the ground
+    // (plane +40h) and the pipper marks where it meets the ground: (Vx t, -h, Vz t) with
+    // t = (sqrt(Vz^2 - 2 g h) + Vz) / -g, no drag
+    // With a rocket pod selected the sight calls the pod's predict instead (loc_45CEA): the same fall, but the speed
+    // added is the PODR DATA word (+68h) along the plane's velocity, not the TRCR muzzle speed along the nose.
+    SCPlane *plane = this->player_plane;
+    Vector3D velocity = plane->worldVelocity();
+    SCWeaponLoadoutHardPoint *selected = nullptr;
+    if (plane->selected_weapon >= 0 && plane->selected_weapon < (int) plane->weaps_load.size()) {
+        selected = plane->weaps_load[plane->selected_weapon];
     }
-
-    const Vector3D impactWorld = {
-        impact.x + planeDispAccum.x,
-        impact.y + planeDispAccum.y,
-        impact.z + planeDispAccum.z
-    };
+    if (selected != nullptr && selected->objct != nullptr && selected->objct->wdat != nullptr &&
+        selected->objct->wdat->weapon_id == ID_LAU3) {
+        Vector3D along = velocity;
+        along.Normalize();
+        velocity = velocity + along * (float) selected->objct->podr_speed;
+    } else {
+        RSEntity *gun = nullptr;
+        for (SCWeaponLoadoutHardPoint *hardpoint : plane->weaps_load) {
+            if (hardpoint != nullptr && hardpoint->objct != nullptr && hardpoint->objct->wdat != nullptr &&
+                hardpoint->objct->wdat->weapon_id == ID_20MM) {
+                gun = hardpoint->objct;
+                break;
+            }
+        }
+        if (gun == nullptr) {
+            return;
+        }
+        float muzzle = 1000.0f;
+        if (gun->tracer_info != nullptr && gun->tracer_info->muzzle_speed > 0.0f) {
+            muzzle = gun->tracer_info->muzzle_speed;
+        }
+        velocity = plane->forward * muzzle + velocity;
+    }
+    const float g = -9.8f;
+    float h = plane->y - plane->groundlevel;
+    float vertical = velocity.y;
+    float root = vertical * vertical - 2.0f * g * h;
+    if (root >= 0.0f) {
+        root = -sqrtf(root);
+    }
+    float t = (root - vertical) / g;
+    Vector3D impact_offset = {velocity.x * t, -h, velocity.z * t};
+    if (impact_offset.Length() < 1e-3f) {
+        return;  // the zero vector: no pipper
+    }
+    const Vector3D impactWorld = plane->position + impact_offset;
     this->targetImpactPointWorld = impactWorld;
 
     int Xdraw = 0, Ydraw = 0;
@@ -749,8 +610,6 @@ void SCCockpit::RenderStraffingReticle(FrameBuffer *fb, CHUD_SHAPE *reticleShape
         s->SetPosition(&gun_piper);
         fb->drawShapeWithBox(s, hudTopLeft.x, hudBottomRight.x, hudTopLeft.y, hudBottomRight.y);
     }
-
-    delete weap;
 }
 
 void SCCockpit::RenderBombSight(FrameBuffer *fb, Point2D hudTopLeft, Point2D hudBottomRight, Point2D hudCenter) {
@@ -1025,9 +884,30 @@ void SCCockpit::RenderMFDSRadar(Point2D pmfd_left, float range, int mode, FrameB
     case RadarMode::AGRD:
         this->RenderMFDSRadarImplementation(pmfd_left, range, "GND", false, fb);
         break;
-    case RadarMode::ASST:
-        this->RenderMFDSRadarSingleTargetImplementation(pmfd_left, range, "SINGLE", false, fb);
+    case RadarMode::ASST: {
+        // Single-target track (+1Bh == 1, seg030:0199..01D9): the same B-scope as the search mode with only the
+        // target drawn, auto-ranged to it every frame. dist = whole nm of the 3D offset; at or beyond the AARD
+        // maximum the scan stops (loc_1D925, nothing drawn). Else the range starts at max / 8 and doubles while
+        // range - 2 < dist; it is stored as the shown range (+1Fh) and the working range (+21h, nm x 1852, no x2), so
+        // it stays when the track ends. (The engine had a centred plan view at the full range here.)
+        if (this->current_target != nullptr && this->player != nullptr) {
+            this->radarRange();
+            Vector3D d = this->current_target->position - this->player->position;
+            int dist_nm = (int) (d.Length() / 1852.0f);
+            int max_nm = this->airRadarMaxNm();
+            if (max_nm > dist_nm) {
+                int si = (std::max)(1, max_nm >> 3);
+                while (si - 2 < dist_nm) {
+                    si <<= 1;
+                }
+                this->air_range_nm = si;
+                this->air_range_doubled = false;
+            }
+        }
+        // the mode label reads "STT" (seg030:11C4)
+        this->RenderMFDSRadarImplementation(pmfd_left, this->radarRange(), "STT", true, fb);
         break;
+    }
     case RadarMode::AFRD:
         break;
     default:
@@ -1187,8 +1067,42 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
     radar_bg_pos.y += this->cockpit->MONI.SHAP.GetHeight() / 2 - radar_arts.GetShape(bg_shape_index)->GetHeight() / 2;
 
     // Dessine le fond du radar
-    radar_arts.GetShape(bg_shape_index)->SetPosition(&radar_bg_pos);
-    fb->drawShape(radar_arts.GetShape(bg_shape_index));
+    if (air_mode) {
+        // seg030:0B85..0C00: without the 360 radar option the air radar's background is AARD shape 3 (the scales
+        // with the elevation marks and the "^v^" centre) at the screen rectangle's corner, and over it the attitude
+        // line; shape 4 (the aircraft in the middle) is the 360 radar's (loc_1DF2B)
+        bool radar_360_bg = SCGameOptions::get(SCGameOptions::AA_RADAR_360);
+        int sl, st, sw, sh;
+        this->radarScreen(pmfd_left, sl, st, sw, sh);
+        RLEShape *bg = radar_arts.GetShape(radar_360_bg ? 4 : 3);
+        Point2D bg_pos = {sl, st};
+        bg->SetPosition(&bg_pos);
+        fb->drawShape(bg);
+        if (!radar_360_bg) {
+            // attitude line (seg030:0C00..0FF0): d = the HUD horizon's direction (roll only), c = the screen's
+            // centre, W its width; lines c-d*3W/8 -> c-d*W/7 and c+d*3W/8 -> c+d*W/7, and at both outer ends a tick
+            // of W/28 at right angles (down when level), in the AARD INFO colour (+1Ch, byte 6)
+            const std::vector<uint8_t> &info = this->cockpit->MONI.MFDS.AARD.INFO;
+            uint8_t colour = info.size() >= 7 ? info[6] : 0xDE;
+            float r = this->roll * (float) M_PI / 180.0f;
+            float dx = cosf(r), dy = sinf(r);
+            float cx = (float) sl + (float) sw / 2.0f, cy = (float) st + (float) sh / 2.0f;
+            float a = (float) sw / 7.0f, b = (float) sw * 3.0f / 8.0f;
+            float tx = dy * a / 4.0f, ty = -dx * a / 4.0f;
+            int ox1 = (int) (cx - dx * b), oy1 = (int) (cy - dy * b);
+            int ix1 = (int) (cx - dx * a), iy1 = (int) (cy - dy * a);
+            int ox2 = (int) (cx + dx * b), oy2 = (int) (cy + dy * b);
+            int ix2 = (int) (cx + dx * a), iy2 = (int) (cy + dy * a);
+            int bx1 = sl, bx2 = sl + sw, by1 = st, by2 = st + sh;
+            fb->lineWithBox(ox1, oy1, ix1, iy1, colour, bx1, bx2, by1, by2);
+            fb->lineWithBox(ox2, oy2, ix2, iy2, colour, bx1, bx2, by1, by2);
+            fb->lineWithBox((int) (ox1 - tx), (int) (oy1 - ty), ox1, oy1, colour, bx1, bx2, by1, by2);
+            fb->lineWithBox((int) (ox2 - tx), (int) (oy2 - ty), ox2, oy2, colour, bx1, bx2, by1, by2);
+        }
+    } else {
+        radar_arts.GetShape(bg_shape_index)->SetPosition(&radar_bg_pos);
+        fb->drawShape(radar_arts.GetShape(bg_shape_index));
+    }
 
     // Affiche les infos textuelles
     Point2D pmfd_text = {radar_bg_pos.x + 10, radar_bg_pos.y + 2};
@@ -1216,11 +1130,15 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
     heading = (heading + 360) % 360;
     float headingRad = heading / 180.0f * (float)M_PI;
 
+    bool stt_shown = false;
     // Fonction pour dessiner un contact sur le radar
     auto drawContact = [&](SCMissionActors *object, bool isFriendly, bool isDestroyed) {
         // Vérifier si l'entité correspond au mode actuel
         bool valid_entity;
         if (!object->is_active)
+            return;
+        // single-target track (loc_1D135): only the player's target is drawn
+        if (this->radar_mode == RadarMode::ASST && object->object != this->current_target)
             return;
         if (air_mode) {
             valid_entity = (object->object->entity->entity_type == EntityType::jet);
@@ -1366,6 +1284,19 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
             screenPos.y < screen_top || screenPos.y >= screen_top + screen_height)
             return;
 
+        // Single-target track (seg030:11C4..12DF): the target is drawn as AARD shape 10, the diamond (shape 1 when
+        // the contact entry's +7 flag is set, a case not mapped), without the target brackets; its data block is
+        // printed after the contacts
+        if (air_mode && this->radar_mode == RadarMode::ASST && object->object == this->current_target) {
+            RLEShape *diamond = radar_arts.GetShape(10);
+            if (diamond != nullptr) {
+                diamond->SetPosition(&screenPos);
+                fb->drawShapeWithBox(diamond, pmfd_left.x, bottom_right.x, pmfd_left.y, bottom_right.y);
+            }
+            stt_shown = true;
+            return;
+        }
+
         // Sélectionne l'icône appropriée
         int iconIndex;
         if (air_mode) {
@@ -1460,6 +1391,59 @@ void SCCockpit::RenderMFDSRadarImplementation(Point2D pmfd_left, float range, co
         if (actor != this->current_mission->player) {
             drawContact(actor, true, actor->is_destroyed);
         }
+    }
+
+    // Single-target track data block (seg030:04A0..05EB computes, 11D7..12AB prints), when the target is on the scope:
+    //   AL%02d at (60, 0)   target altitude, thousands of feet (dword_70450 m -> ft), not below 0
+    //   HD%03d at (51, 34)  heading of the target's velocity, 0..359
+    //   SP%03dK at (51, 40) target speed in knots (dword_7048D)
+    //   AS%03d at (51, 46)  aspect: angle between the target's velocity and the line from it to the player,
+    //                       negative when the velocity's azimuth is less than 180 degrees past that line's
+    if (stt_shown && this->current_target != nullptr && this->player != nullptr) {
+        Vector3D tvel = {0.0f, 0.0f, 0.0f};
+        if (this->current_target_actor != nullptr && this->current_target_actor->plane != nullptr) {
+            tvel = this->current_target_actor->plane->worldVelocity();
+        }
+        auto azimuth = [](float x, float z) {
+            int a = (int) floorf(radToDegree(atan2f(x, -z)));
+            return ((a % 360) + 360) % 360;
+        };
+        int al = (int) (this->current_target->position.y * 3.2808399f) / 1000;
+        if (al < 0) {
+            al = 0;
+        }
+        int hd = azimuth(tvel.x, tvel.z);
+        int sp = (int) (tvel.Length() * 1.9438445f);
+        Vector3D los = this->player->position - this->current_target->position;
+        float vl = tvel.Length(), ll = los.Length();
+        int as = 0;
+        if (vl > 1e-3f && ll > 1e-3f) {
+            float c = (std::clamp)(tvel.DotProduct(&los) / (vl * ll), -1.0f, 1.0f);
+            as = (int) radToDegree(acosf(c));
+            int diff = azimuth(tvel.x, tvel.z) - azimuth(los.x, los.z);
+            if (diff < 0) {
+                diff += 360;
+            }
+            if (diff < 180) {
+                as = -as;
+            }
+        }
+        int left, top, width, height;
+        this->radarScreen(pmfd_left, left, top, width, height);
+        char text[16];
+        struct { int x, y; } at[4] = {{60, 0}, {51, 34}, {51, 40}, {51, 46}};
+        snprintf(text, sizeof(text), "AL%02d", al);
+        Point2D p = {left + at[0].x, top + at[0].y};
+        fb->printText(this->big_font, &p, text, 0, 0, (uint32_t) strlen(text), 1, 2);
+        snprintf(text, sizeof(text), "HD%03d", hd);
+        p = {left + at[1].x, top + at[1].y};
+        fb->printText(this->big_font, &p, text, 0, 0, (uint32_t) strlen(text), 1, 2);
+        snprintf(text, sizeof(text), "SP%03dK", sp);
+        p = {left + at[2].x, top + at[2].y};
+        fb->printText(this->big_font, &p, text, 0, 0, (uint32_t) strlen(text), 1, 2);
+        snprintf(text, sizeof(text), "AS%03d", as);
+        p = {left + at[3].x, top + at[3].y};
+        fb->printText(this->big_font, &p, text, 0, 0, (uint32_t) strlen(text), 1, 2);
     }
 }
 void SCCockpit::RenderRAWSBig(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = nullptr) {
@@ -1644,7 +1628,8 @@ void SCCockpit::RenderMFDSComm(Point2D pmfd_left, int mode, FrameBuffer *fb = nu
         fb = VGA.getFrameBuffer();
     }
     for (int i = 0; i < this->cockpit->MONI.SHAP.GetHeight(); i++) {
-        fb->line(pmfd_left.x, pmfd_left.y + i, pmfd_left.x + this->cockpit->MONI.SHAP.GetWidth(), pmfd_left.y + i, 2);
+        fb->line(pmfd_left.x, pmfd_left.y + i, pmfd_left.x + this->cockpit->MONI.SHAP.GetWidth(), pmfd_left.y + i,
+                 MFD_SCREEN_COLOUR);
     }
     Vector2D center = {this->player->position.x, this->player->position.y};
     Point2D pmfd_text = {pmfd_left.x + 20, pmfd_left.y + 20};
@@ -1930,6 +1915,7 @@ void SCCockpit::Render(CockpitFace face) {
                 }
                 this->RenderMFDSCamera(pmfd, fb);
             }
+            this->RenderTargetInset(fb);
         }
         this->RenderCommMessages({0,200}, fb);
     }
@@ -2130,7 +2116,8 @@ void SCCockpit::Update() {
     this->hud_text_tags["THRO"]= std::to_string(this->player_plane->GetThrottle());
     // CALA update (loc_1A796): "C" for calibrated airspeed, "T" for true
     this->hud_text_tags["CALA"]= SCGameOptions::get(SCGameOptions::CALIBRATED_AIRSPEED) ? "C" : "T";
-    Vector3D camera_position = this->player->position;
+    // the HUD projects from the same eye the 3D view is drawn from (the original's view object, sub_15155)
+    Vector3D camera_position = this->player->position + this->eyeOffset(this->face == CockpitFace::CP_BIG ? 4 : 0);
     this->cockpit_camera.SetPosition(&camera_position);
     this->cockpit_camera.resetRotate();
     this->cockpit_camera.rotate(
@@ -2339,7 +2326,7 @@ float SCCockpit::radarRange() {
     if (this->radar_mode == RadarMode::AGRD) {
         return this->gnd_range;
     }
-    return (float) this->air_range_nm * 1852.0f;
+    return (float) this->air_range_nm * 1852.0f * (this->air_range_doubled ? 2.0f : 1.0f);
 }
 
 // '[' halves the range, ']' doubles it; past either end the range wraps to the other end.
@@ -2368,6 +2355,7 @@ void SCCockpit::radarRangeStep(bool halve) {
         return;
     }
     int max_nm = this->airRadarMaxNm();
+    this->air_range_doubled = false;
     if (halve) {
         this->air_range_nm /= 2;
         if (this->air_range_nm < max_nm / 8) {
@@ -2460,6 +2448,88 @@ void SCCockpit::RenderPauseBox(FrameBuffer *fb) {
     int font_h = probe != nullptr ? probe->GetHeight() : 5;
     Point2D text_pos = {0, (bar->GetHeight() - font_h) / 2 - 1};
     fb->printText(fnt, &text_pos, (char *)text, 0, 0, (uint32_t)strlen(text), 1, 2, TEXT_JUSTIFY_CENTER, 320);
+}
+
+// Remake extra, not in STRIKE.EXE: a box in the top-right corner with a wireframe outline of the selected target (its
+// lowest-detail LOD, orthographic, turned as the target is relative to the player's aircraft) and the target's name.
+void SCCockpit::RenderTargetInset(FrameBuffer *fb) {
+    if (fb == nullptr || this->current_target == nullptr || this->player_plane == nullptr) {
+        return;
+    }
+    RSEntity *ent = this->current_target->entity;
+    const int bw = 70, bh = 56;
+    const int bx1 = 320 - bw - 2, by1 = 2, bx2 = bx1 + bw, by2 = by1 + bh;
+    const uint8_t colour = 223;
+    fb->line(bx1, by1, bx2, by1, colour);
+    fb->line(bx2, by1, bx2, by2, colour);
+    fb->line(bx2, by2, bx1, by2, colour);
+    fb->line(bx1, by2, bx1, by1, colour);
+
+    std::string name = this->current_target->member_name;
+    for (char &c : name) {
+        c = (char) toupper((unsigned char) c);
+    }
+    const int text_h = 8;
+    if (this->font != nullptr && !name.empty()) {
+        Point2D tp = {bx1 + 3, by2 - text_h};
+        fb->printText(this->font, &tp, (char *) name.c_str(), 0, 0, (uint32_t) name.size(), 1, 2);
+    }
+    if (ent == nullptr || ent->vertices.empty() || ent->triangles.empty()) {
+        return;
+    }
+
+    // target basis in world (engine model vertices: x nose, y up, z = -right)
+    Vector3D t_nose, t_up, t_right;
+    if (this->current_target_actor != nullptr && this->current_target_actor->plane != nullptr) {
+        SCPlane *tp = this->current_target_actor->plane;
+        t_right = {tp->ptw.v[0][0], tp->ptw.v[0][1], tp->ptw.v[0][2]};
+        t_up = tp->upAxis();
+        t_nose = tp->forward;
+    } else {
+        float psi = degreeToRad(-(float) this->current_target->azymuth);
+        t_nose = {-sinf(psi), 0.0f, -cosf(psi)};
+        t_up = {0.0f, 1.0f, 0.0f};
+        t_right = {cosf(psi), 0.0f, -sinf(psi)};
+    }
+    Vector3D p_right = {this->player_plane->ptw.v[0][0], this->player_plane->ptw.v[0][1], this->player_plane->ptw.v[0][2]};
+    Vector3D p_up = this->player_plane->upAxis();
+
+    // lowest-detail LOD with triangles, else every triangle
+    std::vector<uint16_t> tris;
+    for (auto it = ent->lods.rbegin(); it != ent->lods.rend() && tris.empty(); ++it) {
+        for (int i = 0; i < it->numTriangles; i++) {
+            tris.push_back(it->triangleIDs[i]);
+        }
+    }
+    if (tris.empty()) {
+        for (size_t i = 0; i < ent->triangles.size(); i++) {
+            tris.push_back((uint16_t) i);
+        }
+    }
+    std::vector<Point2Df> proj(ent->vertices.size(), Point2Df{0.0f, 0.0f});
+    float extent = 0.001f;
+    for (size_t i = 0; i < ent->vertices.size(); i++) {
+        const Point3D &v = ent->vertices[i];
+        Vector3D w = t_nose * v.x + t_up * v.y - t_right * v.z;
+        proj[i] = {w.DotProduct(&p_right), w.DotProduct(&p_up)};
+        extent = (std::max)(extent, (std::max)(fabsf(proj[i].x), fabsf(proj[i].y)));
+    }
+    const int cx = (bx1 + bx2) / 2, cy = (by1 + by2 - text_h) / 2;
+    const float scale = ((bh - text_h) / 2 - 3) / extent;
+    for (uint16_t id : tris) {
+        if (id >= ent->triangles.size()) {
+            continue;
+        }
+        const Triangle &tr = ent->triangles[id];
+        for (int e = 0; e < 3; e++) {
+            uint16_t a = tr.ids[e], b = tr.ids[(e + 1) % 3];
+            if (a >= proj.size() || b >= proj.size()) {
+                continue;
+            }
+            fb->lineWithBox(cx + (int) (proj[a].x * scale), cy - (int) (proj[a].y * scale), cx + (int) (proj[b].x * scale),
+                            cy - (int) (proj[b].y * scale), colour, bx1 + 1, bx2, by1 + 1, by2 - text_h);
+        }
+    }
 }
 
 void SCCockpit::RenderMFDSCamera(Point2D pmfd_left, FrameBuffer *fb) {

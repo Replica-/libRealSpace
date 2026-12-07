@@ -98,6 +98,8 @@ public:
     inline static std::string pending_shot{};
     std::vector<std::pair<int, std::string>> autotest;
     int autotest_frame{0};
+    // tail NAME: the actor reported on the player's six every frame (word_722EE); "tail none" stops
+    SCMissionActors *debug_tail{nullptr};
     bool autotest_loaded{false};
     // hold D N: an enemy aircraft held D m ahead for N frames while the gun fires (gun hit test)
     float hold_distance{0.0f};

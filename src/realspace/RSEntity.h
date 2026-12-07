@@ -327,6 +327,26 @@ public:
     DYNN_MISS *dynn_miss{nullptr};
     SWPN_DATA *swpn_data{nullptr};
     TRCR_INFO *tracer_info{nullptr};
+    // PODR DATA word after the rocket name and count (pod model +68h, sub_A0FB0): the speed the pod's sight adds
+    // along the launcher's velocity (PODR predict loc_45CEA)
+    int podr_speed{0};
+    // APPR FORM TRCR INFO (sub_A68A2): the tracer line's two palette colours (appearance +2 and +3), -1 when absent
+    int tracer_color[2]{-1, -1};
+    // JETP/OBJT DEBR chunk (sub_9BA85): pieces thrown per destruction (+1Dh), then 26-byte entries (+21h, count +1Fh):
+    // object name, position spread, base velocity and velocity spread (each x y z, SC frame: x right, y north, z up)
+    struct DEBRIS_PIECE {
+        std::string name;
+        int16_t position_spread[3]{0, 0, 0};
+        int16_t velocity_base[3]{0, 0, 0};
+        int16_t velocity_spread[3]{0, 0, 0};
+        RSEntity *objct{nullptr};
+    };
+    int debris_count{0};
+    std::vector<DEBRIS_PIECE> debris_pieces;
+    // DEBR object INFO (sub_4B90B): lifetime in seconds (+37h), smoke trail flag (+39h) and its smoke type (+3Ah)
+    int debris_lifetime{0};
+    bool debris_smoke{false};
+    int debris_smoke_type{0};
     RSEntity *destroyed_object{nullptr};
     std::string destroyed_object_name;
     std::string cockpit_name;
@@ -409,6 +429,7 @@ protected:
     void parseREAL_OBJT_SMKG_INFO(uint8_t *data, size_t size);
     void parseREAL_OBJT_OMOB(uint8_t *data, size_t size);
     void parseREAL_OBJT_DEBR(uint8_t *data, size_t size);
+    void parseREAL_OBJT_DEBR_INFO(uint8_t *data, size_t size);
     void parseREAL_OBJT_PODR(uint8_t *data, size_t size);
     void parseREAL_OBJT_AFTB_APPR(uint8_t *data, size_t size);
     void parseREAL_OBJT_MISS_EXPL(uint8_t *data, size_t size);
@@ -458,6 +479,8 @@ protected:
     void parseREAL_OBJT_JETP_WEAP_DAMG(uint8_t *data, size_t size);
     void parseREAL_OBJT_EXTE(uint8_t *data, size_t size);
     void parseREAL_APPR(uint8_t *data, size_t size);
+    void parseREAL_APPR_TRCR(uint8_t *data, size_t size);
+    void parseREAL_APPR_TRCR_INFO(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_INFO(uint8_t *data, size_t size);
     void parseREAL_APPR_POLY_VERT(uint8_t *data, size_t size);

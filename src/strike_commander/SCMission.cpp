@@ -63,6 +63,10 @@ void SCMission::cleanup() {
         delete ejection.chute;
     }
     this->ai_ejections.clear();
+    for (auto *piece : this->debris) {
+        delete piece;
+    }
+    this->debris.clear();
     this->messageBus.reset();
 }
 
@@ -101,9 +105,67 @@ void SCMission::spawnEjection(Vector3D position, Vector3D velocity, Vector3D up)
     this->ai_ejections.push_back(ejection);
 }
 
+void SCMission::spawnDebris(RSEntity *model, Vector3D position, Vector3D velocity, int count) {
+    if (model == nullptr || model->debris_pieces.empty() || count <= 0 || this->area == nullptr) {
+        return;
+    }
+    // sub_54E1C(n): rand() * 2n / 32768 - n
+    auto spread = [](int n) -> float {
+        return (float) ((std::rand() % 32768) * 2 * n / 32768 - n);
+    };
+    Vector3D base = velocity * (153.0f / 256.0f);
+    printf("DEBRIS %d pieces from a table of %zu\n", count, model->debris_pieces.size());
+    for (int i = 0; i < count; i++) {
+        const RSEntity::DEBRIS_PIECE &piece = model->debris_pieces[std::rand() % model->debris_pieces.size()];
+        if (piece.objct == nullptr) {
+            continue;
+        }
+        // DEBR entries are in the SC frame (x east, y north, z up); the engine's world has y up and z south
+        Vector3D offset = {spread(piece.position_spread[0]), spread(piece.position_spread[2]),
+                           -spread(piece.position_spread[1])};
+        Vector3D kick = {(float) piece.velocity_base[0] + spread(piece.velocity_spread[0]),
+                         (float) piece.velocity_base[2] + spread(piece.velocity_spread[2]),
+                         -((float) piece.velocity_base[1] + spread(piece.velocity_spread[1]))};
+        Vector3D v = base + kick;
+        DebrisSimulatedObject *object = new DebrisSimulatedObject();
+        object->obj = piece.objct;
+        object->mission = this;
+        object->x = position.x + offset.x;
+        object->y = position.y + offset.y;
+        object->z = position.z + offset.z;
+        float tps = 30.0f;
+        if (this->player != nullptr && this->player->plane != nullptr && this->player->plane->tps > 0) {
+            tps = (float) this->player->plane->tps;
+        }
+        // AgravSimulatedObject keeps its velocity per frame
+        object->vx = v.x / tps;
+        object->vy = v.y / tps;
+        object->vz = v.z / tps;
+        object->weight = (float) piece.objct->weight_in_kg;
+        object->lifetime_left = (float) piece.objct->debris_lifetime;
+        object->azimuthf = (float) (std::rand() % 360) * (float) M_PI / 180.0f;
+        this->debris.push_back(object);
+    }
+}
+
 void SCMission::updateEjections(int tps, bool render) {
     if (tps <= 0) {
         return;
+    }
+    for (auto it = this->debris.begin(); it != this->debris.end();) {
+        SCSimulatedObject *piece = *it;
+        if (piece->alive) {
+            piece->Simulate(tps);
+        }
+        if (!piece->alive) {
+            delete piece;
+            it = this->debris.erase(it);
+            continue;
+        }
+        if (render) {
+            piece->Render();
+        }
+        ++it;
     }
     for (auto &ejection : this->ai_ejections) {
         if (ejection.seat->alive) {

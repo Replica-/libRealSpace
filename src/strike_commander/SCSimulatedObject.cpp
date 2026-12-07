@@ -1,6 +1,7 @@
 #include "precomp.h"
 #include "SCSimulatedObject.h"
 #include "SCTrig.h"
+#include "SCAIBrain.h"
 #include <climits>
 #define GRAVITY 9.8f
 #define DRAG_COEFFICIENT 0.010f  // Coefficient de traînée
@@ -1238,6 +1239,17 @@ void GunSimulatedObject::Simulate(int tps) {
     if (!this->alive) {
         return;
     }
+    this->tps = tps;
+    // A gun round starts 0.31 of a frame's move ahead of the gun port (sub_4E192) and its line is drawn 0.31 of a
+    // frame's move back (sub_4EA02), so on the frame it is fired the line runs from the gun port forward. Seen in
+    // the original running in DOSBox: the stream starts low on the left, at the gun. The round therefore stays
+    // where it was fired for its first frame and moves from the next one.
+    if (this->tracer_launch_frame) {
+        this->tracer_launch_frame = false;
+        if (this->obj != nullptr && this->obj->entity_type == EntityType::tracer && !this->is_simulated) {
+            return;
+        }
+    }
     // Actualisation des attributs de l'objet
     Vector3D position;
     Vector3D velocity;
@@ -1265,6 +1277,25 @@ void GunSimulatedObject::Simulate(int tps) {
 
     Vector3D length_vect = { this->x - this->last_px, this->y - this->last_py, this->z - this->last_pz };
     this->distance += length_vect.Length();
+    static const bool round_log = getenv("SC_ROUNDLOG") != nullptr;
+    if (round_log && !this->is_simulated && this->obj->entity_type == EntityType::tracer && this->shooter != nullptr &&
+        this->shooter->brain != nullptr) {
+        if (this->round_target == nullptr && this->flight_time <= 1.5f / static_cast<float>(tps)) {
+            this->round_target = this->shooter->brain->air_target != nullptr ? this->shooter->brain->air_target
+                                                                              : this->shooter->target;
+        }
+        SCMissionActors *t = this->round_target;
+        if (t != nullptr && t->plane != nullptr) {
+            Vector3D c = {t->plane->x, t->plane->y, t->plane->z};
+            Vector3D a = {this->last_px - c.x, this->last_py - c.y, this->last_pz - c.z};
+            Vector3D d = length_vect;
+            float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
+            float s = len2 > 0.0f ? -(a.x * d.x + a.y * d.y + a.z * d.z) / len2 : 0.0f;
+            s = (std::clamp)(s, 0.0f, 1.0f);
+            Vector3D p = {a.x + d.x * s, a.y + d.y * s, a.z + d.z * s};
+            this->round_min = (std::min)(this->round_min, p.Length());
+        }
+    }
     if (this->distance > this->obj->wdat->effective_range * 10.0f && this->obj->entity_type == EntityType::tracer) {
         this->alive = false;
     }
@@ -1366,15 +1397,43 @@ void GunSimulatedObject::Simulate(int tps) {
             }
         }
     }
+    if (!this->alive && !this->round_logged && this->round_target != nullptr) {
+        this->round_logged = true;
+        printf("ROUND %s -> %s min %.1f range %.0f\n", this->shooter->actor_name.c_str(),
+               this->round_target->actor_name.c_str(), this->round_min, this->distance);
+    }
 }
 
 void GunSimulatedObject::Render() {
     if (this->obj->vertices.size() == 0) {
         Vector3D pos = {this->x, this->y, this->z};
         Vector3D dir =  {this->vx, this->vy, this->vz};
+        float speed = dir.Length();
         dir.Normalize();
-        Vector3D color = {1.0f, 0.85f, 0.3f}; // jaune-orangé typique d'un traceur
-        Renderer.drawTracer(pos, dir, 20.0f /*longueur monde*/, 1.0f /*largeur en px*/, color, 1.0f);
+        RSEntity *appearance = this->obj;
+        if (appearance->tracer_color[0] < 0 || appearance->tracer_info == nullptr) {
+            Vector3D color = {1.0f, 0.85f, 0.3f}; // jaune-orangé typique d'un traceur
+            Renderer.drawTracer(pos, dir, 20.0f /*longueur monde*/, 1.0f /*largeur en px*/, color, 1.0f);
+            return;
+        }
+        // tracer appearance (class 1594h, line set by sub_4EA02): from the round back to round - its move this frame
+        // x TRCR +76h, in the APPR TRCR INFO's two palette colours (head, then tail)
+        // "its move this frame" is a frame of the original, which runs at about 32 frames a second in DOSBox
+        // (measured: 27-40 distinct frames a second in a ZMBV capture of the GOG setup, 25000 cycles). The remake's
+        // frames are shorter (60 and up), which drew lines a half to a quarter as long; the line is drawn with the
+        // original's frame time, or the remake's when that is longer.
+        const float original_frame_time = 1.0f / 32.0f;
+        float frame_time = this->tps > 0 ? (std::max)(1.0f / (float) this->tps, original_frame_time) : original_frame_time;
+        float length = speed * frame_time * appearance->tracer_info->shooter_speed_part;
+        if (length < 0.5f) {
+            length = 0.5f;
+        }
+        for (int half = 0; half < 2; half++) {
+            const Texel *texel = Renderer.getPalette()->GetRGBColor((uint8_t) appearance->tracer_color[half]);
+            Vector3D color = {texel->r / 255.0f, texel->g / 255.0f, texel->b / 255.0f};
+            Vector3D centre = pos - dir * (length * (0.25f + 0.5f * (float) half));
+            Renderer.drawTracer(centre, dir, length * 0.5f, 1.0f, color, 1.0f);
+        }
     } else {
         Vector3D pos = {this->x, this->y, this->z};
         Vector3D orient = {this->azimuthf, this->elevationf, 0.0f};
@@ -1462,6 +1521,39 @@ void AgravSimulatedObject::Simulate(int tps) {
     if (this->lifetime_left <= 0.0f) {
         this->alive = false;
     }
+}
+
+void DebrisSimulatedObject::Simulate(int tps) {
+    AgravSimulatedObject::Simulate(tps);
+    if (this->alive && this->mission != nullptr && this->mission->area != nullptr &&
+        this->y <= this->mission->area->getY(this->x, this->z)) {
+        this->alive = false;
+    }
+    float dt = 1.0f / (float) tps;
+    // loc_4BA94: with the INFO smoke flag, a trail of the INFO smoke type from P (here) to P - velocity x dt
+    // (sub_4D1C9)
+    if (this->alive && this->obj != nullptr && this->obj->debris_smoke) {
+        if (this->smoke_set.getModel() != this->obj->debris_smoke_type) {
+            this->smoke_set.setModel(this->obj->debris_smoke_type);
+        }
+        Vector3D velocity = {this->vx * tps, this->vy * tps, this->vz * tps};
+        this->smoke_set.emitTrail({this->x, this->y, this->z}, velocity, dt);
+    }
+    this->smoke_set.update(dt);
+}
+
+void DebrisSimulatedObject::Render() {
+    if (this->obj == nullptr) {
+        return;
+    }
+    if (!this->obj->animations.empty()) {
+        DumbSimulatedObject::Render();
+        return;
+    }
+    Vector3D position = {this->x, this->y, this->z};
+    Vector3D orientation = {this->azimuthf, this->elevationf, 0.0f};
+    Renderer.drawModel(this->obj, position, orientation);
+    this->smoke_set.render(Renderer.camera.getPosition());
 }
 
 int AgravSimulatedObject::seekerSignature(int aspec) {

@@ -25,15 +25,30 @@ void SCAIBrain::interceptSpeed(SCMissionActors *target, float threshold) {
     this->speedThrottle(wanted);
 }
 
-// AI_ManeuverSolution_Major : recalage de visee au canon ; W (direction de tir) = mon nez
+Vector3D SCAIBrain::gunAim(SCMissionActors *target) {
+    SCPlane *plane = owner->plane;
+    Vector3D line = plane->forward;
+    if (target == nullptr || this->selected_mask != 0x800) {
+        return line;
+    }
+    Vector3D target_position = target->plane != nullptr ? target->plane->position : target->object->position;
+    Vector3D target_velocity = target->plane != nullptr ? target->plane->worldVelocity() : Vector3D(0.0f, 0.0f, 0.0f);
+    // no gun or no solution: dword_707E0 (zero), then sub_6469 falls back to the nose row
+    plane->gunPredict(target_position, target_velocity, line);
+    return line;
+}
+
+// AI_ManeuverSolution_Major (sub_6977): recalage de visee au canon ; W = ligne de tir predite (gunAim)
 bool SCAIBrain::gunSnap(SCMissionActors *target) {
     SCPilot *pilot = owner->pilot;
     Vector3D nose = owner->plane->forward;
+    Vector3D aim = this->gunAim(target);
     Vector3D direction = target->plane->position - owner->plane->position;
     float distance = direction.Length();
     direction.Normalize();
-    float e = direction.Elevation() - nose.Elevation();
-    float h = nose.Azimuth() - direction.Azimuth();
+    // e / h : D against W (var_12 - var_16 from sub_552E1 / sub_553CF on D and W)
+    float e = direction.Elevation() - aim.Elevation();
+    float h = aim.Azimuth() - direction.Azimuth();
     float error = sqrtf(e * e + h * h);
     int roll_draw = 1 + std::rand() % 6 + std::rand() % 6 + std::rand() % 6;
     bool skilled = owner->profile->ai.atrb.AA >= roll_draw;
@@ -42,11 +57,13 @@ bool SCAIBrain::gunSnap(SCMissionActors *target) {
     if (!(std::fabs(h) < window && std::fabs(e) < window && distance < owner->mission->intel.range_gun && skilled)) {
         return error == 0.0f;
     }
-    // nez <- nez + D - W (= D), Matrix_OrthonormalizeKeepRow1_57660
+    // nez <- normalise(D + nez - W), Matrix_OrthonormalizeKeepRow1_57660
+    Vector3D snapped = direction + nose - aim;
+    snapped.Normalize();
     Vector3D span(owner->plane->ptw.v[0][0], owner->plane->ptw.v[0][1], owner->plane->ptw.v[0][2]);
     PlaneAttitudeEvent event;
     event.plane = owner->plane;
-    SCPilot::AttitudeFromAxes(direction, span, event.yaw, event.pitch, event.roll);
+    SCPilot::AttitudeFromAxes(snapped, span, event.yaw, event.pitch, event.roll);
     MessageBus::getInstance().publish(std::make_unique<PlaneAttitudeEvent>(event));
     // roulis : vers la cible si |h| > fenetre / 2, sinon ailes a plat ; pas borne a JDYN+0x71 / 4 * dt
     float bank = std::fabs(h) > window / 2.0f ? bearing : -pilot->BankAngle();
@@ -65,7 +82,8 @@ bool SCAIBrain::interceptDispatcher(SCMissionActors *target) {
     if (this->gunSnap(target)) {
         return true;
     }
-    return owner->pilot->CmdGuidance(target->plane->position - owner->plane->position);
+    // sub_6469 again, then sub_702A(plane, D, W): steer the gun line onto the target
+    return owner->pilot->CmdGuidance(target->plane->position - owner->plane->position, this->gunAim(target));
 }
 
 float SCAIBrain::floorAltitude() {
@@ -597,7 +615,17 @@ bool SCAIBrain::ejectDecision(int mode) {
         return false;
     }
     SCMissionActors *player = this->playerActor();
-    if (player != nullptr && player->team_id == owner->team_id) {
+    bool same_side = player != nullptr && player->team_id == owner->team_id;
+    // sub_50FF: only an aircraft with an ejection seat (+63h) ejects (sub_53A94); without one a pilot of the player's
+    // side says 0Ah (forced) and flies on, the manoeuvre ends all the same
+    if (!owner->object->entity->can_eject) {
+        if (same_side) {
+            this->say(0x0A, true);
+        }
+        printf("AI %s#%d cannot eject (damage %.0f%%)\n", owner->actor_name.c_str(), owner->actor_id, damage * 100.0f);
+        return true;
+    }
+    if (same_side) {
         this->say(9, true);
     }
     printf("AI %s#%d ejects (damage %.0f%%)\n", owner->actor_name.c_str(), owner->actor_id, damage * 100.0f);

@@ -221,6 +221,10 @@ public:
     std::vector<AIEjection> ai_ejections;
     void spawnEjection(Vector3D position, Vector3D velocity, Vector3D up);
     void updateEjections(int tps, bool render);
+    // sub_3844F: throw count pieces picked at random from model's DEBR table around position, each with
+    // 0.6 x velocity (0x99 / 256) plus its entry's base velocity and spreads; simulated and drawn with the ejections
+    std::vector<SCSimulatedObject *> debris;
+    void spawnDebris(RSEntity *model, Vector3D position, Vector3D velocity, int count);
     // player's automatic landing (autopilot on an OBJ_LAND nav point, STRIKE.EXE sub_7A054 mode 1 -> sub_75746)
     SCAIBrain *player_autoland{nullptr};
     uint8_t autoland_approach{0xFF};

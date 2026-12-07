@@ -803,6 +803,9 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     table[SimActionOfst::ROLL_LEFT] = { &SCStrike::keyRollLeft, true };
     table[SimActionOfst::ROLL_RIGHT] = { &SCStrike::keyRollRight, true };
     table[SimActionOfst::FIRE_PRIMARY] = { &SCStrike::keyFirePrimary, true };
+    table[SimActionOfst::FIRE_GUN] = { &SCStrike::keyFireGun, true };
+    table[SimActionOfst::FIRE_MISSILE] = { &SCStrike::keyFireMissile };
+    table[SimActionOfst::TARGET_CLOSEST] = { &SCStrike::keyTargetClosest };
     table[SimActionOfst::TOGGLE_MOUSE] = { &SCStrike::keyToggleMouse };
     table[SimActionOfst::LANDING_GEAR] = { &SCStrike::keyLandingGear };
     table[SimActionOfst::TOGGLE_BRAKES] = { &SCStrike::keyToggleBrakes };
@@ -1076,6 +1079,75 @@ void SCStrike::keyThrottleDown() {
 
 void SCStrike::keyFirePrimary() {
     this->firePrimary();
+}
+
+// Remake extras for stick buttons (the original has one trigger, firing the selected store): fire from a given
+// station by selecting it for this one trigger pull and putting the selection back.
+void SCStrike::fireFromStation(int station) {
+    if (this->player_plane == nullptr || station < 0 || station >= (int) this->player_plane->weaps_load.size()) {
+        return;
+    }
+    int selected = this->player_plane->selected_weapon;
+    this->player_plane->selected_weapon = station;
+    this->firePrimary();
+    this->player_plane->selected_weapon = selected;
+}
+
+// the gun, whatever store is selected
+void SCStrike::keyFireGun() {
+    if (this->player_plane == nullptr) {
+        return;
+    }
+    auto &load = this->player_plane->weaps_load;
+    for (int i = 0; i < (int) load.size(); i++) {
+        if (load[i] != nullptr && load[i]->objct != nullptr && load[i]->objct->wdat != nullptr &&
+            load[i]->objct->wdat->weapon_id == ID_20MM) {
+            this->fireFromStation(i);
+            return;
+        }
+    }
+}
+
+// remake extra: the nearest target in the search cone, whatever is targeted now (T steps to the next farther one).
+// With no candidate the current target is kept, as with T.
+void SCStrike::keyTargetClosest() {
+    this->syncTargetMode();
+    SCMissionActors *kept = this->target;
+    int kept_index = this->current_target;
+    this->target = nullptr;
+    this->findTarget(1);
+    if (this->target == nullptr && kept != nullptr && !kept->is_destroyed) {
+        this->target = kept;
+        this->current_target = kept_index;
+        this->current_mission->player->target = kept;
+        this->cockpit->target = kept->object;
+    }
+}
+
+// an air-to-air missile: the selected one if a missile is selected, else the first station still holding one
+void SCStrike::keyFireMissile() {
+    if (this->player_plane == nullptr) {
+        return;
+    }
+    auto &load = this->player_plane->weaps_load;
+    auto isAirMissile = [&load](int i) {
+        if (i < 0 || i >= (int) load.size() || load[i] == nullptr || load[i]->nb_weap <= 0 ||
+            load[i]->objct == nullptr || load[i]->objct->wdat == nullptr) {
+            return false;
+        }
+        int id = load[i]->objct->wdat->weapon_id;
+        return id == ID_AIM9M || id == ID_AIM9J || id == ID_AIM120;
+    };
+    if (isAirMissile(this->player_plane->selected_weapon)) {
+        this->firePrimary();
+        return;
+    }
+    for (int i = 0; i < (int) load.size(); i++) {
+        if (isAirMissile(i)) {
+            this->fireFromStation(i);
+            return;
+        }
+    }
 }
 
 void SCStrike::keyToggleMouse() {
@@ -2461,6 +2533,7 @@ void SCStrike::setMission(char const *missionName) {
         this->cockpit->target = nullptr;
         // the radars are built with each flight, at their longest range
         this->cockpit->air_range_nm = 0;
+        this->cockpit->air_range_doubled = true;
         this->cockpit->gnd_range = 0.0f;
     }
     this->nav_point_id = 0;
@@ -2527,8 +2600,30 @@ void SCStrike::setMission(char const *missionName) {
     startcam.subject = this->current_mission->player;
     MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(startcam));
 }
+Vector3D SCStrike::cockpitEye() {
+    Vector3D eye = this->new_position;
+    if (this->cockpit == nullptr) {
+        return eye;
+    }
+    int entry = 0;
+    switch (this->camera_mode) {
+    case View::LEFT:
+        entry = 1;
+        break;
+    case View::RIGHT:
+        entry = 2;
+        break;
+    case View::REAR:
+        entry = 3;
+        break;
+    default:
+        entry = this->zoom_cockpit ? 4 : 0;
+        break;
+    }
+    return eye + this->cockpit->eyeOffset(entry);
+}
 void SCStrike::setCameraFront() {
-    Vector3D pos = {this->new_position.x, this->new_position.y, this->new_position.z};
+    Vector3D pos = this->cockpitEye();
     camera->SetPosition(&pos);
     camera->resetRotate();
     camera->rotate(
@@ -2566,7 +2661,8 @@ void SCStrike::setCameraFollow(SCPlane *plane) {
     }
 }
 void SCStrike::setCameraRLR() {
-    camera->SetPosition(&this->new_position);
+    Vector3D pos = this->cockpitEye();
+    camera->SetPosition(&pos);
     camera->resetRotate();
     camera->rotate(0.0f, this->pilote_lookat.x * ((float)M_PI / 180.0f), 0.0f);
     camera->rotate(
@@ -2891,12 +2987,10 @@ void SCStrike::runFrame(void) {
         if ((pull_up || fired_at_player) && this->betty_frames > 1) {
             this->autoSwitchOnHit();
         }
-        // sub_BD3F (from the wingman update): the player's wingman calls "Incoming missile!"
-        if (fired_at_player) {
-            for (auto actor : this->current_mission->friendlies) {
-                if (actor != this->current_mission->player && actor->brain != nullptr) {
-                    actor->brain->incomingMissileCall(this->current_mission->player);
-                }
+        // sub_BD3F (from every wingman update): six and missile warnings, then the pending reply
+        for (auto actor : this->current_mission->friendlies) {
+            if (actor != this->current_mission->player && actor->brain != nullptr) {
+                actor->brain->leaderCalls(this->current_mission->player, fired_at_player);
             }
         }
         if (!this->player_plane->crached && !this->player_plane->ejected) {

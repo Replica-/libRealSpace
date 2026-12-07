@@ -208,15 +208,21 @@ public:
     std::string behaviorLabel();
     // result of the discipline test (LY + morale adjustment > 7), used by the radio commands
     bool isDisciplined() const { return mood.disciplined; }
+    // the AI clock (+175h) and the formation state (+149h), for the debug scripts
+    float aiClock() const { return retarget.clock; }
+    int leaderState() const { return formation.leader_state; }
     // PROG B1 / B2 (STRIKE.EXE 0x56868 / 0x56974): patrol altitude above ground (+0x12a) and speed (+0x12e)
     void setPatrolAltitude(float altitude) { nav.altitude = altitude; }
     void setPatrolSpeed(float speed) { nav.speed = speed; }
     // Wingman radio command (STRIKE.EXE 0911:0cfd): returns the reply message to send, or -1 when the command already
     // sent its own reply
     int radioCommand(char cmd, SCMissionActors *sender);
-    // sub_BD3F, event byte_6E4CC (a store other than the gun fired at the player this frame): the player's wingman,
-    // within 2000 ft or holding formation, calls "Incoming missile!" (message 11h)
-    void incomingMissileCall(SCMissionActors *player);
+    // sub_BD3F, every update of an AI led by the player: within 2000 or holding formation, "Watch your six!" (10h)
+    // while an enemy is on the player's tail (word_722EE) and "Incoming missile!" (11h) on byte_6E4CC (a store other
+    // than the gun fired at the player this frame); then the pending reply (+15Bh), once the voice channel is free
+    void leaderCalls(SCMissionActors *player, bool fired_at_player);
+    // +15Bh: a message said later by sub_BD3F (sub_B953 sets 12h after its forced 10h), FFh for none
+    int pending_message{0xFF};
     // sub_BE76 loc_BFA9: the player killed an enemy with the gun; his wingman, one time in four, "Damn, that was
     // impressive!" (0Fh)
     // byte_6E4D1 first (the player's aircraft itself struck something this frame: a collision): "How you doing
@@ -228,6 +234,8 @@ public:
     void enemyActivityCall(bool enemy_air, bool enemy_ground);
     // sub_BE76 loc_C14E, any AI: its aircraft made this frame's kill across sides (byte_6E4CB, word_722EC): 0Dh
     void killerCall();
+    // seg004 loc_A002, hit by a weapon not the player's: 13h (ground fire, player within the radius), else 07 / 06
+    void hitCall(SCMissionActors *shooter);
     // sub_BE76 loc_C0E4..loc_C14E: an AI led by the player (+145h) under FOLLOW_ALLY (+11Dh == AAh) publishes
     // byte_6E4D4 = slot held (+149h == 0), byte_6E4D5 = +149h == 2 and byte_6E4D6 = muted (+28Bh bit 4), read by
     // the comm menu. Returns false (bytes left as they are) for any other AI.
@@ -244,7 +252,8 @@ public:
     bool say(uint8_t message, bool forced = false);
     bool talkGate(uint8_t message);
     int last_message{-1};
-    int last_message_time{0};
+    // +156h, set to -100 at the pilot's reset (loc_BB4D area, raw 0x5FA4B): the first gated call needs no wait
+    int last_message_time{-100};
     bool muted{false};
     // confidence (CN, +0B3h) lowered in this actor's own copy (the profile can be shared)
     int cn_penalty{0};
@@ -272,7 +281,7 @@ protected:
     int last_weapon_mask{-1};
     int burst_remaining{0};                      // entite+0x280
     uint16_t last_fired_weapon{0};               // entite+0x10D
-    int last_fire_second{0};                     // entite+0x109
+    int last_fire_second{-100};                  // entite+0x109, -100 at the pilot's reset like +156h
     SCMissionActors *station_tracked{nullptr};   // point d'emport engage +0x0D : objet suivi
     bool selector_ran{false};                    // bit 2 de +0x28B
     bool escort_leader_free{false};              // bit 1 de +0x28B : pose par l'ailier, leader non engage
@@ -317,6 +326,13 @@ protected:
     virtual bool collisionCourse(SCMissionActors *other);
     float referenceSpeed();
     void interceptSpeed(SCMissionActors *target, float threshold);
+    // AI_Weapon_PredictDirection_6469 with the gun's predict (loc_4D770 mode 0): the world direction W in which a
+    // round fired along the nose now will be seen from the target when it has covered the target's range along the
+    // nose; the nose when there is no gun or no solution
+    Vector3D gunAim(SCMissionActors *target);
+    // the weapon system's selected station (+104h), as the last sub_6F3B call left it: the gun (mask 800h) or a
+    // missile mask. Only the gun's predict gives a line; a missile model's (loc_42E80) returns zero, so W = the nose.
+    int selected_mask{0x800};
     bool gunSnap(SCMissionActors *target);
     bool interceptDispatcher(SCMissionActors *target);
     void incomingThreatWarning();

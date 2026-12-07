@@ -315,6 +315,9 @@ public:
     SCMissionActors *pilot {nullptr};
     bool takeoff{false};
     bool landed{false};
+    // end-of-flight check sub_53586: flight object +19h, set once the aircraft has been more than 300 m (12C00h) above
+    // the terrain; only then does a stop on the ground (under 5 m/s, on the wheels) end the flight
+    bool flown_high{false};
     bool crached{false};
     // damage at 80% of the JINF destruction threshold: the plane trails smoke while it still flies (sub_9D910)
     bool damaged_smoking{false};
@@ -382,6 +385,11 @@ public:
     // Visualisation de la trajectoire projetée
     void RenderWeaponTrajectories();
     Vector3D getWeaponIntialVector(float speedFactor);
+    // gun predict, weapon model vtable +18h mode 0 (loc_4D770): the unit world direction in which a round fired
+    // along the nose now is seen, in the target's moving frame, once it has covered the target's range along the
+    // nose (shared by the AI aim, sub_6469, and the HUD LCOS, loc_175BC). False when there is no loaded gun or no
+    // positive time of flight (the original's zero result).
+    bool gunPredict(const Vector3D &target_position, const Vector3D &target_velocity, Vector3D &line);
     // world velocity from the last step's displacement, and the nose-up axis of the ptw matrix
     Vector3D worldVelocity() const {
         return {(this->x - this->last_px) * this->tps, (this->y - this->last_py) * this->tps,

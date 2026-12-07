@@ -104,6 +104,9 @@ void DebugStrike::runFrame(void) {
         }
         player->pilot->FlyTo();
     }
+    if (this->debug_tail != nullptr && this->current_mission != nullptr) {
+        this->current_mission->player_tail_seen = this->debug_tail;
+    }
     SCStrike::runFrame();
     this->decisionTracePoll();
     this->autotestTick();
@@ -232,6 +235,68 @@ void DebugStrike::autotestTick() {
                 }
                 fprintf(log, "\n");
             }
+        } else if (cmd == "hitcall" && log != nullptr) {
+            // hitcall NAME SHOOTER [DAMAGE]: the hit call (loc_A002) of the AI named NAME, as if SHOOTER's weapon hit
+            // it ("none" for no shooter); DAMAGE 1 first takes one point off the aircraft's first system
+            std::string shooter_name;
+            int damage = 0;
+            is >> shooter_name >> damage;
+            SCMissionActors *victim = nullptr, *shooter = nullptr;
+            for (auto actor : this->current_mission->actors) {
+                if (victim == nullptr && actor->actor_name == arg && actor->brain != nullptr && actor->plane != nullptr) {
+                    victim = actor;
+                }
+                if (shooter == nullptr && actor->actor_name == shooter_name) {
+                    shooter = actor;
+                }
+            }
+            if (victim != nullptr) {
+                if (damage > 0 && !victim->plane->system_health.empty() &&
+                    !victim->plane->system_health.begin()->second.empty()) {
+                    victim->plane->system_health.begin()->second.begin()->second -= damage;
+                }
+                victim->brain->hitCall(shooter);
+                fprintf(log, "frame %d: TH %d gate6 %d gate7 %d team %d clock %.1f last %d leader_state %d muted %d\n",
+                        this->autotest_frame, victim->profile->ai.atrb.TH, victim->brain->talkGate(6) ? 1 : 0,
+                        victim->brain->talkGate(7) ? 1 : 0, victim->team_id, victim->brain->aiClock(),
+                        victim->brain->last_message_time, victim->brain->leaderState(), victim->brain->muted ? 1 : 0);
+                fprintf(log, "frame %d: hitcall %s by %s (target type %d) last message %02X\n", this->autotest_frame,
+                        victim->actor_name.c_str(), shooter != nullptr ? shooter->actor_name.c_str() : "none",
+                        shooter != nullptr && shooter->object->entity != nullptr ? shooter->object->entity->target_type : -1,
+                        victim->brain->last_message & 0xFF);
+            }
+        } else if (cmd == "tail") {
+            this->debug_tail = nullptr;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->actor_name == arg && actor->plane != nullptr) {
+                    this->debug_tail = actor;
+                    break;
+                }
+            }
+            if (log != nullptr) {
+                fprintf(log, "frame %d: tail %s\n", this->autotest_frame,
+                        this->debug_tail != nullptr ? this->debug_tail->actor_name.c_str() : "none");
+            }
+        } else if (cmd == "radilog" && log != nullptr) {
+            // radilog: every actor with a radio profile, its object type, RADI options and messages
+            for (auto actor : this->current_mission->actors) {
+                if (actor->profile == nullptr) {
+                    continue;
+                }
+                int type = actor->object != nullptr && actor->object->entity != nullptr
+                               ? (int) actor->object->entity->entity_type : -1;
+                fprintf(log, "RADI %s#%d type %d team %d brain %d active %d info %04X spch %04X opts '",
+                        actor->actor_name.c_str(), actor->actor_id, type, actor->team_id,
+                        actor->brain != nullptr ? 1 : 0, actor->is_active ? 1 : 0, actor->profile->radi.info.id,
+                        actor->profile->radi.spch);
+                for (char c : actor->profile->radi.opts) {
+                    fprintf(log, "%c", c);
+                }
+                fprintf(log, "'\n");
+                for (auto &kv : actor->profile->radi.msgs) {
+                    fprintf(log, "    %02X %s\n", (int) kv.first, kv.second.c_str());
+                }
+            }
         } else if (cmd == "storeat") {
             // storeat NAME HEIGHT OFFSET: move the player's newest live store (not a gun round) HEIGHT above the first
             // live actor named NAME, OFFSET units off it along x, at rest and with no target, so it falls straight
@@ -294,6 +359,35 @@ void DebugStrike::autotestTick() {
                 if (log != nullptr) {
                     fprintf(log, "frame %d: approach %s#%d at (%.0f %.0f %.0f) from %.0f, %.0f up\n",
                             this->autotest_frame, arg.c_str(), actor->actor_id, t.x, t.y, t.z, dist, height);
+                }
+                break;
+            }
+        } else if (cmd == "approachjet") {
+            // approachjet DIST HEIGHT_OFFSET SIDE: put the player DIST short of the first live jet that is not the
+            // player along the player's own heading (HEIGHT_OFFSET above, SIDE to the right), and make it the target
+            float dist = 1500.0f, dh = 0.0f, side = 0.0f;
+            is >> dist >> dh >> side;
+            for (auto actor : this->current_mission->actors) {
+                if (actor == this->current_mission->player || actor->plane == nullptr || actor->object == nullptr ||
+                    !actor->object->alive || actor->is_destroyed) {
+                    continue;
+                }
+                Vector3D f = this->player_plane->forward;
+                Vector3D r = {this->player_plane->ptw.v[0][0], this->player_plane->ptw.v[0][1],
+                              this->player_plane->ptw.v[0][2]};
+                Vector3D t = actor->object->position;
+                this->player_plane->x = t.x - f.x * dist + r.x * side;
+                this->player_plane->y = t.y - f.y * dist + dh;
+                this->player_plane->z = t.z - f.z * dist + r.z * side;
+                this->player_plane->last_px = this->player_plane->x;
+                this->player_plane->last_py = this->player_plane->y;
+                this->player_plane->last_pz = this->player_plane->z;
+                this->target = actor;
+                this->current_mission->player->target = actor;
+                this->cockpit->target = actor->object;
+                if (log != nullptr) {
+                    fprintf(log, "frame %d: approachjet %s (%s) from %.0f\n", this->autotest_frame,
+                            actor->actor_name.c_str(), actor->object->member_name.c_str(), dist);
                 }
                 break;
             }
@@ -533,8 +627,7 @@ void DebugStrike::autotestTick() {
             this->keyViewCockpit();
         } else if (cmd == "front") {
             this->keyLookForward();
-            this->zoom_cockpit = false;
-        } else if (cmd == "f1") {
+            this->zoom_cockpit = false;        } else if (cmd == "f1") {
             this->keyLookForward();
         } else if (cmd == "f2") {
             this->keyViewBehind();
@@ -982,6 +1075,38 @@ void DebugStrike::autotestTick() {
                         SCMission::sweptInsideBox(c.a1, c.a1, o, o, bb, 0.7f) ? 1 : 0,
                         SCMission::sweptInsideBox(c.a0, c.a1, o, o, bb, 0.7f) ? 1 : 0);
             }
+        } else if (cmd == "perf" && log != nullptr) {
+            // perf: wall time per frame since the last perf, and the counts of live objects (slowdown hunt)
+            static uint64_t last_ticks = 0;
+            static int last_frame = 0;
+            uint64_t now = SDL_GetTicks64();
+            float ms = (last_ticks != 0 && this->autotest_frame > last_frame)
+                           ? (float) (now - last_ticks) / (float) (this->autotest_frame - last_frame)
+                           : 0.0f;
+            size_t weaps = 0, plane_smoke = 0, weap_smoke = 0;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->plane == nullptr) {
+                    continue;
+                }
+                weaps += actor->plane->weaps_object.size();
+                if (actor->plane->smoke_set != nullptr) {
+                    plane_smoke += actor->plane->smoke_set->getParticles().size();
+                }
+                for (auto w : actor->plane->weaps_object) {
+                    weap_smoke += w->smokeParticleCount();
+                }
+            }
+            size_t debris_smoke = 0;
+            for (auto d : this->current_mission->debris) {
+                debris_smoke += d->smokeParticleCount();
+            }
+            fprintf(log, "frame %d: perf %.2f ms/frame weaps %zu debris %zu (smoke %zu) explosions %zu plane_smoke %zu weap_smoke %zu actors %zu\n",
+                    this->autotest_frame, ms, weaps, this->current_mission->debris.size(), debris_smoke,
+                    this->current_mission->explosions.size(), plane_smoke, weap_smoke,
+                    this->current_mission->actors.size());
+            fflush(log);
+            last_ticks = now;
+            last_frame = this->autotest_frame;
         } else if (cmd == "alive" && log != nullptr) {
             fprintf(log, "frame %d: player alive %d crashed %d blown_up %d\n", this->autotest_frame,
                     this->current_mission->player->object->alive ? 1 : 0, this->player_plane->crached ? 1 : 0,

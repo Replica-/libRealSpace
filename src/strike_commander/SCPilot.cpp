@@ -536,8 +536,8 @@ void SCPilot::runGuidance(float dt) {
 
 // AI_GuidanceSolution_Major : reference = mon nez (AI_GuidanceCmd_FromOwnPos ; AI_Sensor_WeaponVelocityCache
 // renvoie aussi le nez pour le canon et les missiles, loc_42E80 donnant un vecteur nul)
-bool SCPilot::guidanceSolution(Vector3D direction, float dt) {
-    Vector3D reference = this->plane->forward;
+bool SCPilot::guidanceSolution(Vector3D direction, float dt, const Vector3D *reference_dir) {
+    Vector3D reference = reference_dir != nullptr ? *reference_dir : this->plane->forward;
     float h = signed180(reference.Azimuth() - direction.Azimuth());
     float p = this->nosePitch();
     float e = std::fabs(h) >= 90.0f ? 0.0f : direction.Elevation();
@@ -703,6 +703,10 @@ bool SCPilot::CmdPitchTo(float pitch_deg, float deadzone_deg) {
 
 bool SCPilot::CmdGuidance(Vector3D direction) {
     return this->guidanceSolution(direction, 1.0f / 25.0f);
+}
+// AI_InterceptDispatcher_6F5C -> sub_702A(plane, D, W): the gun line W stands in for the nose
+bool SCPilot::CmdGuidance(Vector3D direction, Vector3D reference_dir) {
+    return this->guidanceSolution(direction, 1.0f / 25.0f, &reference_dir);
 }
 
 // Matrix_OrthonormalizeKeepRow1_57660 : nez garde, envergure = ancienne envergure projetee ; attitude en dixiemes de degre

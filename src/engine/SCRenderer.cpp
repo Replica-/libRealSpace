@@ -602,38 +602,30 @@ void SCRenderer::drawTracer(Vector3D pos, Vector3D velocityDir, float length, fl
     if (dirLen < 1e-4f) return;
     Vector3D dir = velocityDir * (1.0f / dirLen);
 
-    // Composante de 'dir' perpendiculaire à 'look' (foreshortening naturel)
-    float dotLook = dir.DotProduct(&look);
-    Vector3D upRaw = dir - look * dotLook;
-    float upRawLen = upRaw.Length();          // dans [0,1]: 1 = perpendiculaire à la vue, 0 = dans l'axe de vue
+    // The original (sub_4EA02) projects the round's real 3D segment and draws it as a 1-pixel line on its 320x200
+    // screen. The segment runs along the flight direction; perspective alone shortens it (an earlier version also
+    // scaled it by how side-on it was, which cut rounds flying away from the eye down to dots). The width is
+    // pixelWidth original pixels (height / 200 screen pixels each), kept constant on screen at each end.
+    Vector3D front = pos + dir * (length * 0.5f);
+    Vector3D back = pos - dir * (length * 0.5f);
 
-    Vector3D up;
-    if (upRawLen > 1e-4f) {
-        up = upRaw * (1.0f / upRawLen);
-    } else {
-        // Direction quasi-nulle après projection: n'importe quelle base orthogonale convient,
-        // car halfLen sera ~0 (le trait sera visuellement un point).
+    Vector3D right = dir.CrossProduct(&look);
+    if (right.Length() < 1e-4f) {
         Vector3D worldUp = {0.0f, 1.0f, 0.0f};
-        up = worldUp - look * worldUp.DotProduct(&look);
-        float l = up.Length();
-        up = (l > 1e-4f) ? up * (1.0f / l) : Vector3D{1.0f, 0.0f, 0.0f};
+        right = worldUp.CrossProduct(&look);
+        if (right.Length() < 1e-4f) {
+            right = {1.0f, 0.0f, 0.0f};
+        }
     }
-
-    Vector3D right = up.CrossProduct(&look);
     right.Normalize();
 
     float fovRad = this->fov * (float)M_PI / 180.0f;
-    float halfWidth = (pixelWidth * dist * tanf(fovRad * 0.5f)) / (this->height * 0.5f);
-
-    // La longueur visible dépend de l'angle entre la trajectoire et l'axe de vue (foreshortening réel)
-    float halfLen = (length * 0.5f) * upRawLen;
-    if (halfLen < halfWidth) halfLen = halfWidth; // garde un minimum "point" visible
-
-    Vector3D rOff = right * halfWidth;
-    Vector3D uOff = up * halfLen;
-
-    Vector3D front = pos + uOff;
-    Vector3D back  = pos - uOff;
+    float px_world_per_m = tanf(fovRad * 0.5f) / (this->height * 0.5f);   // world size of one screen pixel at 1 m
+    float px = pixelWidth * (std::max)(1.0f, (float) this->height / 200.0f);
+    Vector3D cf = {camPos.x - front.x, camPos.y - front.y, camPos.z - front.z};
+    Vector3D cb = {camPos.x - back.x, camPos.y - back.y, camPos.z - back.z};
+    Vector3D rOffFront = right * (0.5f * px * px_world_per_m * cf.Length());
+    Vector3D rOffBack = right * (0.5f * px * px_world_per_m * cb.Length());
 
     glDisable(GL_TEXTURE_2D);
     glDisable(GL_CULL_FACE);
@@ -643,10 +635,10 @@ void SCRenderer::drawTracer(Vector3D pos, Vector3D velocityDir, float length, fl
 
     glBegin(GL_QUADS);
     glColor4f(color.x, color.y, color.z, alpha);
-    glVertex3f(back.x  - rOff.x, back.y  - rOff.y, back.z  - rOff.z);
-    glVertex3f(back.x  + rOff.x, back.y  + rOff.y, back.z  + rOff.z);
-    glVertex3f(front.x + rOff.x, front.y + rOff.y, front.z + rOff.z);
-    glVertex3f(front.x - rOff.x, front.y - rOff.y, front.z - rOff.z);
+    glVertex3f(back.x  - rOffBack.x, back.y  - rOffBack.y, back.z  - rOffBack.z);
+    glVertex3f(back.x  + rOffBack.x, back.y  + rOffBack.y, back.z  + rOffBack.z);
+    glVertex3f(front.x + rOffFront.x, front.y + rOffFront.y, front.z + rOffFront.z);
+    glVertex3f(front.x - rOffFront.x, front.y - rOffFront.y, front.z - rOffFront.z);
     glEnd();
 
     glDepthMask(GL_TRUE);

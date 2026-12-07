@@ -686,6 +686,9 @@ void SCJetpPlane::checkStatus() {
             this->takeoff = true;
             this->landed = false;
         }
+        if (this->y - this->groundlevel > 300.0f) {
+            this->flown_high = true;
+        }
         this->on_ground = FALSE;
     } else if (this->y <= this->groundlevel + 0.5f) {
         if (this->object->alive == 0)
@@ -778,7 +781,7 @@ void SCJetpPlane::checkStatus() {
             if (fabsf(this->vz) < 5.0f && this->thrust < 20) {
                 this->thrust = 0;
                 this->vx = this->vy = this->vz = 0.0f;
-                if (this->takeoff)
+                if (this->takeoff && this->flown_high)
                     this->landed = true;
             }
         } else {

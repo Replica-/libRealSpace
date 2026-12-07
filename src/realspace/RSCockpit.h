@@ -150,6 +150,8 @@ protected:
 public:
     // FADE chunk: G effect and sun glare values (read by SCStrike::updateGEffects)
     const std::vector<uint8_t> &fadeData() const { return FADE; }
+    // CKPT INFO: a 2-byte header and the five 29-byte view entries (front, left, right, rear, zoomed)
+    const std::vector<uint8_t> &infoData() const { return INFO; }
 
 protected:
     // Chunks du FORM CKPT ; Pacific Strike a les siens (PSCockpitDef).

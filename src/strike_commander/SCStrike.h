@@ -307,6 +307,10 @@ protected:
     virtual void keyThrottleUp();
     virtual void keyThrottleDown();
     virtual void keyFirePrimary();
+    virtual void keyFireGun();
+    virtual void keyFireMissile();
+    virtual void keyTargetClosest();
+    void fireFromStation(int station);
     virtual void keyToggleMouse();
     virtual void keyAutopilot();
     virtual void keyLandingGear();
@@ -425,6 +429,7 @@ public:
     virtual SCVirtualCockpit *createVirtualCockpit(SCCockpit *cockpit);
     virtual void firePrimary();
     virtual void selectNextWeapon();
+    Vector3D cockpitEye();
     void setCameraFront();
     void setCameraFollow(SCPlane *plane);
     void setCameraRLR();

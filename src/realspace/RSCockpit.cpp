@@ -58,8 +58,7 @@ void RSCockpit::parseCKPT(uint8_t* data, size_t size) {
 }
 
 void RSCockpit::parseINFO(uint8_t* data, size_t size) {
-    this->INFO = std::vector<uint8_t>(data, data + size);
-}
+    this->INFO = std::vector<uint8_t>(data, data + size);}
 void RSCockpit::parseARTP(uint8_t* data, size_t size) {
     uint8_t* data2 = (uint8_t*) malloc(size);
     memcpy(data2, data, size);

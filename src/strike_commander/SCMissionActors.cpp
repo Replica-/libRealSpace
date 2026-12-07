@@ -762,6 +762,12 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
         attacker != this && this->team_id == attacker->team_id) {
         this->mission->player_hit_friendly = true;
     }
+    // loc_A002 runs before the damage (sub_9D910 calls the pilot's +18h, then applies the hit with sub_6C0E0): a
+    // friendly AI hit by anything but the player's own weapons calls for help
+    if (this->plane != nullptr && this->brain != nullptr && this->mission != nullptr &&
+        this->mission->player != nullptr && attacker != this->mission->player && attacker != this) {
+        this->brain->hitCall(attacker);
+    }
     // an object whose DAMG is 0xFFFF never takes damage (STRIKE.EXE generic collide handler, def+3)
     if (this->plane == nullptr && this->object != nullptr && this->object->entity != nullptr &&
         this->object->entity->indestructible) {
@@ -789,6 +795,10 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
     }
     if (destroyed) {
         this->destroyedBy(attacker, weapon);
+    } else if (this->plane != nullptr && this->object->entity->debris_count > 1) {
+        // sub_9D910 loc_9DCF4: a hit an aircraft survives throws rand(DEBR count / 2) pieces
+        int pieces = std::rand() % (this->object->entity->debris_count / 2);
+        this->mission->spawnDebris(this->object->entity, this->plane->position, this->plane->worldVelocity(), pieces);
     }
 }
 
@@ -799,21 +809,28 @@ void SCMissionActors::destroyedBy(SCMissionActors *attacker, SCSimulatedObject *
         return;
     }
     {
-        // kill handler (raw 0xa5ff0): an AI pilot whose aircraft has an ejection seat (EJEC) bails out on a 30% roll
-        bool bails_out = this->plane != nullptr && this->object->entity->can_eject && std::rand() % 100 < 30;
+        // kill handler (raw 0xa5ff0, sub_9D770): first the JINF explode-at-once roll; an aircraft that blows up has
+        // no time to eject and its pilot says nothing
+        bool exploded = this->plane != nullptr && std::rand() % 100 < (int) this->object->entity->explode_chance;
+        // then, with an ejection seat (EJEC), the AI pilot bails out on a 30% roll (sub_54E4F(1Eh)) and says 09,
+        // else it says 0Ah; both through the talk gate (flag 0), which sub_CB45 turns into the enemy cries
+        bool bails_out = this->plane != nullptr && !exploded && this->object->entity->can_eject &&
+                         std::rand() % 100 < 30;
         if (bails_out) {
             this->pilot_ejected = true;
             printf("AI %s#%d bails out\n", this->actor_name.c_str(), this->actor_id);
             this->mission->spawnEjection(this->object->position, this->plane->worldVelocity(), this->plane->upAxis());
-            if (this->profile != nullptr && this->profile->radi.msgs.size() > 0) {
-                int r = std::rand() % 16;
-                if (r <= this->profile->ai.atrb.VB) {
-                    int message = std::rand() % 4;
-                    this->setMessage(23 + message); // Bail out messages
-                }
-            }
+        }
+        if (this->plane != nullptr && this->brain != nullptr && !exploded && this->mission->player != nullptr) {
+            this->brain->say(bails_out ? 9 : 0x0A);
         }
         this->object->alive = false;
+        // the kill handlers (sub_9D770 loc_9D8F5, sub_3863A) throw the model's DEBR count of pieces (sub_3844F)
+        {
+            Vector3D velocity = this->plane != nullptr ? this->plane->worldVelocity() : Vector3D(0.0f, 0.0f, 0.0f);
+            Vector3D position = this->plane != nullptr ? this->plane->position : this->object->position;
+            this->mission->spawnDebris(this->object->entity, position, velocity, this->object->entity->debris_count);
+        }
         if (this->object->entity->explos != nullptr) {
             SCExplosion *explosion = new SCExplosion(this->object->entity->explos->objct, this->object->position);
             this->mission->explosions.push_back(explosion);
@@ -823,9 +840,9 @@ void SCMissionActors::destroyedBy(SCMissionActors *attacker, SCSimulatedObject *
         this->mission->scoreKill(this, attacker, weapon);
         if (this->plane != nullptr) {
             attacker->plane_down += 1;
-            // kill handler (raw 0xa5ff0): on a roll under the JINF explode chance the aircraft blows up at once
-            // instead of falling, and its blast hits whatever is close
-            if (std::rand() % 100 < (int) this->object->entity->explode_chance) {
+            // kill handler (raw 0xa5ff0): on a roll under the JINF explode chance (rolled above) the aircraft blows up
+            // at once instead of falling, and its blast hits whatever is close
+            if (exploded) {
                 this->is_active = false;
                 this->explodeBlast(attacker);
             }
@@ -1461,20 +1478,21 @@ bool SCMissionActorsSwpn::inFiringArc(const Vector3D &to_target) {
 
 void SCMissionActorsSwpn::updateFire() {
     auto *data = this->object->entity->swpn_data;
-    if (data->weapons_round <= 0 || data->weapon_entity == nullptr) {
+    if (data->weapon_entity == nullptr) {
         this->target = nullptr;
         return;
     }
+    // loc_43491: the tick counter (sub_4FB46 on +5Bh, its 10-tick flag at +63h) runs before the reload test
     this->frames++;
     if (this->fire_delay > 0.0f) {
         this->fire_delay -= GameTimer::getInstance().getDeltaTime();
         return;
     }
-    // loc_43491: an enemy weapon that goes on to its target search raises byte_6E4C2
-    if (this->team_id == 255 && this->mission != nullptr) {
-        this->mission->enemy_ground_active = true;
-    }
     if (this->frames % 10 == 0) {
+        // loc_434BF: only the 10-tick search of an enemy weapon raises byte_6E4C2, whatever rounds it has left
+        if (this->team_id == 255 && this->mission != nullptr) {
+            this->mission->enemy_ground_active = true;
+        }
         SCMissionActors *previous = this->target;
         this->target = this->findTarget();
         if (this->target != previous) {
@@ -1502,6 +1520,10 @@ void SCMissionActorsSwpn::updateFire() {
                this->actor_id, this->target->actor_name.c_str(), distance, data->effective_range,
                asinf(to_target.y) * 180.0f / (float)M_PI);
         this->target = nullptr;
+        return;
+    }
+    // loc_436E5: an empty site keeps searching and tracking, it only stops firing
+    if (data->weapons_round <= 0) {
         return;
     }
     if (data->missile_launcher != 0) {

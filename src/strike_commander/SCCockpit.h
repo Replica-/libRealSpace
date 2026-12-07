@@ -70,6 +70,12 @@ public:
     // Alt+P pause on (SCStrike): the message timer stands still and RenderPauseBox draws "game paused"
     bool paused{false};
     void RenderPauseBox(FrameBuffer *fb);
+    // remake extra (not in STRIKE.EXE): top-right box with a wireframe outline of the selected target, seen with the
+    // player's orientation, and its name
+    void RenderTargetInset(FrameBuffer *fb);
+    // the pilot's eye for CKPT INFO view entry `entry` (0 front, 1 left, 2 right, 3 rear, 4 zoomed), as a world
+    // offset from the plane's position (sub_15155)
+    Vector3D eyeOffset(int entry) const;
     VGAPalette palette;
     RSCockpit* cockpit{nullptr};
     RSHud* hud{nullptr};
@@ -113,6 +119,9 @@ public:
     // 80) down to a eighth of it, starting at the maximum. Ground (key handler seg030:1303, constructor sub_8DD3D):
     // range in metres from AGRD INFO (max 18250 at "1x", min 578.75 at "32x"), starting at the maximum.
     int air_range_nm{0};
+    // sub_8DB90 (AARD loader): the working range starts at the shown range x 1852 x 2; the range keys (sub_1CF1F /
+    // sub_1CF64) recompute it without the doubling, so it holds until the first range key
+    bool air_range_doubled{true};
     float gnd_range{0.0f};
     int gnd_zoom{1};
     int airRadarMaxNm();

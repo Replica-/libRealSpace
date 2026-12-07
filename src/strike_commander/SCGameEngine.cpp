@@ -66,10 +66,39 @@ void applyVkbProfile() {
         }
         input.bindInput(action, InputBinding(InputType::JOYSTICK_AXIS, device, axis, scale));
     };
+    // stick buttons: VKB button N is SDL button N-1; bound in addition to what the action already has
+    auto bindButton = [&](InputAction action, int device, int button) {
+        input.registerAction(action);
+        InputBinding binding(InputType::JOYSTICK_BUTTON, device, button);
+        if (const std::vector<InputBinding> *existing = input.getBindings(action)) {
+            for (const InputBinding &b : *existing) {
+                if (b.type == binding.type && b.deviceId == binding.deviceId && b.code == binding.code) {
+                    return;
+                }
+            }
+        }
+        input.bindInput(action, binding);
+        // a FIRE WEAPON binding on the same button would fire the selected store as well
+        InputAction fire = CreateAction(InputAction::SIM_START, SimActionOfst::FIRE_PRIMARY);
+        if (action != fire) {
+            if (const std::vector<InputBinding> *fb = input.getBindings(fire)) {
+                const std::vector<InputBinding> copy = *fb;
+                for (const InputBinding &b : copy) {
+                    if (b.type == binding.type && b.deviceId == binding.deviceId && b.code == binding.code) {
+                        input.unbindInput(fire, b);
+                    }
+                }
+            }
+        }
+    };
     if (gunfighter >= 0) {
         bindAxis(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_X), gunfighter, 0, 1.0f);
         bindAxis(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_Y), gunfighter, 1, -1.0f);
-        printf("[menu] VKB Gunfighter (joystick %d): roll axis 0, pitch axis 1\n", gunfighter + 1);
+        bindButton(CreateAction(InputAction::SIM_START, SimActionOfst::FIRE_GUN), gunfighter, 0);
+        bindButton(CreateAction(InputAction::SIM_START, SimActionOfst::FIRE_MISSILE), gunfighter, 1);
+        bindButton(CreateAction(InputAction::SIM_START, SimActionOfst::TARGET_CLOSEST), gunfighter, 2);
+        printf("[menu] VKB Gunfighter (joystick %d): roll axis 0, pitch axis 1, button 1 gun, button 2 missile, "
+               "button 3 nearest target\n", gunfighter + 1);
     }
     if (gladiator >= 0) {
         bindAxis(gamemenu::ACTION_THROTTLE_AXIS, gladiator, 1, -1.0f);

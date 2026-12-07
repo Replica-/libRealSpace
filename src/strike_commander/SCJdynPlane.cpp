@@ -513,6 +513,9 @@ void SCJdynPlane::checkStatus() {
             this->takeoff = true;
             this->landed = false;
         }
+        if (this->y - this->groundlevel > 300.0f) {
+            this->flown_high = true;  // sub_53586 +19h
+        }
         if (this->on_ground) {
             this->Cdp = 0.015f;
             this->min_throttle = 0;
@@ -558,7 +561,7 @@ void SCJdynPlane::checkStatus() {
                 this->vy = 0.0f;
                 this->vz = 0.0f;
                 this->airspeed = 0;
-                if (this->takeoff) {
+                if (this->takeoff && this->flown_high) {
                     this->landed = true;
                 }
             }

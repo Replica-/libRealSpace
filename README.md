@@ -62,7 +62,8 @@ success (13B and 14B never do; the campaign never tests them), and a search of t
 - Wingman orders: FOLLOW / DESTROY_T / DEF_T end when their object is gone; radio "attack my target" and "go home" use
   the original discipline tests. The AC order is its own order (it ran as DEFEND_AREA).
 - Radio messages use the original 8-slot queue and the separate cockpit text slot with the original durations; a
-  damaged RADIO shows and plays nothing; wingman reactions and the comm menu filter follow the original.
+  damaged RADIO shows and plays nothing; wingman reactions and the comm menu filter follow the original. Wingmen now
+  call out hits, ground fire and threats on the player's six, and shot-down enemies cry out, as in the original.
 - Ground vehicles (tanks, trucks, jeeps) now move: they had no AI brain before. AI ground attacks have the 2 s lifetime.
 - AI pilots bail out on the original's 30% roll, on an ejection seat and a parachute.
 
@@ -130,7 +131,9 @@ success (13B and 14B never do; the campaign never tests them), and a search of t
 19. AI pilots bail out on a 30% roll, with a seat and a parachute.
 20. Radio queue (8 slots) and the cockpit text slot, with the original durations.
 21. Damaged RADIO shows and plays nothing.
-22. Wingman reactions (0Fh, 0Ch, 0Bh, 0Dh) and the comm menu filter.
+22. Wingman reactions (0Fh, 0Ch, 0Bh, 0Dh) and the comm menu filter; hit calls (06 / 07, 13h ground fire),
+    "Watch your six" (10h) and the follow-up "I'll deal with this one" (12h); death calls (09 / 0Ah) and the generic
+    enemy voice's cries (17h-1Bh); no ejection without a seat.
 23. Ground vehicles (GRND) get a brain and move; AI ground attack has its 2 s lifetime.
 24. AI aircraft against ground objects; ground-avoid reflex; dead-leader formation; formation NaN.
 
@@ -173,6 +176,34 @@ success (13B and 14B never do; the campaign never tests them), and a search of t
 *Engine*
 53. The random generator is seeded once instead of at every kill.
 54. Crash and exit fixes; headless window really hidden.
+
+*Gun aim, sights and debris*
+55. The AI leads its gun shots with the original gun predict (loc_4D770) in its gun snap, fire test and steering; AI gun rounds now hit.
+56. Gun rounds leave along the nose at the TRCR muzzle speed and jitter plus the shooter's speed, with no invented spread.
+57. LCOS pipper from the same predict (it showed no lead before); STRF pipper from the gun or rocket pod ground predict (PODR speed now read).
+58. Debris (DEBR): pieces thrown on kills and on hits an aircraft survives, with their lifetime and smoke trails.
+59. Tracers drawn with their APPR TRCR palette colours and the original's length.
+60. The AI's aim line follows the selected station (gun predict for the gun, the nose for a missile).
+61. A stop on the ground ends the flight only after the aircraft has been above 300 m.
+62. The air radar starts at twice the shown range until the first range key, as the original does. Single-target track (K) uses the original's auto-ranged B-scope, not a centred plan view.
+63. Gun rounds leave from the F-16's left gun port (HPTS station point).
+64. The HUD target marker uses the original TARG shapes: a square on the target, an X at the HUD edge when off the HUD.
+65. Single-target track shows the original's data block (altitude, heading, speed, aspect) and a diamond on the target.
+66. The air radar draws the original background (scales and attitude line); the aircraft symbol is only for the 360 radar.
+67. MFD screens are cleared to the original's dark green (palette D9h), not grey.
+68. The cockpit camera sits at the pilot's eye from the cockpit data (7.9 forward, 1.6 up), not at the aircraft's centre. The gun stream now comes in from the lower left of the HUD, as in the original.
+69. Gun tracers are drawn as true 3D segments, one original frame (1/32 s) long, starting at the gun port.
+
+Remake extras (not in the original):
+- A top-right box shows a wireframe outline of the selected target and its name.
+- VKB Gunfighter: button 1 fires the gun and button 2 fires an air-to-air missile, whatever store is selected; button 3 targets the closest enemy (T steps to the next farther one). FIRE GUN, FIRE MISSILE and TARGET CLOSEST can also be bound in CONTROLS.
+
+### Running the original for comparison
+`scripts/run_original.ps1` runs the original STRIKE.EXE (GOG CD edition) headless under DOSBox, straight into a mission. It plays a script of timed key presses and saves screenshots or video:
+```powershell
+.\scripts\run_original.ps1 -Mission MISN-1A -Script keys.txt -OutDir shots
+```
+Script lines are `<ms> key <keys>`, `<ms> down <key>`, `<ms> up <key>`, `<ms> shot <name>`, `<ms> video [name]` and `<ms> quit`. Use `-Visible` to show the DOSBox window.
 
 ### Testing tools
 - `campaign_check`: headless campaign and mission checker (`--mission MISN-XX --strike`), no window.
@@ -236,9 +267,8 @@ Run the tests headless and silent: `SDL_AUDIODRIVER=dummy`, and the debugger's `
 ### Accuracy against the original
 
 The flight model, AI, collisions, weapons and mission scripts are checked against a disassembly of the original `STRIKE.EXE`
-(`doc/decomp`). Recent work: the terrain patch limit that keeps wingmen from crashing into distant hills, the original's
-collision part test for bombs (box, sphere and line parts, tilted vehicles, the bomb's own orientation) and its collision
-broad phase. Each change is checked with `campaign_check`, which flies the campaign's missions without a window.
+(`doc/decomp`). Recent work: the original gun predict, which gives the AI its gun lead and drives the LCOS and STRF
+pippers; gun rounds launched as the original does; and debris thrown by destroyed and damaged objects. Each change is checked with `campaign_check`, which flies the campaign's missions without a window.
 
 ### Options and graphics
 

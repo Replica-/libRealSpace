@@ -19,6 +19,7 @@ protected:
     RSMixer &Mixer = RSMixer::getInstance();
     float missile_roll{0.0f};
 public:
+    size_t smokeParticleCount() const { return this->smoke_set.getParticles().size(); }
     bool is_simulated{false};
     bool guidance{true};
     bool no_gravity{true};
@@ -87,6 +88,12 @@ public:
     bool durd_started{false};
     bool durd_phase2{false};
     float flight_time{0.0f};   // seconds since release (bomb arming timer, DATA byte 1)
+    // a gun round is drawn once where it was fired before its first move (see Simulate)
+    bool tracer_launch_frame{true};
+    // debug (SC_ROUNDLOG=1): an AI gun round's closest approach to its shooter's target, printed when it ends
+    SCMissionActors *round_target{nullptr};
+    float round_min{1e9f};
+    bool round_logged{false};
     float durd_time{0.0f};
     float durd_t1{0.0f};
     float durd_ah{0.0f};
@@ -117,6 +124,14 @@ public:
     float lifetime_left{0.0f};
     void Simulate(int tps);
     int seekerSignature(int aspec);
+};
+
+// DEBR piece (debris model vtable 23CCh, instance 2F9Eh, update loc_4BA94): the generic gravity/drag dynamics of its
+// DYNM, removed when its INFO lifetime has run out or when the dynamics stop it on the ground (sub_3CF1D)
+class DebrisSimulatedObject : public AgravSimulatedObject {
+public:
+    void Simulate(int tps);
+    void Render();
 };
 
 class GuidedBombSimulatedObject : public SCSimulatedObject {
