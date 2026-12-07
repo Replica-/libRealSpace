@@ -3047,10 +3047,30 @@ void SCStrike::runFrame(void) {
         }
         }
     }
+    // projection of this frame: the cockpit views take their FOV and centre from CKPT INFO, the director's cameras
+    // (CHASE/TARGET/ROTA/COMP) their file FOV, centred (their CAMR viewport is the whole 320x200 screen); other
+    // views keep the engine's own
+    this->proj_offset_x = 0.0f;
+    this->proj_offset_y = this->verticalOffset;
     if (this->camera_mode == View::CAM_DIRECTOR) {
-        // Vue pilotée par le directeur de caméra (CHASE/TARGET/ROTA/COMP) :
-        // le FOV vient du fichier (RSCameraDef::fov), pas du zoom cockpit.
-        Renderer.camera.fovy = this->current_mission->camera_director->fov();
+        SCCameraDirector *director = this->current_mission->camera_director;
+        RSCameraType type = director->activeCameraType();
+        if (type == RSCameraType::RSCAM_CHAS || type == RSCameraType::RSCAM_TARG || type == RSCameraType::RSCAM_ROTA) {
+            Renderer.camera.fovy = SCCockpit::fovyFromHalfAngle(director->fov());
+            this->proj_offset_y = 0.0f;
+        } else {
+            // the camera sequences (STARTCAM...) carry no file FOV: the engine's own 45, as before
+            Renderer.camera.fovy = director->fov();
+        }
+        Renderer.camera.update();
+    } else if (this->cockpit != nullptr && (this->camera_mode == View::FRONT || this->camera_mode == View::LEFT ||
+                                            this->camera_mode == View::RIGHT || this->camera_mode == View::REAR)) {
+        int entry = this->camera_mode == View::LEFT    ? 1
+                    : this->camera_mode == View::RIGHT ? 2
+                    : this->camera_mode == View::REAR  ? 3
+                    : this->zoom_cockpit               ? 4
+                                                       : 0;
+        this->cockpit->viewProjection(entry, Renderer.camera.fovy, this->proj_offset_x, this->proj_offset_y);
         Renderer.camera.update();
     } else if (this->zoom_cockpit) {
         Renderer.camera.fovy = 30.0f;
@@ -3599,14 +3619,43 @@ void SCStrike::runFrame(void) {
         return;
     }
 
-    renderScene(Renderer.width, Renderer.height, verticalOffset, false);
+    Renderer.projOffsetX = this->proj_offset_x;
+    renderScene(Renderer.width, Renderer.height, this->proj_offset_y, false);
+    Renderer.projOffsetX = 0.0f;
     this->afterFrameRendered();
     this->renderGEffects();
     if (this->flight_options != nullptr && this->flight_options->is_open) {
         this->renderFlightOptions();
     } else if (this->pause_simu && this->cockpit != nullptr) {
         this->renderPauseBox();
+    } else {
+        this->renderViewLabel();
     }
+}
+
+// sub_14795 in the outside views: the cockpit text ("Chase Plane"...) as a plaque at the bottom of the view. The
+// cockpit views show it in their own message bar (SCCockpit::RenderCommMessages).
+void SCStrike::renderViewLabel() {
+    if (this->cockpit == nullptr || this->current_mission == nullptr || !this->current_mission->cockpit_text_active) {
+        return;
+    }
+    bool outside = this->camera_mode == View::CAM_DIRECTOR || this->camera_mode == View::FOLLOW ||
+                   this->camera_mode == View::MISSILE_CAM || this->camera_mode == View::OBJECT;
+    if (!outside) {
+        return;
+    }
+    bool upscale = VGA.upscale;
+    bool wide_screen = VGA.wide_screen;
+    VGA.upscale = false;
+    VGA.wide_screen = false;
+    VGA.activate();
+    VGA.setPalette(&this->cockpit->palette);
+    FrameBuffer *fb = VGA.getFrameBuffer();
+    fb->clear();
+    this->cockpit->RenderViewLabel(fb, this->current_mission->cockpit_text);
+    VGA.vSync();
+    VGA.upscale = upscale;
+    VGA.wide_screen = wide_screen;
 }
 
 // Alt+P (sub_4FBF1): "game paused" over the frozen view, in every view (drawn into the view buffer word_70E62)

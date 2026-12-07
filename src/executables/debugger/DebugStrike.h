@@ -109,4 +109,8 @@ public:
     bool hold_point_set{false};
     Vector3D hold_point{0.0f, 0.0f, 0.0f};
     void autotestTick();
+    // the nav map runs as its own activity over the flight: the debugger's map keeps the script going while it is
+    // open ("map" opens it, "map" again closes it)
+    class DebugNavMap *open_map{nullptr};
+    void keyShowNavMap() override;
 };

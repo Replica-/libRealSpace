@@ -75,8 +75,8 @@ bool SCCockpit::project_to_screen(Vector3D coord, int &Xout, int &Yout) {
         float x = result.x / result.w;
         float y = result.y / result.w;
 
-        Xout = (int)((x + 1.0f) * 160.0f);
-        Yout = (int)((1.0f - y - 0.45f) * 100.0f) - 1;
+        Xout = (int)((x + this->hud_offset_x + 1.0f) * 160.0f);
+        Yout = (int)((1.0f - y - this->hud_offset_y) * 100.0f) - 1;
         return true;
     }
     return false;
@@ -254,6 +254,41 @@ Vector3D SCCockpit::eyeOffset(int entry) const {
     Vector3D up_axis(m.v[1][0], m.v[1][1], m.v[1][2]);
     Vector3D nose_axis(-m.v[2][0], -m.v[2][1], -m.v[2][2]);
     return right_axis * lateral + up_axis * up + nose_axis * ahead;
+}
+
+// The view FOV of the original's files (CKPT INFO view entries, CAMR records) is the horizontal half-angle of the
+// 320x200 picture: the F-16 cockpit's 40 gives a focal of 160 / tan 40 = 191 pixels, and the original's pitch
+// ladder (10 degrees = 34 pixels on STRIKE.EXE's own screenshot) measures 193. The engine took the value as its
+// vertical FOV (45 and 30 were hardcoded for the cockpit), so every view was zoomed in about 1.3 times.
+float SCCockpit::fovyFromHalfAngle(float half_angle) {
+    float t = tanf(half_angle * (float) M_PI / 180.0f) * 100.0f / 160.0f;
+    return 2.0f * atanf(t) * 180.0f / (float) M_PI;
+}
+
+// CKPT INFO view entry (29 bytes after a 2-byte header): +1 word, the FOV (horizontal half-angle); +7 / +9 words, the
+// projection centre on the 320x200 screen. F-16: front (160,46), left and right (160,70), rear (130,100), zoomed
+// (160,62) with FOV 30. The engine centred every view at y=55 (a 0.45 offset).
+void SCCockpit::viewProjection(int entry, float &fovy, float &offset_x, float &offset_y) const {
+    fovy = entry == 4 ? 30.0f : 45.0f;
+    offset_x = 0.0f;
+    offset_y = 0.45f;
+    if (this->cockpit == nullptr || entry < 0 || entry > 4) {
+        return;
+    }
+    const std::vector<uint8_t> &info = this->cockpit->infoData();
+    size_t base = 2 + (size_t) entry * 29;
+    if (info.size() < base + 11) {
+        return;
+    }
+    auto u16 = [&info](size_t p) { return (int) (int16_t) ((uint16_t) info[p] | ((uint16_t) info[p + 1] << 8)); };
+    int half_angle = u16(base + 1);
+    int cx = u16(base + 7);
+    int cy = u16(base + 9);
+    if (half_angle > 0 && half_angle < 90) {
+        fovy = fovyFromHalfAngle((float) half_angle);
+    }
+    offset_x = (float) (cx - 160) / 160.0f;
+    offset_y = (float) (100 - cy) / 100.0f;
 }
 
 void SCCockpit::RenderMFDS(Point2D mfds, FrameBuffer *fb = nullptr) {
@@ -2125,11 +2160,9 @@ void SCCockpit::Update() {
         -tenthOfDegreeToRad(this->player_plane->azimuthf),
         -tenthOfDegreeToRad(this->player_plane->twist)
     );
-    if (this->face == CockpitFace::CP_FRONT) {
-        this->cockpit_camera.fovy = 45.0f;
-    } else if (this->face == CockpitFace::CP_BIG) {
-        this->cockpit_camera.fovy = 30.0f;
-    }
+    // the HUD projects with the view's own FOV and centre, as the 3D picture under it is drawn
+    this->viewProjection(this->face == CockpitFace::CP_BIG ? 4 : 0, this->cockpit_camera.fovy, this->hud_offset_x,
+                         this->hud_offset_y);
     this->cockpit_camera.update();
 
 }
@@ -2448,6 +2481,30 @@ void SCCockpit::RenderPauseBox(FrameBuffer *fb) {
     int font_h = probe != nullptr ? probe->GetHeight() : 5;
     Point2D text_pos = {0, (bar->GetHeight() - font_h) / 2 - 1};
     fb->printText(fnt, &text_pos, (char *)text, 0, 0, (uint32_t)strlen(text), 1, 2, TEXT_JUSTIFY_CENTER, 320);
+}
+
+// sub_14795: in the outside views the cockpit text (word_72A94: "Chase Plane", "Flaps OFF"...) is a plaque centred
+// across the bottom of the view, on PLAQ shape 0 (96x13). STRIKE.EXE's own screenshots (MISN-1A, F2 then F) show
+// it at x 112..207, y 177..189, the text centred on it. Its bold face is not one of the PLAQ fonts as the engine
+// loads them (font 0 is too wide for the plate), so the second, smaller one is used.
+void SCCockpit::RenderViewLabel(FrameBuffer *fb, const std::string &label) {
+    if (fb == nullptr || label.empty() || this->cockpit == nullptr || this->cockpit->PLAQ.fonts.empty()) {
+        return;
+    }
+    RLEShape *plate = this->cockpit->PLAQ.shapes.GetShape(0);
+    RSFont *fnt = this->cockpit->PLAQ.fonts.size() > 1 ? this->cockpit->PLAQ.fonts[1].font : this->cockpit->PLAQ.fonts[0].font;
+    if (plate == nullptr || fnt == nullptr) {
+        return;
+    }
+    Point2D plate_pos = {(320 - plate->GetWidth()) / 2, 177};
+    plate->SetPosition(&plate_pos);
+    fb->drawShape(plate);
+    RLEShape *probe = fnt->GetShapeForChar('A');
+    int font_h = probe != nullptr ? probe->GetHeight() : 5;
+    std::string text = label;
+    std::transform(text.begin(), text.end(), text.begin(), ::toupper);
+    Point2D text_pos = {0, plate_pos.y + (plate->GetHeight() - font_h) / 2 - 1};
+    fb->printText(fnt, &text_pos, (char *) text.c_str(), 0, 0, (uint32_t) text.size(), 1, 2, TEXT_JUSTIFY_CENTER, 320);
 }
 
 // Remake extra, not in STRIKE.EXE: a box in the top-right corner with a wireframe outline of the selected target (its

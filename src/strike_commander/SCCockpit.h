@@ -70,12 +70,21 @@ public:
     // Alt+P pause on (SCStrike): the message timer stands still and RenderPauseBox draws "game paused"
     bool paused{false};
     void RenderPauseBox(FrameBuffer *fb);
+    void RenderViewLabel(FrameBuffer *fb, const std::string &label);
     // remake extra (not in STRIKE.EXE): top-right box with a wireframe outline of the selected target, seen with the
     // player's orientation, and its name
     void RenderTargetInset(FrameBuffer *fb);
     // the pilot's eye for CKPT INFO view entry `entry` (0 front, 1 left, 2 right, 3 rear, 4 zoomed), as a world
     // offset from the plane's position (sub_15155)
     Vector3D eyeOffset(int entry) const;
+    float hud_offset_x{0.0f};
+    float hud_offset_y{0.45f};
+    // the 3D projection of CKPT INFO view entry `entry`: vertical FOV for the engine camera and the projection
+    // centre as an offset in normalised device coordinates (the original's centre is (160,46) for the front view)
+    void viewProjection(int entry, float &fovy, float &offset_x, float &offset_y) const;
+    // a FOV of the original's files (the horizontal half-angle on the 320x200 screen, degrees) as the engine's
+    // vertical FOV for a 320x200 picture
+    static float fovyFromHalfAngle(float half_angle);
     VGAPalette palette;
     RSCockpit* cockpit{nullptr};
     RSHud* hud{nullptr};

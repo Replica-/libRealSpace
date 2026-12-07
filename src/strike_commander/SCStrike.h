@@ -136,6 +136,7 @@ protected:
     void closeFlightOptions();
     void renderFlightOptions();
     void renderPauseBox();
+    void renderViewLabel();
     /**
      * @brief The main game camera
      */
@@ -395,6 +396,9 @@ public:
     /** GAMEPLAY / SOUND pages of the ESC menu: the flight in progress takes over the changed flight options. */
     void applyOptions() { this->applyGameOptions(); }
     float verticalOffset{0.45f};
+    // the projection centre of this frame's view, as an offset in normalised device coordinates
+    float proj_offset_x{0.0f};
+    float proj_offset_y{0.45f};
     // Chunk PLYR d'OP2MISN.IFF : chargement choisi par le joueur (départ par l'écran d'armement).
     bool player_loadout{false};
     /**

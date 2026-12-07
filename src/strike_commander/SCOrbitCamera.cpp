@@ -31,9 +31,16 @@
 // pour une caméra qui vise/recule différemment (cf. SCTargetCamera) — pas de
 // branche `if` ici, la classe de base reste fermée.
 
+// The subject's size (+20h of the object, read by sub_85878 and loc_1493A) is its EXTE radius: the original's chase
+// camera stands 2 x 16.73 behind the F-16, about 36 measured on STRIKE.EXE's own screenshots, on the runway and in
+// flight. The bounding-box diagonal used before (37.5 for the F-16) put it 75 behind. Models without EXTE keep half
+// the diagonal.
 static float boundingSize(RSEntity *entity) {
     if (entity == nullptr) {
         return 30.0f;
+    }
+    if (entity->exte_radius > 0.0f) {
+        return entity->exte_radius;
     }
     BoudingBox *bb = entity->GetBoudingBpx();
     if (bb == nullptr) {
@@ -42,7 +49,7 @@ static float boundingSize(RSEntity *entity) {
     float sizeX = bb->max.x - bb->min.x;
     float sizeY = bb->max.y - bb->min.y;
     float sizeZ = bb->max.z - bb->min.z;
-    return sqrt(sizeX * sizeX + sizeY * sizeY + sizeZ * sizeZ);
+    return sqrt(sizeX * sizeX + sizeY * sizeY + sizeZ * sizeZ) * 0.5f;
 }
 
 RSEntity *SCOrbitCamera::actorEntity(SCMissionActors *actor) {
@@ -106,6 +113,30 @@ const RSCameraDef &SCOrbitCamera::definition() const {
     return *this->def;
 }
 
+void SCOrbitCamera::liftAboveGround(const Vector3D &subjectPos, Vector3D &camPos) const {
+    if (this->subject == nullptr || this->subject->mission == nullptr || this->subject->mission->area == nullptr) {
+        return;
+    }
+    // measured on the original's F2 view on the runway: the camera 13.7 above the jet standing on the ground (the
+    // exact rule of sub_2E0B1 is not decoded)
+    const float clearance = 14.0f;
+    float ground = this->subject->mission->area->getY(camPos.x, camPos.z);
+    float min_y = ground + clearance;
+    if (camPos.y >= min_y) {
+        return;
+    }
+    Vector3D offset = camPos - subjectPos;
+    float length = offset.Length();
+    float up = min_y - subjectPos.y;
+    float horizontal = sqrtf(offset.x * offset.x + offset.z * offset.z);
+    if (up >= length || horizontal < 0.001f) {
+        camPos.y = min_y;
+        return;
+    }
+    float keep = sqrtf(length * length - up * up) / horizontal;
+    camPos = {subjectPos.x + offset.x * keep, min_y, subjectPos.z + offset.z * keep};
+}
+
 Vector3D SCOrbitCamera::aimPosition(const Vector3D &subjectPos) const {
     return subjectPos;
 }
@@ -165,6 +196,7 @@ void SCOrbitCamera::tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3
     // à cette méthode (cf. SCRotaCamera::tick).
     Vector3D axis       = this->backwardAxis(subjectPos);
     Vector3D desiredPos = subjectPos - axis * this->dist;
+    this->liftAboveGround(subjectPos, desiredPos);
 
     // Lissage ASM : pos += (cible - pos) / 4 PAR FRAME. Mis à l'échelle du dt
     // réel (référence 25 fps, cf. CAMERA_SYSTEM.md §6.3) pour rester correct

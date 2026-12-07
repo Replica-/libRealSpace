@@ -51,6 +51,9 @@ protected:
     // Point de visée (lookAt) — défaut : le sujet lui-même (CHASE/ROTA).
     // SCTargetCamera la redéfinit pour viser un acteur distinct.
     virtual Vector3D aimPosition(const Vector3D &subjectPos) const;
+    // sub_2E08B / sub_2E0B1: a camera point under the terrain clearance is raised, its offset from the subject
+    // turned up so the distance stays the same
+    void liftAboveGround(const Vector3D &subjectPos, Vector3D &camPos) const;
 
     // Axe de recul (direction dans laquelle la caméra s'éloigne du sujet) —
     // défaut : le nez du sujet (CHASE/ROTA), tourné par `orbit`.

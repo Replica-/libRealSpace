@@ -193,6 +193,10 @@ success (13B and 14B never do; the campaign never tests them), and a search of t
 67. MFD screens are cleared to the original's dark green (palette D9h), not grey.
 68. The cockpit camera sits at the pilot's eye from the cockpit data (7.9 forward, 1.6 up), not at the aircraft's centre. The gun stream now comes in from the lower left of the HUD, as in the original.
 69. Gun tracers are drawn as true 3D segments, one original frame (1/32 s) long, starting at the gun port.
+70. View FOVs follow the original's files: the FOV number is the horizontal half-angle, so the cockpit is 55° vertical (not 45°), and the views are no longer zoomed in.
+71. Each cockpit view uses its own projection centre from the cockpit data, so the side and rear views put the horizon where the original does.
+72. The chase view (F2) sits at the original's distance (twice the jet's collision radius), lifts above the runway and looks ahead of the jet as the original does.
+73. Outside views show the view label ("CHASE PLANE"...) as a small plaque at the bottom, as the original does.
 
 Remake extras (not in the original):
 - A top-right box shows a wireframe outline of the selected target and its name.
@@ -209,6 +213,7 @@ Script lines are `<ms> key <keys>`, `<ms> down <key>`, `<ms> up <key>`, `<ms> sh
 - `campaign_check`: headless campaign and mission checker (`--mission MISN-XX --strike`), no window.
 - `menu_check`: headless test of the ESC menu with screenshots (hidden window, dummy audio).
 - Run tests silent: `SDL_AUDIODRIVER=dummy`, and the debugger's `--headless` switch.
+- Debugger scripts (`--autotest SCRIPT MISSION`) can open the nav map with `map` (and close it with `map` again) and keep running while it is shown; `actors` logs every aircraft's position, heading and speed; `f1`..`f5` select the views.
 
 ---
 

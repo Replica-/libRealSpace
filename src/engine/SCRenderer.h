@@ -91,6 +91,7 @@ protected:
 public:
     Camera camera;
     float verticalOffset{0.45f};
+    float projOffsetX{0.0f};   // horizontal shift of the projection centre (NDC), e.g. the rear cockpit view
     float fov{45.0f};
     int max_view_distance{160000};
     bool show_fog{true};

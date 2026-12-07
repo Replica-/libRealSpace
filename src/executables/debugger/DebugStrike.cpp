@@ -112,6 +112,41 @@ void DebugStrike::runFrame(void) {
     this->autotestTick();
 }
 
+// The game's nav map, which also runs the autotest script while it is open (the flight's own frame, which
+// normally runs it, is paused under the map)
+class DebugNavMap : public SCNavMap {
+public:
+    DebugStrike *strike{nullptr};
+    ~DebugNavMap() {
+        if (this->strike != nullptr && this->strike->open_map == this) {
+            this->strike->open_map = nullptr;
+        }
+    }
+    void runFrame(void) override {
+        SCNavMap::runFrame();
+        if (this->strike != nullptr && this->isRunning()) {
+            this->strike->autotestTick();
+        }
+    }
+};
+
+void DebugStrike::keyShowNavMap() {
+    if (this->open_map != nullptr) {
+        this->open_map->stop();
+        this->open_map = nullptr;
+        return;
+    }
+    DebugNavMap *nav_screen = new DebugNavMap();
+    nav_screen->init();
+    nav_screen->SetName((char *) this->current_mission->world->tera.c_str());
+    nav_screen->mission = this->current_mission;
+    nav_screen->missionObj = this->current_mission->mission;
+    nav_screen->current_nav_point = &this->nav_point_id;
+    nav_screen->strike = this;
+    this->open_map = nav_screen;
+    Game->addActivity(nav_screen);
+}
+
 // Scripted test (debugger --autotest SCRIPT MISSION). Each script line is "FRAME COMMAND [ARG]":
 //   t / ctrl_t / alt_t : the target key with that modifier      zin / zout : radar range keys
 //   radar : radar MFD on/off      gnd : air/ground radar          weapon : next weapon (opens the MFD first)
@@ -627,12 +662,17 @@ void DebugStrike::autotestTick() {
             this->keyViewCockpit();
         } else if (cmd == "front") {
             this->keyLookForward();
-            this->zoom_cockpit = false;        } else if (cmd == "f1") {
+            this->zoom_cockpit = false;
+        } else if (cmd == "f1") {
             this->keyLookForward();
         } else if (cmd == "f2") {
             this->keyViewBehind();
         } else if (cmd == "f3") {
             this->keyLookLeft();
+        } else if (cmd == "f4") {
+            this->keyLookRight();
+        } else if (cmd == "map") {
+            this->keyShowNavMap();
         } else if (cmd == "f5") {
             this->keyLookBehind();
         } else if (cmd == "f7") {
@@ -1107,6 +1147,18 @@ void DebugStrike::autotestTick() {
             fflush(log);
             last_ticks = now;
             last_frame = this->autotest_frame;
+        } else if (cmd == "actors" && log != nullptr) {
+            // actors: every aircraft's position, heading, speed and throttle
+            for (auto actor : this->current_mission->actors) {
+                if (actor->plane == nullptr) {
+                    continue;
+                }
+                SCPlane *p = actor->plane;
+                fprintf(log, "frame %d: %s#%d team %d pos %.1f %.1f %.1f heading %.1f speed %d throttle %d gear %d%s\n",
+                        this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, actor->team_id, p->x, p->y,
+                        p->z, 360.0f - p->azimuthf / 10.0f, p->airspeed, p->GetThrottle(), p->GetWheel(),
+                        p == this->player_plane ? " PLAYER" : "");
+            }
         } else if (cmd == "alive" && log != nullptr) {
             fprintf(log, "frame %d: player alive %d crashed %d blown_up %d\n", this->autotest_frame,
                     this->current_mission->player->object->alive ? 1 : 0, this->player_plane->crached ? 1 : 0,

@@ -16,4 +16,5 @@ public:
 protected:
     const char *debugLabel() const override;
     bool debugEnabled() const override;
+    Vector3D aimPosition(const Vector3D &subjectPos) const override;
 };
