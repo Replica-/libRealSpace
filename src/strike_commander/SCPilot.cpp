@@ -490,7 +490,7 @@ void SCPilot::runAutopilot(float dt) {
     float roll_step = this->plane->object->entity->jdyn->max_turn_rate_dps * dt;
     roll_deg += (std::clamp)(roll_target - roll_deg, -roll_step, roll_step);
 
-    float floor = this->plane->groundlevel + 250.0f;
+    float floor = this->actor->mission->aiGroundHeight(this->plane->position) + 250.0f;
     float target_y = P.y;
     if (target_y < floor) {
         target_y = own.y < floor ? floor : own.y;

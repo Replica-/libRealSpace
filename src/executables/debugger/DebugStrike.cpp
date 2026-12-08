@@ -130,6 +130,18 @@ public:
     }
 };
 
+void DebugStrike::afterInput() {
+    SCStrike::afterInput();
+    if (this->stick_frames > 0 && this->player_plane != nullptr) {
+        this->stick_frames--;
+        if (this->stick_dir > 0) {
+            this->keyPitchDown();
+        } else {
+            this->keyPitchUp();
+        }
+    }
+}
+
 void DebugStrike::keyShowNavMap() {
     if (this->open_map != nullptr) {
         this->open_map->stop();
@@ -1228,6 +1240,39 @@ void DebugStrike::autotestTick() {
                 }
                 fprintf(log, "\n");
             }
+        } else if (cmd == "avg" && log != nullptr) {
+            // avg: the terrain's per-block AVG heights (PAK entry 6), row by row
+            for (int i = 0; i < BLOCKS_PER_MAP; i++) {
+                fprintf(log, "%.0f%c", this->current_mission->area->elevation[i],
+                        (i + 1) % BLOCK_PER_MAP_SIDE == 0 ? '\n' : ' ');
+            }
+        } else if (cmd == "ground" && log != nullptr) {
+            // ground: each aircraft's altitude, its groundlevel field and the terrain height under it
+            for (auto actor : this->current_mission->actors) {
+                if (actor->plane != nullptr && actor->is_active) {
+                    int centre = BLOCK_WIDTH * BLOCK_PER_MAP_SIDE_DIV_2;
+                    int bx = (int) (actor->plane->x + centre) / BLOCK_WIDTH;
+                    int bz = (int) (actor->plane->z + centre) / BLOCK_WIDTH;
+                    int block = bz * BLOCK_PER_MAP_SIDE + bx;
+                    float avg = block >= 0 && block < BLOCKS_PER_MAP ? this->current_mission->area->elevation[block] : -1.0f;
+                    fprintf(log, "frame %d: %s#%d alt %.0f groundlevel %.0f terrain %.0f block %d avg %.0f\n",
+                            this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, actor->plane->y,
+                            actor->plane->groundlevel, this->current_mission->area->getY(actor->plane->x, actor->plane->z),
+                            block, avg);
+                }
+            }
+        } else if (cmd == "forces" && log != nullptr) {
+            // forces: the player's drag and thrust terms (SCJetpPlane)
+            auto jet = dynamic_cast<SCJetpPlane *>(this->player_plane);
+            if (jet != nullptr) {
+                float v = jet->velocity.Length();
+                fprintf(log, "frame %d: forces alt %.0f v %.1f rho %.3f q %.0f alpha %.2f ae %.2f beta %.2f k %.5f par %.4f "
+                             "Cd %.4f drag %.0f thrust %.0f lapse %.3f mass %.0f throttle %d\n",
+                        this->autotest_frame, jet->y, v, jet->airDensity(jet->y), jet->dynamic_pressure, jet->alpha_deg,
+                        jet->alpha_eff_deg, jet->beta_deg, jet->induced_drag_k, jet->parasite_drag, jet->Cd,
+                        jet->drag_force, jet->thrust_vector.Length(), jet->altitudeLapseFraction(jet->y), jet->mass_kg,
+                        jet->GetThrottle());
+            }
         } else if (cmd == "mass" && log != nullptr) {
             // mass: every aircraft's total mass, empty mass and fuel (flight model SCJetpPlane)
             for (auto actor : this->current_mission->actors) {
@@ -1254,6 +1299,10 @@ void DebugStrike::autotestTick() {
                             actor->plane->z);
                 }
             }
+        } else if (cmd == "pull" || cmd == "push") {
+            // pull N: Down arrow (stick back) held N frames; push N: Up arrow
+            this->stick_frames = std::atoi(arg.c_str());
+            this->stick_dir = cmd == "pull" ? 1 : -1;
         } else if (cmd == "trace") {
             // trace N: print a DECISION line each time actor N's decision path changes
             this->decisionSelect(std::atoi(arg.c_str()));
@@ -1266,9 +1315,21 @@ void DebugStrike::autotestTick() {
                         spot->position.y, spot->position.z);
             }
             for (auto area : md.areas) {
-                fprintf(log, "area %d type %c '%s' pos %.0f %.0f %.0f size %u %u\n", area->id, area->AreaType,
-                        area->AreaName, area->position.x, area->position.y, area->position.z, area->AreaWidth,
-                        area->AreaHeight);
+                fprintf(log, "area %d type %c '%s' pos %.0f %.0f %.0f size %u %u radius %.0f height %.0f e/w/n/s %.0f %.0f %.0f %.0f\n",
+                        area->id, area->AreaType, area->AreaName, area->position.x, area->position.y,
+                        area->position.z, area->AreaWidth, area->AreaHeight, area->radius, area->height, area->east,
+                        area->west, area->north, area->south);
+            }
+            int scene_index = 0;
+            for (auto scene : md.scenes) {
+                fprintf(log, "scene %d area %d enabled %d arrival %d heading %d pos %.0f %.0f %.0f cast", scene_index++,
+                        (int) scene->area_id, (int) scene->is_enabled, scene->has_arrival_point ? 1 : 0,
+                        (int) scene->arrival_heading, scene->arrival_position.x, scene->arrival_position.y,
+                        scene->arrival_position.z);
+                for (auto id : scene->cast) {
+                    fprintf(log, " %u", (unsigned) id);
+                }
+                fprintf(log, "\n");
             }
         } else if (cmd == "veh" && log != nullptr) {
             // veh: every driving ground vehicle's position, speed and heading, with the steps of this frame
@@ -1439,6 +1500,23 @@ void DebugStrike::decisionTracePoll() {
     SCMissionActors *actor = this->decisionActor();
     if (actor == nullptr || actor->plane == nullptr) {
         return;
+    }
+    // every 0.5 s: the traced actor's last guidance solution (sub_702A h / v / r) and its attitude and sticks
+    if (actor->pilot != nullptr && this->decision_time - this->steer_last >= 0.5f) {
+        this->steer_last = this->decision_time;
+        SCPilot *p = actor->pilot;
+        Vector3D v = actor->plane->worldVelocity();
+        if (this->steer_last < 0.6f) {
+            JDYN *j = actor->object->entity->jdyn;
+            printf("STEER jdyn max_g %d max_bank %d turn %.1f roll_accel %.1f pitch_rate %d stick_gain %d FL %d\n",
+                   j->max_g, j->max_bank_deg, j->max_turn_rate_dps, j->rate_limit_dps, j->pitch_rate_limit_dps,
+                   j->pitch_stick_gain, actor->profile != nullptr ? actor->profile->ai.atrb.FL : -1);
+        }
+        printf("STEER t=%7.2f %s pos %.0f %.0f %.0f v %.1f h=%.1f v=%.1f r=%.1f t=%.1f s=%.1f bank=%.1f pitch=%.1f stick %.2f %.2f thr %.0f ias %.1f ref %.1f\n",
+               this->decision_time, actor->actor_name.c_str(), actor->plane->x, actor->plane->y, actor->plane->z,
+               v.Length(), p->guidance_log_h, p->guidance_log_v, p->guidance_log_r, p->guidance_log_t,
+               p->guidance_log_s, p->bankAngle(), p->nosePitch(), p->roll_stick, p->pitch_stick, p->throttle,
+               actor->plane->indicatedAirspeed(), p->ReferenceSpeed());
     }
     std::string path = actor->brain->decision;
     std::string key = DebugStrike::decisionKey(path);

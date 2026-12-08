@@ -197,6 +197,8 @@ protected:
     bool autopilot{false};
     int autopilot_timeout{0};
     float autopilot_target_azimuth{0};
+    // the last autopilot jump got into the nav point's scene without live enemies there (sub_7A054 var_4B)
+    bool autopilot_reached{false};
     /**
      * @brief The pilot AI
      */

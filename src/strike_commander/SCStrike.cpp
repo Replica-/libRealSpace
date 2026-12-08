@@ -20,7 +20,10 @@
 #include "../engine/gametimer.h"
 #define SC_WORLD 1100
 #define RENDER_DISTANCE 40000.0f
-#define AUTOPILOTE_TIMEOUT 1000
+// The autopilot fly-by runs (400 + AUTOPILOTE_TIMEOUT) / AUTOPILOTE_SPEED frames: 270, 4.5 s. Measured in the
+// original's RAM (MISN-1A): from the A key to the flight flying again, 4.9 s for the first jump and 4.2 s for the
+// second (about 3.4 s of fly-by, then the jump and about 1 s still). Before, 350 frames (5.8 s).
+#define AUTOPILOTE_TIMEOUT 680
 #define AUTOPILOTE_SPEED 4
 
 static Matrix invertRigidBodyMatrix(const Matrix& m) {
@@ -146,182 +149,240 @@ SCStrike::~SCStrike() {
 void SCStrike::registerSimulatorInputs() {
     
 }
+// STRIKE.EXE's approximate vector length (sub_5828E) on 24.8 integers: max + min/4 + mid/4 + mid/8 - mid/32, each
+// shift on the integer.
+static int64_t originalApproxLength(const int64_t v[3]) {
+    uint64_t a = (uint64_t) std::llabs(v[0]), b = (uint64_t) std::llabs(v[1]), c = (uint64_t) std::llabs(v[2]);
+    if (a < b) std::swap(a, b);
+    if (a < c) std::swap(a, c);
+    if (b < c) std::swap(b, c);
+    uint64_t len = a + (c >> 2);
+    b >>= 2;
+    len += b;
+    b >>= 1;
+    len += b;
+    b >>= 2;
+    len -= b;
+    return (int64_t) len;
+}
+
+// sub_5593A: each component (24.8) becomes (component << 8) / approximate length, the division truncating toward zero
+static void originalNormalize(int64_t v[3]) {
+    int64_t len = originalApproxLength(v);
+    if (len == 0) {
+        return;
+    }
+    for (int i = 0; i < 3; i++) {
+        v[i] = (v[i] * 256) / len;
+    }
+}
+
+// One step of the autopilot jump (sub_7A054 loc_7A5DC), in the original's arithmetic: the vector to the nav point
+// (24.8, x east, y north, z up) is first brought under 256 m by arithmetic shifts of 3 bits (sub_55B04 -> sub_55868),
+// then normalized to a 1/256 unit vector (sub_5593A, twice through sub_55A9E) and scaled to the step (imul, shrd 8).
+// The small vertical component loses most to the truncations: in MISN-1A the second jump ends at 5811 m in the
+// original, not the 5691 m of an exact straight line from 7110 m to the 5100 m nav point. Remake axes in and out.
+static Vector3D originalJumpStep(const Vector3D &from, const Vector3D &to, float step_length) {
+    int64_t v[3] = {
+        (int64_t) lroundf(to.x * 256.0f) - (int64_t) lroundf(from.x * 256.0f),
+        (int64_t) lroundf(-to.z * 256.0f) - (int64_t) lroundf(-from.z * 256.0f),
+        (int64_t) lroundf(to.y * 256.0f) - (int64_t) lroundf(from.y * 256.0f),
+    };
+    int64_t a[3] = {std::llabs(v[0]), std::llabs(v[1]), std::llabs(v[2])};
+    int shift = 0;
+    while (a[0] > 0x10000 || a[1] > 0x10000 || a[2] > 0x10000) {
+        for (int i = 0; i < 3; i++) {
+            a[i] >>= 3;
+        }
+        shift += 3;
+    }
+    if (shift != 0) {
+        for (int i = 0; i < 3; i++) {
+            v[i] >>= shift;
+        }
+    }
+    originalNormalize(v);
+    originalNormalize(v);
+    int64_t step = (int64_t) lroundf(step_length * 256.0f);
+    if (step != 0x100) {
+        for (int i = 0; i < 3; i++) {
+            v[i] = (v[i] * step) >> 8;
+        }
+    }
+    return Vector3D((float) v[0] / 256.0f, (float) v[2] / 256.0f, -(float) v[1] / 256.0f);
+}
+
+// sub_5828E on a remake-axes vector, in metres
+static float originalDistance(const Vector3D &d) {
+    int64_t v[3] = {(int64_t) lroundf(d.x * 256.0f), (int64_t) lroundf(d.z * 256.0f), (int64_t) lroundf(d.y * 256.0f)};
+    return (float) originalApproxLength(v) / 256.0f;
+}
+
 void SCStrike::autopilotCompute() {
-    Vector3D jump_start = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    // sub_7A054 -> sub_6CE60 (sub_A8A87): the flight is the mission's friendly list in its own order, live aircraft
+    // only. The jump moves its first member (list[0]): the start point and the heading are that aircraft's, and it
+    // lands on the jump's end point; sub_79DA0 then puts every other member, the player included, in the slots around
+    // it. In MISN-1A the list starts with STERN: in the original's RAM he lands exactly on the RENDEZVOUS nav point
+    // and the player 200 m to his right and 100 m behind. Before, the player always took the end point and the
+    // wingmen were slotted around the player, which put Stern on the player's right instead of his left.
+    std::vector<SCMissionActors *> flight;
+    SCMissionActors *player_actor = this->current_mission->player;
+    for (auto team : this->current_mission->friendlies) {
+        if (team == player_actor) {
+            flight.push_back(team);
+            continue;
+        }
+        if (!team->is_active || team->plane == nullptr || team->is_destroyed) {
+            continue;
+        }
+        if (team->plane == this->player_plane || team->plane->crached || team->plane->ejected) {
+            continue;
+        }
+        flight.push_back(team);
+    }
+    if (std::find(flight.begin(), flight.end(), player_actor) == flight.end()) {
+        flight.insert(flight.begin(), player_actor);
+    }
+    SCPlane *jump_leader = flight.front() == player_actor ? this->player_plane : flight.front()->plane;
+    Vector3D jump_start = {jump_leader->x, jump_leader->y, jump_leader->z};
+    Vector3D player_start = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
     // sub_49242 gives the aircraft 350 m/s along the nose (sub_7A054 passes 0x15E00) and charges the fuel of
     // distance / 350 s
     const float jump_speed = 350.0f;
     // sub_7A054 also drops time compression back to 1x (word_7046E = 1, dword_70468 = 0x100)
     this->time_compression = 1;
-    Vector2D destination = {this->current_mission->waypoints[this->nav_point_id]->spot->position.x,
-                            this->current_mission->waypoints[this->nav_point_id]->spot->position.z};
-    this->autopilot_target_azimuth = atan2(this->player_plane->x-destination.x, this->player_plane->z-destination.y);
+    Vector3D destination3 = this->current_mission->waypoints[this->nav_point_id]->spot->position;
+    Vector2D destination = {destination3.x, destination3.z};
+    this->autopilot_target_azimuth = atan2(jump_start.x - destination.x, jump_start.z - destination.y);
     this->autopilot_target_azimuth = radToDegree(this->autopilot_target_azimuth);
     this->player_plane->yaw = 0.0f;
     this->player_plane->pitch = 0.0f;
     this->player_plane->roll = 0.0f;
-    float dest_y = this->current_mission->waypoints[this->nav_point_id]->spot->position.y;
-    Vector2D origine = {this->player_plane->x, this->player_plane->z};
-    std::vector<Vector2D> path;
-    for (auto area: this->current_mission->mission->mission_data.areas) {
-        {
-            bool area_active = false;
-            for (auto scen: this->current_mission->mission->mission_data.scenes) {
-                if (scen->area_id == area->id-1) {
-                    area_active = area_active || scen->is_enabled;
+    // sub_7A054: the jump starts from the aircraft, raised to at least 2000 m above the ground under it (0x7D000)
+    Vector3D pos = jump_start;
+    {
+        float start_ground = this->current_mission->aiGroundHeight(pos);
+        if (pos.y - start_ground < 2000.0f) {
+            pos.y = start_ground + 2000.0f;
+        }
+        printf("AUTOPILOT start (%.0f, %.0f, %.0f) ground %.0f nav (%.0f, %.0f, %.0f)\n", pos.x, pos.y, pos.z,
+               start_ground, destination3.x, destination3.y, destination3.z);
+    }
+    // Then it walks toward the nav point in 500 m steps (var_8, 0x1F400), looking up at each step the first enabled
+    // scene whose area holds the point (sub_53236), and stops:
+    //  - in the nav point's own scene (var_E): at once on the nav point when the scene has no cast (+14h == 0),
+    //    else when within 500 m of it (var_4), or when the scene still has live enemies (sub_6CF49 > 0), which also
+    //    leaves the nav point current (var_4B = 0);
+    //  - in any other scene but the one it started in (var_48): when that scene has live enemies.
+    // With no scene around the nav point (var_E == 0) there is no jump. Before, the jump stopped on the edge of the
+    // first active area on the way, even the nav point's own: in MISN-1A 24 km short of the RENDEZVOUS nav point,
+    // which the original reaches.
+    SCMission *m = this->current_mission;
+    // sub_AA4BD: the scene's cast members on side 0xFF (the enemy) that are not destroyed
+    auto live_enemies = [m](SCMissionScene *scene) {
+        int count = 0;
+        for (uint16_t id : scene->scene->cast) {
+            for (auto actor : m->actors) {
+                if (actor->actor_id == id && actor->team_id == 255 && !actor->is_destroyed) {
+                    count++;
                 }
             }
-            if (!area_active) {
-                continue;
-            }
-            printf("check collision with Areas: %s\n", area->AreaName);
-            // Trajet a l'altitude d'arrivee (dest_y) : la zone n'est traversee que si cette altitude est dans sa plage,
-            // comme AREA::contains ; une sphere y est coupee en un disque.
-            float flight_y = dest_y;
-            float circle_radius = area->radius;
-            if (area->AreaType == 'S') {
-                float dy = flight_y - area->position.y;
-                if (fabs(dy) > area->radius) {
-                    printf("Area %s: altitude %.0f hors de la sphere\n", area->AreaName, flight_y);
-                    continue;
-                }
-                circle_radius = sqrtf(area->radius * area->radius - dy * dy);
-            } else if (flight_y < area->position.y || flight_y > area->position.y + area->height) {
-                printf("Area %s: altitude %.0f hors de %.0f .. %.0f\n", area->AreaName, flight_y, area->position.y,
-                       area->position.y + area->height);
-                continue;
-            }
-            if (area->AreaType != 'B') {
-                float dx = destination.x - origine.x;
-                float dz = destination.y - origine.y;
-                float fx = origine.x - area->position.x;
-                float fz = origine.y - area->position.z;
-                float c = fx * fx + fz * fz - circle_radius * circle_radius;
-                if (c <= 0.0f) {
-                    printf("We are in area: %s\n", area->AreaName);
-                    continue;
-                }
-                float a = dx * dx + dz * dz;
-                float b = 2.0f * (fx * dx + fz * dz);
-                float discriminant = b * b - 4.0f * a * c;
-                if (a > 0.0f && discriminant >= 0.0f) {
-                    float t = (-b - sqrtf(discriminant)) / (2.0f * a);
-                    if (t >= 0.0f && t <= 1.0f) {
-                        printf("Collision detected with area: %s\n", area->AreaName);
-                        path.push_back(Vector2D{ origine.x + t * dx, origine.y + t * dz });
+        }
+        return count;
+    };
+    SCMissionScene *destination_scene = m->findSceneAt(destination3);
+    SCMissionScene *start_scene = m->current_scene;
+    SCMissionScene *scene = start_scene;
+    bool reached = false;
+    if (destination_scene != nullptr) {
+        float step = 500.0f;
+        for (int guard = 0; guard < 100000; guard++) {
+            Vector3D delta = destination3 - pos;
+            bool stop = false;
+            if (scene != nullptr) {
+                if (scene == destination_scene) {
+                    reached = true;
+                    if (scene->scene->cast.empty()) {
+                        pos = destination3;
+                        break;
                     }
+                    // var_8 = min(var_8, distance), and within 500 m (var_4) the jump ends; both with sub_5828E
+                    float distance = originalDistance(delta);
+                    step = (std::min)(step, distance);
+                    if (distance < 500.0f) {
+                        stop = true;
+                    }
+                    if (live_enemies(scene) > 0) {
+                        reached = false;
+                        stop = true;
+                    }
+                } else if (scene != start_scene && live_enemies(scene) > 0) {
+                    stop = true;
                 }
+            }
+            if (stop) {
+                break;
+            }
+            if (delta.Length() < 1e-3f) {
+                break;
+            }
+            pos = pos + originalJumpStep(pos, destination3, step);
+            scene = m->findSceneAt(pos);
+        }
+    }
+    // the scene stopped in may give its own arrival point and heading (+18h, +19h, +1Bh)
+    float exit_heading = -1.0f;
+    if (destination_scene != nullptr && scene != nullptr && scene->scene->has_arrival_point) {
+        pos = scene->scene->arrival_position;
+        exit_heading = (float) scene->scene->arrival_heading;
+    }
+    printf("AUTOPILOT jump to (%.0f, %.0f, %.0f) reached %d heading %.0f\n", pos.x, pos.y, pos.z, reached ? 1 : 0,
+           exit_heading);
+    this->autopilot_reached = reached;
+    if (exit_heading >= 0.0f) {
+        // a compass heading: remake azimuth = 180 - compass (z points south)
+        this->autopilot_target_azimuth = 180.0f - exit_heading;
+    }
+    // sub_79DA0 (called with its last argument 1, which doubles both offsets): A = right * 200 m (matrix row 0),
+    // B = forward * -100 m (row 1), taken from the leader's matrix once sub_3E469 has turned it to the exit heading.
+    // Member 1 goes to leader + B + A, member 2 to leader + B - A, member 3 to leader + 3B + A, member 4 to
+    // leader + 3B - A, ... (odd: pos -= 2A, even: pos += 2A + 2B).
+    // The heading is the one the fly-by gives every aircraft at its end (yaw = autopilot_target_azimuth), whose nose
+    // points along (-sin, -cos) in x/z (x east, z south).
+    float exit_azimuth = degreeToRad(this->autopilot_target_azimuth);
+    const Vector3D formation_heading(-sinf(exit_azimuth), 0.0f, -cosf(exit_azimuth));
+    // right = forward x up = (-fz, 0, fx)
+    const Vector3D formation_right(-formation_heading.z * 200.0f, 0.0f, formation_heading.x * 200.0f);
+    const Vector3D formation_back(formation_heading.x * -100.0f, 0.0f, formation_heading.z * -100.0f);
+    std::vector<Vector3D> flight_slots;
+    {
+        Vector3D slot = pos + formation_back + formation_right;
+        for (size_t i = 0; i < flight.size(); i++) {
+            if (i == 0) {
+                flight_slots.push_back(pos);
                 continue;
             }
-            // Boite : de X - ouest a X + est, de Z - nord a Z + sud (le nord est vers -Z).
-            float left   = area->position.x - area->west;
-            float right  = area->position.x + area->east;
-            float top    = area->position.z - area->north;
-            float bottom = area->position.z + area->south;
-
-            // Lambda to test if a point is inside the rectangle.
-            auto pointInRect = [&](const Vector2D &pt) -> bool {
-                return (pt.x >= left && pt.x <= right && pt.y >= top && pt.y <= bottom);
-            };
-            if (pointInRect(origine)) {
-                // we know we are in this area already
-                printf("We are in area: %s\n", area->AreaName);
-                continue;
-            }
-
-            auto doLinesIntersect = [&](const Vector2D &p1, const Vector2D &p2,
-                                            const Vector2D &p3, const Vector2D &p4) -> std::optional<Vector2D> {
-                float r_px = p2.x - p1.x;
-                float r_py = p2.y - p1.y;
-                float s_px = p4.x - p3.x;
-                float s_py = p4.y - p3.y;
-                float denominator = r_px * s_py - r_py * s_px;
-                if (fabs(denominator) < 1e-6f)
-                    return std::nullopt; // lines are parallel
-
-                float t = ((p3.x - p1.x) * s_py - (p3.y - p1.y) * s_px) / denominator;
-                float u = ((p3.x - p1.x) * r_py - (p3.y - p1.y) * r_px) / denominator;
-
-                if (t >= 0.0f && t <= 1.0f && u >= 0.0f && u <= 1.0f) {
-                    // Return the intersection point
-                    return Vector2D { p1.x + t * r_px, p1.y + t * r_py };
-                }
-                return std::nullopt;
-            };
-
-            // Define rectangle edges (using two points per edge).
-            Vector2D r1 = {left, top};
-            Vector2D r2 = {right, top};
-            Vector2D r3 = {right, bottom};
-            Vector2D r4 = {left, bottom};
-
-            std::optional<Vector2D> i1 = doLinesIntersect(origine, destination, r1, r2);
-            std::optional<Vector2D> i2 = doLinesIntersect(origine, destination, r2, r3);
-            std::optional<Vector2D> i3 = doLinesIntersect(origine, destination, r3, r4);
-            std::optional<Vector2D> i4 = doLinesIntersect(origine, destination, r4, r1);
-
-            // Check if the segment (origin,destination) intersects any rectangle edge.
-            if (i1 != std::nullopt ||
-                i2 != std::nullopt ||
-                i3 != std::nullopt ||
-                i4 != std::nullopt)
-            {
-                printf("Collision detected with area: %s\n", area->AreaName);
-            }
-            if (i1 != std::nullopt) {
-                path.push_back(i1.value());
-            }
-            if (i2 != std::nullopt) {
-                path.push_back(i2.value());
-            }
-            if (i3 != std::nullopt) {
-                path.push_back(i3.value());
-            }
-            if (i4 != std::nullopt) {
-                path.push_back(i4.value());
+            flight_slots.push_back(slot);
+            if ((i & 1) == 1) {
+                slot = slot - formation_right - formation_right;
+            } else {
+                slot = slot + formation_right + formation_right + formation_back + formation_back;
             }
         }
     }
-    if (!path.empty()) {
-        Vector2D selectedPoint;
-        float minDistSq = (std::numeric_limits<float>::max)();
-        for (const auto &pt : path) {
-            float dx = pt.x - origine.x;
-            float dy = pt.y - origine.y;
-            float distSq = dx * dx + dy * dy;
-            if (distSq < minDistSq) {
-                minDistSq = distSq;
-                selectedPoint = pt;
-            }
+    Vector3D player_end = pos;
+    for (size_t i = 0; i < flight.size(); i++) {
+        if (flight[i] == player_actor) {
+            player_end = flight_slots[i];
         }
-        // Un metre au-dela du bord, vers la destination : le point est dans la zone malgre l'arrondi (AREA::contains).
-        float to_x = destination.x - selectedPoint.x;
-        float to_z = destination.y - selectedPoint.y;
-        float to_length = sqrtf(to_x * to_x + to_z * to_z);
-        if (to_length > 1.0f) {
-            selectedPoint.x += to_x / to_length;
-            selectedPoint.y += to_z / to_length;
-        }
-        printf("Selected point: (%.3f, %.3f)\n", selectedPoint.x, selectedPoint.y);
-
-        this->player_plane->x = selectedPoint.x;
-        this->player_plane->z = selectedPoint.y;
-        
-    } else {
-        printf("No intersection points found in path.\n");
-        
-        this->player_plane->x = destination.x;
-        this->player_plane->z = destination.y;
     }
-    // STRIKE.EXE sub_7A054+0x2A0: the jump ends at the nav point's altitude, raised to at least 2000 m above the
-    // ground there (sub_378CA, 0x7D000 in 8.8). Before, when the nav point was below the ground, the ground height
-    // was added to the current altitude, so each jump climbed by that much.
-    float ground_y = this->current_mission->area->getY(this->player_plane->x, this->player_plane->z);
-    this->player_plane->y = std::max(dest_y, ground_y + 2000.0f);
+    this->player_plane->x = player_end.x;
+    this->player_plane->y = player_end.y;
+    this->player_plane->z = player_end.z;
     // IDA sub_49242: the jump costs the fuel of its flight time (distance / speed) at the current burn rate
     {
         Vector3D jump_end = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
-        float distance = (jump_end - jump_start).Length();
+        float distance = (jump_end - player_start).Length();
         if (jump_speed > 1.0f) {
             this->player_plane->burnFuelFor(distance / jump_speed);
         }
@@ -332,6 +393,12 @@ void SCStrike::autopilotCompute() {
         if (this->player_plane->GetFlaps() != 0 && !this->player_plane->systemDamaged("FLAPS")) {
             this->player_plane->SetFlaps();
         }
+        // sub_12DB3 also sets the pilot's throttle to notch 4 (es:[bx+1Eh] = 4) and centres the stick: the jump
+        // ends at 40 % power. Checked in the original's RAM (MISN-1A): full throttle before the autopilot, 4 after.
+        // Before, the jet kept full afterburner and left the jump at three times the original's acceleration.
+        this->player_plane->SetThrottle(40);
+        this->player_plane->control_stick_x = 0;
+        this->player_plane->control_stick_y = 0;
         // sub_7A054+0x3C6 -> sub_3E469 runs sub_49242, then sub_12DB3, which raises the landing gear (and [+75h],
         // 0FBh) without testing LANDGEAR damage
         if (this->player_plane->GetWheel() != 0) {
@@ -354,27 +421,15 @@ void SCStrike::autopilotCompute() {
     this->player_plane->ptw.rotateM(0, 0, 0, 1);
     this->player_plane->Simulate();
     this->player_plane->alignVelocityToNose();
-    this->player_plane->velocity = this->player_plane->forward * jump_speed;
-    // sub_79DA0 (called by sub_7A054 after the player's jump): the wingmen are placed on the leader's heading toward
-    // the nav point, in left/right pairs. A = right * 100 m (right = forward x up, sub_576E5), B = forward * -50 m;
-    // wingman 1 goes to leader + B + A, wingman 2 to leader + B - A, wingman 3 to leader + 3B + A, wingman 4 to
-    // leader + 3B - A, ... (odd: pos -= 2A, even: pos += 2A + 2B). Before, each wingman was stepped by a fixed world
-    // offset from the previous one, whatever the heading.
-    Vector3D formation_heading{destination.x - jump_start.x, 0.0f, destination.y - jump_start.z};
-    float heading_length = sqrtf(formation_heading.x * formation_heading.x + formation_heading.z * formation_heading.z);
-    if (heading_length > 1.0f) {
-        formation_heading = Vector3D(formation_heading.x / heading_length, 0.0f, formation_heading.z / heading_length);
-    } else {
-        formation_heading = Vector3D(0.0f, 0.0f, -1.0f);
-    }
-    // x east, y up, z south: right = forward x up = (-fz, 0, fx)
-    const Vector3D formation_right(-formation_heading.z * 100.0f, 0.0f, formation_heading.x * 100.0f);
-    const Vector3D formation_back(formation_heading.x * -50.0f, 0.0f, formation_heading.z * -50.0f);
-    int team_number = 1;
-    Vector3D prev = Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z) + formation_back + formation_right;
-    for (auto team: this->current_mission->friendlies) {
-        if (team->is_active) {
-            if (team->plane != nullptr && team->plane != this->player_plane) {
+    // the second sub_3E469 call, at the end of the jump, sets the aircraft off at 200 m/s (0xC800)
+    const float exit_speed = 200.0f;
+    this->player_plane->velocity = this->player_plane->forward * exit_speed;
+    // the rest of the flight goes to the slots computed above (sub_3E469 at 200 m/s for each)
+    for (size_t member = 0; member < flight.size(); member++) {
+        SCMissionActors *team = flight[member];
+        Vector3D prev = flight_slots[member];
+        {
+            if (team != player_actor) {
                 // ailier en mode cinematique (formation, pilote automatique) : simulateKinematic ecraserait l'attitude
                 if (team->pilot != nullptr) {
                     team->pilot->disengageAutopilot();
@@ -395,13 +450,7 @@ void SCStrike::autopilotCompute() {
                 team->plane->ptw.rotateM(0, 0, 0, 1);
                 team->plane->Simulate();
                 team->plane->alignVelocityToNose();
-                // next slot (sub_79DA0): after an odd wingman slide to the left, after an even one step back and right
-                if ((team_number & 1) == 1) {
-                    prev = prev - formation_right - formation_right;
-                } else {
-                    prev = prev + formation_right + formation_right + formation_back + formation_back;
-                }
-                team_number++;
+                team->plane->velocity = team->plane->forward * exit_speed;
             }
         }
     }
@@ -1283,8 +1332,11 @@ void SCStrike::keyAutopilot() {
         return;
     }
     this->autopilotCompute();
-    // sub_7A054+0x740 -> sub_1CBCB: the nav point just flown to is done, the next one becomes current
-    this->advanceNavPoint();
+    // sub_7A054+0x740 -> sub_1CBCB: the nav point just flown to is done, the next one becomes current, unless the jump
+    // was stopped short of its scene or by live enemies in it (var_4B = 0)
+    if (this->autopilot_reached) {
+        this->advanceNavPoint();
+    }
 }
 
 // sub_1CBCB / sub_1CB28: mark the current nav point done and make the next one current (the last one stays)

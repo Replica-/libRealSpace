@@ -1009,7 +1009,7 @@ bool SCAIBrain::navSolutionToPoint() {
     if (nav.reference != nullptr) {
         point = nav.reference->plane != nullptr ? nav.reference->plane->position : nav.reference->object->position;
     }
-    point.y = plane->groundlevel + nav.altitude;
+    point.y = owner->mission->aiGroundHeight(plane->position) + nav.altitude;
     Vector3D delta = point - plane->position;
     if (nav.radius >= delta.Length()) {
         this->decide("dans le rayon (d %.0f <= %.0f)", delta.Length(), nav.radius);
@@ -1039,7 +1039,7 @@ void SCAIBrain::wander() {
     Vector3D direction(rx, 0.0f, -ry);
     direction.Normalize();
     SCPlane *plane = owner->plane;
-    float climb = plane->groundlevel + nav.altitude - plane->position.y;
+    float climb = owner->mission->aiGroundHeight(plane->position) + nav.altitude - plane->position.y;
     climb = (std::clamp)(climb, -1000.0f, 1000.0f);
     Vector3D point = plane->position + direction * 30000.0f + Vector3D(0.0f, climb, 0.0f);
     this->decide("errance : nouvelle direction (cap %.0f)", direction.Azimuth());
@@ -2373,7 +2373,7 @@ bool SCAIBrain::takeoffOrder() {
             break;
         }
         case 1: {
-            if (plane->y - plane->groundlevel > 300.0f) {
+            if (plane->y - owner->mission->aiGroundHeight(plane->position) > 300.0f) {
                 pilot->CmdGroundControls(ground_ops.stick, 5, 1, 1, 0);
                 ground_ops.phase = 2;
                 break;
@@ -2638,7 +2638,7 @@ Vector3D SCAIBrain::formationSlot(SCMissionActors *leader) {
         lateral = -lateral;
     }
     Vector3D offset = side * lateral + nose * slot.y + up * slot.z;
-    float leader_height = lead->y - lead->groundlevel;
+    float leader_height = lead->y - owner->mission->aiGroundHeight(lead->position);
     if (leader_height + offset.y < 500.0f) {
         offset.y = 500.0f;
     }
@@ -2750,7 +2750,7 @@ void SCAIBrain::followWaypoints(SCMissionActors *leader) {
         return;
     }
     SCPlane *lead = leader->plane;
-    if (lead->y - lead->groundlevel > 333.0f) {
+    if (lead->y - owner->mission->aiGroundHeight(lead->position) > 333.0f) {
         // noeud entite+0xD5 = ID7 (poursuite du leader)
         this->scoreManeuver(7, leader);
         this->applyManeuver(7, leader, REACT_NONE);

@@ -1769,6 +1769,37 @@ void SCMission::onActorDestroyed(SCMissionActors *actor) {
 void SCMission::executeProg(std::vector<PROG> *prog) {
     
 }
+// sub_378CA: sub_32901 reads the terrain's AVG table (PAK entry 6), one height per 20 km block, the highest ground of
+// the block. While the point is at or above that height the routine returns it as the ground; only below it does it
+// look for the surface under the point (the objects of the block, sub_32F55 / sub_33080), which the mesh height
+// stands for here. The AI's floors therefore sit on the block's highest ground once it flies above it: in MISN-1A
+// the C-130 at 6500 m over a block of AVG 5110 keeps its altitude, its FLY_TO_WP point at 5100 m being under that
+// floor (ground + 250 m, sub_49C2E), as in the original's RAM. Before, the floor used the mesh height (4600 m) and
+// the C-130 dived to 5100 m.
+float SCMission::aiGroundHeight(Vector3D position) {
+    RSArea *terrain = this->area;
+    if (terrain == nullptr) {
+        return 0.0f;
+    }
+    float mesh = terrain->getY(position.x, position.z);
+    int centre = BLOCK_WIDTH * BLOCK_PER_MAP_SIDE_DIV_2;
+    float fx = position.x + centre;
+    float fz = position.z + centre;
+    if (fx < 0.0f || fz < 0.0f) {
+        return mesh;
+    }
+    int bx = (int) fx / BLOCK_WIDTH;
+    int bz = (int) fz / BLOCK_WIDTH;
+    if (bx >= BLOCK_PER_MAP_SIDE || bz >= BLOCK_PER_MAP_SIDE) {
+        return mesh;
+    }
+    float block_top = terrain->elevation[bz * BLOCK_PER_MAP_SIDE + bx];
+    if (position.y >= block_top) {
+        return block_top;
+    }
+    return mesh;
+}
+
 uint8_t SCMission::getAreaID(Vector3D position) {
     uint8_t area_id = 255;
     float smallest_area_width = (std::numeric_limits<float>::max)();

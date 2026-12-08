@@ -239,6 +239,8 @@ public:
     virtual SCProg *createProg(SCMissionActors *actor, std::vector<PROG> prog, uint8_t prog_id);
     void executeProg(std::vector<PROG> *prog);
     uint8_t getAreaID(Vector3D position);
+    // sub_378CA: the ground height the AI (autopilot, wander, formation, take-off) reads under a point
+    float aiGroundHeight(Vector3D position);
     virtual RSEntity *createEntity();
     SCMissionScene *findSceneAt(Vector3D position);
     void startScenes();

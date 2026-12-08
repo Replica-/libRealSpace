@@ -80,6 +80,7 @@ protected:
     int decision_actor_id{-1};
     float decision_time{0.0f};
     std::string decision_last;
+    float steer_last{-1.0f};
     static std::string decisionKey(const std::string &path);
     std::vector<std::string> decision_lines;
 public:
@@ -113,4 +114,8 @@ public:
     // open ("map" opens it, "map" again closes it)
     class DebugNavMap *open_map{nullptr};
     void keyShowNavMap() override;
+    // pull N / push N: the stick held back (Down arrow) / forward (Up arrow) for N frames
+    void afterInput() override;
+    int stick_frames{0};
+    int stick_dir{0};
 };
