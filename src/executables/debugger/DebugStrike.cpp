@@ -1228,6 +1228,22 @@ void DebugStrike::autotestTick() {
                 }
                 fprintf(log, "\n");
             }
+        } else if (cmd == "mass" && log != nullptr) {
+            // mass: every aircraft's total mass, empty mass and fuel (flight model SCJetpPlane)
+            for (auto actor : this->current_mission->actors) {
+                auto jet = actor->plane != nullptr ? dynamic_cast<SCJetpPlane *>(actor->plane) : nullptr;
+                if (jet != nullptr) {
+                    fprintf(log, "frame %d: %s#%d mass %.0f empty %.0f fuel %.0f stores", this->autotest_frame,
+                            actor->actor_name.c_str(), actor->actor_id, jet->mass_kg, jet->empty_mass_kg, jet->fuel_kg);
+                    for (auto hardpoint : jet->weaps_load) {
+                        if (hardpoint != nullptr && hardpoint->objct != nullptr && hardpoint->nb_weap > 0) {
+                            fprintf(log, " %s x%d (%d kg)", hardpoint->objct->name.c_str(), hardpoint->nb_weap,
+                                    (int) hardpoint->objct->weight_in_kg);
+                        }
+                    }
+                    fprintf(log, "\n");
+                }
+            }
         } else if (cmd == "thinks" && log != nullptr) {
             // thinks: each AI aircraft's think count, its last think's time step and the frame's simulation steps
             for (auto actor : this->current_mission->actors) {
@@ -1238,6 +1254,10 @@ void DebugStrike::autotestTick() {
                             actor->plane->z);
                 }
             }
+        } else if (cmd == "trace") {
+            // trace N: print a DECISION line each time actor N's decision path changes
+            this->decisionSelect(std::atoi(arg.c_str()));
+            this->decision_trace_active = true;
         } else if (cmd == "spots" && log != nullptr) {
             // spots: the mission's spots and areas (remake axes: y up, z = -north)
             auto &md = this->current_mission->mission->mission_data;

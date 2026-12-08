@@ -140,6 +140,8 @@ struct GroundOpsState {
     int landing_counter{0};
     bool landing_leveled{false};
     bool landing_done{false};
+    // the take-off behaviour ran to its end (the original keeps it in +15h): Goal_IsComplete 0xA1 then answers 0
+    bool takeoff_done{false};
 };
 
 // FOLLOW_ALLY : leader, etat de l'ailier +0x149, historique du leader

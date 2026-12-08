@@ -1498,6 +1498,14 @@ bool SCAIBrain::executeGoalAction() {
     this->decide("ordre %s %d", name != prog_op_names.end() ? name->second.c_str() : "?", owner->current_command_arg);
     switch (owner->current_command) {
         case OP_SET_OBJ_TAKE_OFF:
+            // Goal_IsComplete 0xA1 (sub_A6D3): once the take-off behaviour has ended and the aircraft is in the air
+            // the order is over, and Goal_ExecuteAction returns 0 without acting: the next GOAL handler runs, which
+            // for the MISN-1A wingman is the wander (Goal_WanderRandom). Its navigation then keeps running under
+            // the next order (FOLLOW_ALLY ticks a running behaviour), as in the original's RAM after take-off.
+            if (ground_ops.takeoff_done && ground_ops.kind != GROUND_OP_TAKEOFF && !owner->plane->on_ground) {
+                owner->current_command_executed = true;
+                return false;
+            }
             owner->current_command_executed = this->takeoffOrder();
         break;
         case OP_SET_OBJ_LAND:
@@ -2341,6 +2349,7 @@ bool SCAIBrain::takeoffOrder() {
             return true;
         }
         ground_ops.kind = GROUND_OP_TAKEOFF;
+        ground_ops.takeoff_done = false;
         this->pushBehavior(BEHAVIOR_TAKEOFF);
         ground_ops.phase = 0;
         ground_ops.time = 0.0f;
@@ -2390,10 +2399,13 @@ bool SCAIBrain::takeoffOrder() {
             pilot->CmdGroundControls(ground_ops.stick, 5, 0, 0, 0);
             break;
         default:
+            // sub_6AB45 ends the behaviour; the order stays "in progress" for this think (Goal_IsComplete read it
+            // before), and the next one finds it complete (executeGoalAction)
             this->endGroundOp();
             owner->taken_off = true;
+            ground_ops.takeoff_done = true;
             printf("AI %s#%d takeoff done\n", owner->actor_name.c_str(), owner->actor_id);
-            return true;
+            return false;
     }
     return false;
 }
