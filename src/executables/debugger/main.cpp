@@ -15,6 +15,23 @@
 #include "../../engine/desktoptimer.h"
 #define FLOPPY 0
 
+// --headless: every frame is exactly 1/60 s of game time (frame-numbered test scripts then mean the same simulated
+// moment on any machine, however fast it renders)
+class HeadlessTimer : public Timer {
+public:
+    HeadlessTimer() { m_fixedDeltaTime = 1.0f / 60.0f; }
+    void update() override {
+        m_deltaTime = m_fixedDeltaTime;
+        m_totalTime += m_fixedDeltaTime;
+        m_frameCount++;
+    }
+    float getDeltaTime() const override { return m_fixedDeltaTime; }
+    double getTotalTime() const override { return m_totalTime; }
+    uint32_t getFrameCount() const override { return m_frameCount; }
+    bool shouldSimulate() override { return true; }
+    float getFixedDeltaTime() const override { return m_fixedDeltaTime; }
+};
+
 
 int main(int argc, char* argv[]) {
     // --headless: hidden window and no sound (SDL's dummy audio driver), for scripted test runs
@@ -50,7 +67,11 @@ int main(int argc, char* argv[]) {
 #endif
         }
     }
-    GameTimer::getInstance().setTimer(std::make_unique<DesktopTimer>());
+    if (DebugScreen::headless) {
+        GameTimer::getInstance().setTimer(std::make_unique<HeadlessTimer>());
+    } else {
+        GameTimer::getInstance().setTimer(std::make_unique<DesktopTimer>());
+    }
     SCRenderer::setInstance(std::make_unique<SCRenderer>());
     RSScreen::setInstance(std::make_unique<DebugScreen>());
     GameEngine::setInstance(std::make_unique<DebugGame>());

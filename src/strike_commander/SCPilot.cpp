@@ -421,13 +421,21 @@ void SCPilot::disengageAutopilot() {
 }
 
 void SCPilot::runAutopilot(float dt) {
-    Vector3D P = this->autopilot_point;
-    Vector3D W = this->autopilot_velocity;
-    Vector3D own(this->plane->x, this->plane->y, this->plane->z);
+    // sub_49C2E works in the original's axes: x east, y north, headings clockwise from north. The remake's z points
+    // south and Vector3D::Azimuth() turns the other way, so the original's formulas copied as they are flew the mirror
+    // image of its path. Here every input is taken into the original's frame (z -> north = -z), the original algorithm
+    // runs unchanged, and the heading comes back as remake heading = 180 - compass heading. Checked in MISN-1A: given
+    // the target the original's Stern steers to after take-off (read from its RAM), the remake now turns the same way,
+    // settles on the same heading within 1 degree and levels off within 15 m of it.
+    auto north = [](Vector3D v) { return Vector3D(v.x, v.y, -v.z); };
+    Vector3D P = north(this->autopilot_point);
+    Vector3D W = north(this->autopilot_velocity);
+    Vector3D own = north(Vector3D(this->plane->x, this->plane->y, this->plane->z));
     float w_length = sqrtf(W.x * W.x + W.z * W.z);
     float w_heading = W.Azimuth();
     float R = w_length * 180.0f / (20.0f * (float) M_PI);
     float r = R - w_length * dt;
+    // centres P -/+ (Wy, -Wx) r: P - perp on the left of W (state 1, left turns), P + perp on its right
     Vector3D perp(W.z / w_length * r, 0.0f, -W.x / w_length * r);
     Vector3D right_center = P + perp;
     Vector3D left_center = P - perp;
@@ -439,7 +447,7 @@ void SCPilot::runAutopilot(float dt) {
     Vector3D center = this->autopilot_state == 1 ? left_center : right_center;
     float d = this->autopilot_state == 1 ? d_left : d_right;
 
-    float nose_heading = this->plane->forward.Azimuth();
+    float nose_heading = north(this->plane->forward).Azimuth();
     float error = 0.0f;
     if (d < R) {
         error = 0.0f;
@@ -458,7 +466,9 @@ void SCPilot::runAutopilot(float dt) {
     }
     float unclamped = error;
     error = (std::clamp)(error, -20.0f * dt, 20.0f * dt);
-    float heading = nose_heading + error;
+    float compass = nose_heading + error;
+    // back to the remake's heading (Azimuth of the remake's own vectors)
+    float heading = 180.0f - compass;
 
     Vector3D nose = this->plane->forward;
     float nose_pitch = this->nosePitch();
@@ -475,7 +485,8 @@ void SCPilot::runAutopilot(float dt) {
     }
 
     float roll_deg = signed180(this->plane->roll / 10.0f);
-    float roll_target = std::fabs(unclamped) > 10.0f ? (error > 0.0f ? 10.0f : -10.0f) : 0.0f;
+    // the bank follows the turn as the remake measures it (a clockwise turn lowers the remake heading)
+    float roll_target = std::fabs(unclamped) > 10.0f ? (error < 0.0f ? 10.0f : -10.0f) : 0.0f;
     float roll_step = this->plane->object->entity->jdyn->max_turn_rate_dps * dt;
     roll_deg += (std::clamp)(roll_target - roll_deg, -roll_step, roll_step);
 
@@ -497,7 +508,7 @@ void SCPilot::runAutopilot(float dt) {
     this->autopilot_world_velocity = horizontal * this->autopilot_hspeed + Vector3D(0.0f, vertical_speed, 0.0f);
 
     float reach_distance = 20.0f * w_length * (std::max)(dt, 0.2f);
-    this->autopilot_reached = std::fabs(signed180(w_heading - heading)) < 5.0f && (P - own).Length() < reach_distance;
+    this->autopilot_reached = std::fabs(signed180(w_heading - compass)) < 5.0f && (P - own).Length() < reach_distance;
 
     PlaneKinematicEvent event;
     event.plane = this->plane;

@@ -19,6 +19,8 @@
     <ms> down <key>          hold a key ...
     <ms> up <key>            ... and let it go
     <ms> shot <name>         DOSBox screenshot saved as <name>.png
+    <ms> mem <name>          the emulated 16 MB of RAM saved as <name>.bin (file offset = physical address)
+    <ms> mem <name> <s> <n>  only n bytes from physical address s (both hex)
     <ms> video               start DOSBox's video capture ...
     <ms> video <name>        ... stop it and save <name>.avi
     <ms> quit                end DOSBox
@@ -160,6 +162,51 @@ public static class ScInput {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
+    // Emulated RAM (the memsize block DOSBox allocates as MemBase): found once by scanning the process's committed
+    // regions for DOSBox's BIOS date at physical F000:FFF5, then read whole with ReadProcessMemory - a debugger's
+    // memory dump without a debug build of DOSBox.
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr p, IntPtr addr, byte[] buf, IntPtr size, out IntPtr read);
+    [DllImport("kernel32.dll")] static extern IntPtr VirtualQueryEx(IntPtr p, IntPtr addr, out MBI info, IntPtr size);
+    [StructLayout(LayoutKind.Sequential)] public struct MBI {
+        public IntPtr BaseAddress; public IntPtr AllocationBase; public uint AllocationProtect; public uint pad0;
+        public IntPtr RegionSize; public uint State; public uint Protect; public uint Type; public uint pad1;
+    }
+    public static IntPtr Proc = IntPtr.Zero;
+    public static long RamBase = 0;
+    public static long FindRam(int pid, int memMb) {
+        if (Proc == IntPtr.Zero) { Proc = OpenProcess(0x0410, false, pid); }
+        long need = (long) memMb << 20;
+        long addr = 0;
+        MBI m;
+        byte[] probe = new byte[8];
+        byte[] date = System.Text.Encoding.ASCII.GetBytes("01/01/92");
+        while (VirtualQueryEx(Proc, (IntPtr) addr, out m, (IntPtr) Marshal.SizeOf(typeof(MBI))) != IntPtr.Zero) {
+            long size = (long) m.RegionSize;
+            if (m.State == 0x1000 && size >= 0x100000) {
+                // the block may sit anywhere in the region: try each 4 KB-aligned start whose F000:FFF5 is inside
+                for (long start = (long) m.BaseAddress; start + 0xFFFF5 + 8 <= (long) m.BaseAddress + size; start += 0x10) {
+                    IntPtr read;
+                    if (!ReadProcessMemory(Proc, (IntPtr) (start + 0xFFFF5), probe, (IntPtr) 8, out read)) { break; }
+                    bool ok = true;
+                    for (int i = 0; i < 8 && ok; i++) { ok = probe[i] == date[i]; }
+                    if (ok && (long) m.BaseAddress + size - start >= need) { RamBase = start; return start; }
+                    if (start - (long) m.BaseAddress > 0x10000) { break; }
+                }
+            }
+            addr = (long) m.BaseAddress + size;
+        }
+        return 0;
+    }
+    public static bool DumpRam(int pid, int memMb, string path, long start, long length) {
+        if (RamBase == 0 && FindRam(pid, memMb) == 0) { return false; }
+        if (length <= 0) { start = 0; length = (long) memMb << 20; }
+        byte[] buf = new byte[length];
+        IntPtr read;
+        if (!ReadProcessMemory(Proc, (IntPtr) (RamBase + start), buf, (IntPtr) buf.Length, out read)) { return false; }
+        System.IO.File.WriteAllBytes(path, buf);
+        return true;
+    }
     public static bool AltDown = false;
     public static void Key(IntPtr hwnd, ushort scan, ushort vkExt, bool extended, bool up) {
         uint vk = vkExt != 0 ? vkExt : MapVirtualKey(scan, 3);
@@ -278,6 +325,19 @@ try {
                         Copy-Item $avi.FullName $dest -Force
                         Write-Output ("{0,7} ms  video {1}" -f $watch.ElapsedMilliseconds, $dest)
                     }
+                }
+            }
+            "mem" {
+                # the emulated 16 MB as a flat file (physical address = file offset), or "mem <name> <start> <length>"
+                # (hex) for that range only
+                $m = $c.Arg -split "\s+"
+                $dest = Join-Path $OutDir ($m[0] + ".bin")
+                $mstart = 0; $mlen = 0
+                if ($m.Count -ge 3) { $mstart = [Convert]::ToInt64($m[1], 16); $mlen = [Convert]::ToInt64($m[2], 16) }
+                if ([ScInput]::DumpRam($proc.Id, 16, $dest, $mstart, $mlen)) {
+                    Write-Output ("{0,7} ms  mem {1} (RAM at 0x{2:X})" -f $watch.ElapsedMilliseconds, $dest, [ScInput]::RamBase)
+                } else {
+                    Write-Output ("{0,7} ms  mem {1} FAILED (emulated RAM not found)" -f $watch.ElapsedMilliseconds, $c.Arg)
                 }
             }
             "quit" { $quit = $true }

@@ -1210,6 +1210,24 @@ void DebugStrike::autotestTick() {
                     break;
                 }
             }
+        } else if (cmd == "prog" && log != nullptr) {
+            // prog: each AI aircraft's current order and its start / update programs (opcode:arg)
+            for (auto actor : this->current_mission->actors) {
+                if (actor->plane == nullptr || actor == this->current_mission->player) {
+                    continue;
+                }
+                fprintf(log, "frame %d: %s#%d command %d arg %d arg2 %d active %d start", this->autotest_frame,
+                        actor->actor_name.c_str(), actor->actor_id, (int) actor->current_command,
+                        (int) actor->current_command_arg, (int) actor->current_command_arg2, actor->is_active ? 1 : 0);
+                for (auto &op : actor->on_mission_start) {
+                    fprintf(log, " %d:%d", (int) op.opcode, (int) op.arg);
+                }
+                fprintf(log, " update");
+                for (auto &op : actor->on_update) {
+                    fprintf(log, " %d:%d", (int) op.opcode, (int) op.arg);
+                }
+                fprintf(log, "\n");
+            }
         } else if (cmd == "thinks" && log != nullptr) {
             // thinks: each AI aircraft's think count, its last think's time step and the frame's simulation steps
             for (auto actor : this->current_mission->actors) {
@@ -1219,6 +1237,18 @@ void DebugStrike::autotestTick() {
                             actor->brain->debug_ticks, actor->brain->tick_dt, actor->plane->x, actor->plane->y,
                             actor->plane->z);
                 }
+            }
+        } else if (cmd == "spots" && log != nullptr) {
+            // spots: the mission's spots and areas (remake axes: y up, z = -north)
+            auto &md = this->current_mission->mission->mission_data;
+            for (auto spot : md.spots) {
+                fprintf(log, "spot %d area %d pos %.0f %.0f %.0f\n", spot->id, (int) spot->area_id, spot->position.x,
+                        spot->position.y, spot->position.z);
+            }
+            for (auto area : md.areas) {
+                fprintf(log, "area %d type %c '%s' pos %.0f %.0f %.0f size %u %u\n", area->id, area->AreaType,
+                        area->AreaName, area->position.x, area->position.y, area->position.z, area->AreaWidth,
+                        area->AreaHeight);
             }
         } else if (cmd == "veh" && log != nullptr) {
             // veh: every driving ground vehicle's position, speed and heading, with the steps of this frame

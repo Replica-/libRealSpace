@@ -271,7 +271,9 @@ void SCJetpPlane::computeDrag() {
         if (fabsf(forwardSpeed) < 1.0f) {
             groundTerm *= forwardSpeed;
         }
-        this->drag_force += 256.0f * groundTerm;
+        // sub_48400 adds the raw 24.8 fields jdyn+3Fh (+43h with the speed brake) to the 24.8 drag magnitude
+        // (<< 8, times the speed below 1 m/s, >> 8): the term is ground_moment newtons, not 256 times that
+        this->drag_force += groundTerm;
     }
 
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
