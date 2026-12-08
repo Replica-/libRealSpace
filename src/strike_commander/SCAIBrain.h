@@ -182,6 +182,13 @@ public:
     SCAIBrain(SCMissionActors *owner);
     virtual ~SCAIBrain() = default;
     void tick();
+    // Measured on the original (MISN-1A, MiGs placed in flight by a zone script at the end of the second autopilot,
+    // RAM every 50 ms): they steer for about 0.6 s, then fly hands-off, bank frozen, until about 4 s after they
+    // appear, and only then pursue. The code behind it was not found; the timing is taken from that run.
+    static constexpr float SPAWN_STEER_TIME = 0.6f;
+    static constexpr float SPAWN_PAUSE_END = 4.0f;
+    float spawn_age{-1.0f};
+    void beginSpawnPause() { spawn_age = 0.0f; }
     void updateTimers();
     virtual void topLevelThink();
     virtual bool runGoalSelectors();

@@ -1,5 +1,6 @@
 #include "precomp.h"
 #include "SCMissionScene.h"
+#include "SCAIBrain.h"
 
 void SCMissionScene::onEvent(const EventMessage &event) {
     if (auto activated = dynamic_cast<const MissionEventSceneActivated *>(&event)) {
@@ -103,6 +104,9 @@ void SCMissionScene::spawnCast() {
                                     // down when the part was loaded below the ground before its area offset
                                     if (actor->pilot != nullptr) {
                                         actor->pilot->CmdGearUp();
+                                    }
+                                    if (actor->brain != nullptr) {
+                                        actor->brain->beginSpawnPause();
                                     }
                                     if (actor->plane->GetWheel() != 0) {
                                         actor->plane->SetWheel();

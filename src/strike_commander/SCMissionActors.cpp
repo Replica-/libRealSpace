@@ -252,6 +252,9 @@ bool SCMissionActors::activateTarget(uint8_t arg) {
                 } else if (actor->pilot != nullptr) {
                     // spawned in flight: gear up (the pilot no longer raises it by itself once airborne)
                     actor->pilot->CmdGearUp();
+                    if (actor->brain != nullptr) {
+                        actor->brain->beginSpawnPause();
+                    }
                     if (actor->plane->GetWheel() != 0) {
                         actor->plane->SetWheel();
                     }
