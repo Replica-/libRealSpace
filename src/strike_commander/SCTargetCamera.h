@@ -36,6 +36,7 @@ protected:
     const char *debugLabel() const override;
     bool debugEnabled() const override;
 
+    bool followsOrbitFrame() const override { return false; }   // its own code in the original, not compared
     Vector3D aimPosition(const Vector3D &subjectPos) const override;
     Vector3D backwardAxis(const Vector3D &subjectPos) const override;
 

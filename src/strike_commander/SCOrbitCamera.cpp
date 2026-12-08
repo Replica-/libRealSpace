@@ -113,28 +113,39 @@ const RSCameraDef &SCOrbitCamera::definition() const {
     return *this->def;
 }
 
-void SCOrbitCamera::liftAboveGround(const Vector3D &subjectPos, Vector3D &camPos) const {
+// sub_2E0B1, on the camera's offset from the subject (before the subject's position is added).
+//  - floor: the ground under the camera's current position, in whole units, plus twice the camera's near clip (the
+//    first dword of the camera object, 10 for the chase view). An offset already above it is left alone.
+//  - offset raised 20 degrees or more: it is stretched along itself up to the floor, if that takes 3x or less.
+//  - otherwise, up to length x sin 20 only the height changes; above that the whole offset grows so that the height
+//    reaches the floor.
+// MISN-1A runway, read from the original's RAM: jet 5 above the ground, camera 15 above and 44.125 behind it.
+void SCOrbitCamera::liftAboveGround(const Vector3D &subjectPos, const Vector3D &groundAt, Vector3D &offset) const {
     if (this->subject == nullptr || this->subject->mission == nullptr || this->subject->mission->area == nullptr) {
         return;
     }
-    // measured on the original's F2 view on the runway: the camera 13.7 above the jet standing on the ground (the
-    // exact rule of sub_2E0B1 is not decoded)
-    const float clearance = 14.0f;
-    float ground = this->subject->mission->area->getY(camPos.x, camPos.z);
-    float min_y = ground + clearance;
-    if (camPos.y >= min_y) {
+    // the terrain itself, without getY's aircraft rest height; the 0.01 keeps float rounding from losing a unit
+    float ground = floorf(this->subject->mission->area->getY(groundAt.x, groundAt.z) - RSArea::REST_HEIGHT + 0.01f);
+    // nearClip is the file's raw 24.8 dword (2560 = 10)
+    float required = ground + 2.0f * this->def->nearClip / 256.0f - subjectPos.y;
+    if (required <= offset.y) {
         return;
     }
-    Vector3D offset = camPos - subjectPos;
-    float length = offset.Length();
-    float up = min_y - subjectPos.y;
     float horizontal = sqrtf(offset.x * offset.x + offset.z * offset.z);
-    if (up >= length || horizontal < 0.001f) {
-        camPos.y = min_y;
+    if (atan2f(offset.y, horizontal) >= degreeToRad(20.0f) && offset.y != 0.0f) {
+        float scale = required / offset.y;
+        if (scale <= 3.0f) {
+            offset = offset * scale;
+            return;
+        }
+    }
+    float limit = offset.Length() * (87.0f / 256.0f);   // dword_6E9AE, sin 20 in 24.8
+    if (required > limit && limit != 0.0f) {
+        offset.y = limit;
+        offset = offset * (required / limit);
         return;
     }
-    float keep = sqrtf(length * length - up * up) / horizontal;
-    camPos = {subjectPos.x + offset.x * keep, min_y, subjectPos.z + offset.z * keep};
+    offset.y = required;
 }
 
 Vector3D SCOrbitCamera::aimPosition(const Vector3D &subjectPos) const {
@@ -161,9 +172,12 @@ void SCOrbitCamera::activate(SCMissionActors *subject, SCMissionActors *target) 
     this->dist = size * 2.0f;
     Vector3D subjectPos = SCOrbitCamera::actorPosition(subject);
     Vector3D axis = this->backwardAxis(subjectPos);
-    // Pas de recul initial "à vide" (pas de swoop-in à l'activation) : on
-    // démarre déjà sur la position idéale, le lissage ne joue qu'ensuite.
-    this->cam_pos = subjectPos - axis * this->dist;
+    // sub_85878: the orbit cameras start 4 x size behind and close in, looking along the subject's nose
+    float start = this->followsOrbitFrame() ? size * 4.0f : this->dist;
+    Vector3D offset = axis * -start;
+    this->liftAboveGround(subjectPos, subjectPos, offset);
+    this->cam_pos = subjectPos + offset;
+    this->view_dir = axis;
     if (this->debugEnabled()) {
         printf("%s activate name='%s' fov=%.3f view=(%u,%u,%u,%u) subject=%p entity=%p size=%.3f dist=%.3f subjPos=(%.3f,%.3f,%.3f) axis=(%.3f,%.3f,%.3f) camPos0=(%.3f,%.3f,%.3f)\n",
                this->debugLabel(), this->def->name.c_str(), this->def->fov,
@@ -195,15 +209,23 @@ void SCOrbitCamera::tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3
     // `orbit` = identité pour CHASE/TARGET ; tournée par ROTA avant l'appel
     // à cette méthode (cf. SCRotaCamera::tick).
     Vector3D axis       = this->backwardAxis(subjectPos);
-    Vector3D desiredPos = subjectPos - axis * this->dist;
-    this->liftAboveGround(subjectPos, desiredPos);
+    Vector3D offset = axis * -this->dist;
+    this->liftAboveGround(subjectPos, this->cam_pos, offset);
+    Vector3D desiredPos = subjectPos + offset;
 
     // Lissage ASM : pos += (cible - pos) / 4 PAR FRAME. Mis à l'échelle du dt
     // réel (référence 25 fps, cf. CAMERA_SYSTEM.md §6.3) pour rester correct
     // à tout framerate plutôt que de dépendre du taux de MissionUpdateEvent.
     float alpha = (std::clamp)((dt * 25.0f) / 4.0f, 0.0f, 1.0f);
     Vector3D camPosBefore = this->cam_pos;
-    this->cam_pos = this->cam_pos + (desiredPos - this->cam_pos) * alpha;
+    Vector3D delta = desiredPos - this->cam_pos;
+    float max_lag = size * 4.0f;
+    if (this->followsOrbitFrame() && delta.Length() > max_lag) {
+        // loc_1493A: never farther than 4 x size from where it wants to be
+        this->cam_pos = desiredPos - delta * (max_lag / delta.Length());
+    } else {
+        this->cam_pos = this->cam_pos + delta * alpha;
+    }
 
     Vector3D aimPos = this->aimPosition(subjectPos);
     Vector3D lookDir = aimPos - this->cam_pos;
@@ -211,6 +233,12 @@ void SCOrbitCamera::tick(float dt, Vector3D &out_pos, Vector3D &out_aim, Vector3
         lookDir = axis * -1.0f;
     }
     lookDir.Normalize();
+    if (this->followsOrbitFrame()) {
+        // loc_14B5D: the view turns toward the subject, (direction + unit to subject / 10) each frame
+        this->view_dir = this->view_dir + lookDir * (std::clamp)(dt * 25.0f / 10.0f, 0.0f, 1.0f);
+        this->view_dir.Normalize();
+        lookDir = this->view_dir;
+    }
 
     out_pos = this->cam_pos;
     // Point de visée projeté loin devant : évite l'annulation catastrophique

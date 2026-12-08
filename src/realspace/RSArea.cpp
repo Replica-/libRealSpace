@@ -553,7 +553,7 @@ float RSArea::getGroundLevel(int BLOC, float x, float y) {
     
     // Si on est sur un bord, utiliser directement la hauteur du vertex
     if (i0 >= gridSize - 1 || j0 >= gridSize - 1) {
-        return block.vertice[bestIndex].v.y + 5.0f;
+        return block.vertice[bestIndex].v.y + REST_HEIGHT;
     }
     
     int i1 = i0 + 1;
@@ -586,7 +586,7 @@ float RSArea::getGroundLevel(int BLOC, float x, float y) {
     float h1 = v01->v.y * (1.0f - fx) + v11->v.y * fx;
     float height = h0 * (1.0f - fz) + h1 * fz;
     
-    return height + 5.0f;
+    return height + REST_HEIGHT;
 }
 /*float RSArea::getGroundLevel(int BLOC, float x, float y) {
     if (BLOC < 0 || BLOC >= BLOCKS_PER_MAP)

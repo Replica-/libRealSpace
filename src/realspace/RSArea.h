@@ -123,6 +123,9 @@ public:
     std::vector<Cloud> clouds;
     float elevation[BLOCKS_PER_MAP];
 	TreArchive *tre;
+    // getGroundLevel / getY return the terrain height plus this: where an aircraft standing there has its origin.
+    // Subtract it where the terrain itself is wanted.
+    static constexpr float REST_HEIGHT = 5.0f;
     float getGroundLevel(int BLOC, float x, float y);
     // Altitude du sol sous un point ; un autre jeu y ajoute ses surfaces (PSArea : pont d'un porte-avions).
     virtual float getY(float x, float z);

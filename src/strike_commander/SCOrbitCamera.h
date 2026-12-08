@@ -51,9 +51,10 @@ protected:
     // Point de visée (lookAt) — défaut : le sujet lui-même (CHASE/ROTA).
     // SCTargetCamera la redéfinit pour viser un acteur distinct.
     virtual Vector3D aimPosition(const Vector3D &subjectPos) const;
-    // sub_2E08B / sub_2E0B1: a camera point under the terrain clearance is raised, its offset from the subject
-    // turned up so the distance stays the same
-    void liftAboveGround(const Vector3D &subjectPos, Vector3D &camPos) const;
+    // sub_2E08B / sub_2E0B1: raises the camera's offset from the subject to clear the ground read at `groundAt`
+    void liftAboveGround(const Vector3D &subjectPos, const Vector3D &groundAt, Vector3D &offset) const;
+    // true: the reset and frame code of sub_85878 / loc_1493A (start far behind, bounded lag, view turning)
+    virtual bool followsOrbitFrame() const { return true; }
 
     // Axe de recul (direction dans laquelle la caméra s'éloigne du sujet) —
     // défaut : le nez du sujet (CHASE/ROTA), tourné par `orbit`.
@@ -75,4 +76,5 @@ protected:
     Matrix    orbit;                       // identité par défaut ; ROTA la tourne
     float     dist{0.0f};
     Vector3D  cam_pos{0.0f, 0.0f, 0.0f};
+    Vector3D  view_dir{0.0f, 0.0f, -1.0f};
 };
