@@ -214,6 +214,8 @@ $commands = Get-Content $Script | Where-Object { $_.Trim() -ne "" -and -not $_.T
 
 # SDL 1.2's plain Windows driver (windib) takes posted key messages; the DirectX one reads DirectInput instead
 $env:SDL_VIDEODRIVER = "windib"
+# headless: SDL 1.2 opens its window off screen, so nothing flashes before it is hidden
+if (-not $Visible) { $env:SDL_VIDEO_WINDOW_POS = "-32000,-32000" }
 $proc = Start-Process -FilePath $dosbox -ArgumentList "-conf `"$conf`" -noconsole" -WorkingDirectory (Split-Path $dosbox) -PassThru
 $watch = [System.Diagnostics.Stopwatch]::StartNew()
 $shots = @()
@@ -226,6 +228,15 @@ while ($script:hwnd -eq [IntPtr]::Zero -and $watch.ElapsedMilliseconds -lt 10000
 }
 if ($script:hwnd -eq [IntPtr]::Zero) { Stop-Process -Id $proc.Id -Force -Confirm:$false; throw "DOSBox window not found" }
 if (-not $Visible) { [ScInput]::ShowWindow($script:hwnd, 0) | Out-Null }
+# DOSBox re-creates its window on video mode changes: follow the current one and hide it at once (checked every
+# 10 ms while waiting, not only at the next command)
+function Update-DosboxWindow {
+    $proc.Refresh()
+    if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $proc.MainWindowHandle -ne $script:hwnd) {
+        $script:hwnd = $proc.MainWindowHandle
+        if (-not $Visible) { [ScInput]::ShowWindow($script:hwnd, 0) | Out-Null }
+    }
+}
 try {
     $quit = $false
     foreach ($c in $commands) {
@@ -233,13 +244,9 @@ try {
         while ($watch.ElapsedMilliseconds -lt $c.At) {
             if ($proc.HasExited) { throw "DOSBox exited early" }
             Start-Sleep -Milliseconds 10
+            Update-DosboxWindow
         }
-        # DOSBox re-creates its window on video mode changes: follow the current one, keep it hidden
-        $proc.Refresh()
-        if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $proc.MainWindowHandle -ne $script:hwnd) {
-            $script:hwnd = $proc.MainWindowHandle
-            if (-not $Visible) { [ScInput]::ShowWindow($script:hwnd, 0) | Out-Null }
-        }
+        Update-DosboxWindow
         switch ($c.Cmd) {
             "key"  { Send-Combo $c.Arg }
             "down" { Send-Key $c.Arg $false }

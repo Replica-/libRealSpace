@@ -799,7 +799,7 @@ void SCCockpit::RenderMFDSWeapon(Point2D pmfd_right, FrameBuffer *fb = nullptr) 
             int weapon_id = this->player_plane->weaps_load[indice]->objct->wdat->weapon_id;
             int nb_weap = this->player_plane->weaps_load[indice]->nb_weap;
             int i = 4 - indice;
-            int selected = indice == this->player_plane->selected_weapon;
+            int selected = !this->player_plane->no_store && indice == this->player_plane->selected_weapon;
             RLEShape *shape = this->cockpit->MONI.MFDS.WEAP.ARTS.GetShape(weapons_shape[weapon_id] + selected);
             int32_t s_width = shape->GetWidth();
             int32_t s_height = shape->GetHeight();
@@ -819,7 +819,7 @@ void SCCockpit::RenderMFDSWeapon(Point2D pmfd_right, FrameBuffer *fb = nullptr) 
                 continue;
             }
             nb_weap = this->player_plane->weaps_load[this->player_plane->object->entity->hpts.size() - indice]->nb_weap;
-            selected = 9 - indice == this->player_plane->selected_weapon;
+            selected = !this->player_plane->no_store && 9 - indice == this->player_plane->selected_weapon;
             shape = this->cockpit->MONI.MFDS.WEAP.ARTS.GetShape(weapons_shape[weapon_id] + selected);
             if (nb_weap > 0) {
                 Point2D pmfd_right_weapon_hp_left = {pmfd_right_center.x + 13 - s_width / 2 + i * 9,
@@ -837,8 +837,9 @@ void SCCockpit::RenderMFDSWeapon(Point2D pmfd_right, FrameBuffer *fb = nullptr) 
 
     int sel_weapon_id = 0;
     int sel_nb_weap = 0;
-    if (this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
-        sel_weapon_id = this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id;
+    if (!this->player_plane->no_store &&
+        this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
+        sel_weapon_id =this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id;
         for (auto weap : this->player_plane->weaps_load) {
             if (weap != nullptr && weap->objct->wdat->weapon_id == sel_weapon_id) {
                 sel_nb_weap += weap->nb_weap;
@@ -1488,6 +1489,8 @@ void SCCockpit::RenderRAWSBig(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = n
     if (!fb) {
         fb = VGA.getFrameBuffer();
     }
+    this->raws_debug_lines.clear();
+    this->raws_debug_marks.clear();
     Point2D raws_size = {this->cockpit->MONI.INST.RAWS.ZOOM.GetWidth(), this->cockpit->MONI.INST.RAWS.ZOOM.GetHeight()};
     if (this->cockpit->MONI.INST.RAWS.zoom_x != 0 && this->cockpit->MONI.INST.RAWS.zoom_y != 0) {
         if (pmfd_left.x != 0 && pmfd_left.y != 0) {
@@ -1510,20 +1513,26 @@ void SCCockpit::RenderRAWSBig(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = n
         this->IdentifyRAWSContact(contact, fb, headingRad, pmfd_left, raws_size, true, rsize);
     }
     fb->drawShape(&this->cockpit->MONI.INST.RAWS.ZOOM);
+    if (this->raws_debug) {
+        const RAWSShape &raws = this->cockpit->MONI.INST.RAWS;
+        this->RenderRAWSDebug(fb, {pmfd_left.x + (raws.zoom_cx - raws.zoom_x), pmfd_left.y + (raws.zoom_cy - raws.zoom_y)},
+                              raws.zoom_r_outer, raws.zoom_r_inner);
+    }
 }
 void SCCockpit::IdentifyRAWSContact(SCMissionActors *contact, FrameBuffer *fb = nullptr, float headingRad = 0.0f, Point2D pmfd_left = {84, 112}, Point2D raws_size = {0, 0}, bool is_zoomed = false, int rsize = 10) {
     if (!fb) {
         fb = VGA.getFrameBuffer();
     }
+    // loc_1F5F1: the player's own object is skipped
+    if (this->current_mission != nullptr && contact == this->current_mission->player) {
+        return;
+    }
     if (contact->is_active && contact->object->entity->radar_signature != nullptr) {
-        Vector2D contact_pos = {
-            contact->object->position.x,
-            contact->object->position.z
-        };
-        Vector2D center = {
-            this->player->position.x,
-            this->player->position.z
-        };
+        // the flying positions (seg032 loc_1F60C reads the objects' +12h position)
+        Vector3D cpos = contact->plane != nullptr ? contact->plane->position : contact->object->position;
+        Vector3D ppos = this->player_plane != nullptr ? this->player_plane->position : this->player->position;
+        Vector2D contact_pos = {cpos.x, cpos.z};
+        Vector2D center = {ppos.x, ppos.z};
         Vector2D roa_dir = {
             contact_pos.x - center.x,
             contact_pos.y - center.y
@@ -1532,35 +1541,11 @@ void SCCockpit::IdentifyRAWSContact(SCMissionActors *contact, FrameBuffer *fb = 
         float distance = roa_dir.Length();
         roa_dir.Normalize();
         const float max_range = 30000.0f; // 30 km
-        int radar_index = 29; // Index de l'icône de contact radar
-        static std::unordered_map<std::string, int> radar_signature_to_index = {
-            {"747", 29},
-            {"A-10", 29},
-            {"AWACS", 29},
-            {"BOATX", 19},
-            {"C130DES", 29},
-            {"C130GRN", 29},
-            {"CARRIERW", 19},
-            {"DESTROYS", 23},
-            {"F-15", 29},
-            {"F-16DES", 29},
-            {"F-16GRAY", 29},
-            {"F-18", 29},
-            {"F-22", 29},
-            {"F-4", 29},
-            {"LEARJET", 29},
-            {"MIG21", 29},
-            {"MIG29", 29},
-            {"MIRAGE", 29},
-            {"MOBSAMLN", 23},
-            {"RDRSTL2", 21},
-            {"STASAMLN", 23},
-            {"SU27", 29},
-            {"TORNCG", 29},
-            {"TU-20", 29},
-            {"YF23", 29},
-            {"ZSU-23", 19},
-        };
+        // seg032 loc_1F8D8: the symbol is a base picked from the emitter's type (aircraft 10/12/14/16 by radar class,
+        // SAM 4/6, AAA 2, radar site 8, type 8 emitters 0), +1 (the bright picture) only while that emitter's owner
+        // has the player as its target (+55h / +287h), +18 (sub_1F51C, [bp-0Ch] 12h) on the normal scope, whose
+        // symbols 18..35 are the small copies of the zoomed 0..17. The table holds the bright zoomed index.
+        int radar_index = 11;
         static std::unordered_map<std::string, int> radar_signature_to_index_zoom = {
             {"747", 11},
             {"A-10", 13},
@@ -1589,14 +1574,17 @@ void SCCockpit::IdentifyRAWSContact(SCMissionActors *contact, FrameBuffer *fb = 
             {"YF23", 17},
             {"ZSU-23", 3},
         };
-        if (is_zoomed) {
-            if (radar_signature_to_index_zoom.find(contact->object->member_name) != radar_signature_to_index_zoom.end()) {
-                radar_index = radar_signature_to_index_zoom[contact->object->member_name];
-            }
-        } else {
-            if (radar_signature_to_index.find(contact->object->member_name) != radar_signature_to_index.end()) {
-                radar_index = radar_signature_to_index[contact->object->member_name];
-            }
+        auto sig = radar_signature_to_index_zoom.find(contact->object->member_name);
+        if (sig != radar_signature_to_index_zoom.end()) {
+            radar_index = sig->second;
+        }
+        radar_index &= ~1; // the dim picture
+        if (this->current_mission != nullptr && contact->target != nullptr &&
+            contact->target == this->current_mission->player) {
+            radar_index += 1;
+        }
+        if (!is_zoomed) {
+            radar_index += 18;
         }
         // SMART RAW SCOPE (byte_7235E, seg032 loc_1F73D): without it an emitter shows only while it points within
         // 60 deg of the player (an aircraft's nose; ground emitters sweep all round and always show); with it every
@@ -1608,20 +1596,94 @@ void SCCockpit::IdentifyRAWSContact(SCMissionActors *contact, FrameBuffer *fb = 
                                   this->player->position.z - contact->object->position.z};
             shown = contact->plane->forward.AngleBetween(to_player) < 60.0f;
         }
-        if (distance < max_range && shown) {
-            float scale = 10.0f;
-            scale = (distance / max_range) * rsize;
-            Point2D p = {(int)(roa_dir.x * scale), (int)(roa_dir.y * scale)};
-            Point2D rotatedPos = p.rotateAroundPoint({0, 0}, headingRad);
-            Point2D raw_pos = {
-                pmfd_left.x + (raws_size.x / 2) + rotatedPos.x,
-                pmfd_left.y + (raws_size.y / 2) + rotatedPos.y
-            };
+        // seg032 loc_1F561: a contact shows within the scope's range (RAWS INFO word 0, in nautical miles: 10 NM,
+        // 18520 m). Its offset, turned by the player's heading only, is divided by range / (outer - inner radius)
+        // (RAWS +50h/+52h, +38h/+3Ah zoomed) and then pushed out by the inner radius on each axis (x >= centre:
+        // +inner, else -inner; y > centre: +inner, else -inner), so nothing is drawn inside the inner ring.
+        const RAWSShape &raws = this->cockpit->MONI.INST.RAWS;
+        int r_outer = is_zoomed ? raws.zoom_r_outer : raws.norm_r_outer;
+        int r_inner = is_zoomed ? raws.zoom_r_inner : raws.norm_r_inner;
+        float range = raws.range_nm > 0 ? raws.range_nm * 1852.0f : max_range;
+        Point2D centre = {pmfd_left.x + raws_size.x / 2, pmfd_left.y + raws_size.y / 2};
+        if (r_outer > r_inner) {
+            if (is_zoomed) {
+                centre = {pmfd_left.x + (raws.zoom_cx - raws.zoom_x), pmfd_left.y + (raws.zoom_cy - raws.zoom_y)};
+            } else {
+                centre = {pmfd_left.x + (raws.norm_cx - raws.x), pmfd_left.y + (raws.norm_cy - raws.y)};
+            }
+        } else {
+            r_outer = rsize;
+            r_inner = 0;
+        }
+        if (distance < range && shown) {
+            Vector3D fwd = this->player_plane != nullptr ? this->player_plane->forward : Vector3D{0.0f, 0.0f, -1.0f};
+            float flen = sqrtf(fwd.x * fwd.x + fwd.z * fwd.z);
+            float fx = flen > 0.0f ? fwd.x / flen : 0.0f;
+            float fz = flen > 0.0f ? fwd.z / flen : -1.0f;
+            float dx = contact_pos.x - center.x;
+            float dz = contact_pos.y - center.y;
+            float ahead = dx * fx + dz * fz;  // along the nose
+            float right = dx * -fz + dz * fx; // to the right of it (north -Z, east +X)
+            float per_pixel = range / (float)(r_outer - r_inner);
+            int px = (int)floorf((float)centre.x + right / per_pixel);
+            int py = (int)floorf((float)centre.y - ahead / per_pixel);
+            px += px >= centre.x ? r_inner : -r_inner;
+            py += py > centre.y ? r_inner : -r_inner;
+            Point2D raw_pos = {px, py};
             this->cockpit->MONI.INST.RAWS.SYMB.GetShape(radar_index)->SetPosition(&raw_pos);
             fb->drawShape(this->cockpit->MONI.INST.RAWS.SYMB.GetShape(radar_index));
+            if (this->raws_debug) {
+                // debug overlay: distance in km beside the blip, 1 dot per pixel of the projected offset
+                char km[16];
+                snprintf(km, sizeof(km), "%.1fK", distance / 1000.0f);
+                std::string label = contact->actor_name + " " + km;
+                this->raws_debug_marks.push_back({{px, py}, label});
+                this->raws_debug_lines.push_back(contact->actor_name + " " + std::to_string((int)distance) + "m ahead " +
+                                                 std::to_string((int)ahead) + " right " + std::to_string((int)right) +
+                                                 " -> px " + std::to_string(px - centre.x) + "," +
+                                                 std::to_string(py - centre.y));
+            }
         }
     }
     
+}
+void SCCockpit::RenderRAWSDebug(FrameBuffer *fb, Point2D centre, int r_outer, int r_inner) {
+    // debug overlay: the scope's outer (10 NM) and inner rings, a tick at half range, each contact's range in km
+    fb->circle_slow(centre.x, centre.y, r_outer, 223);
+    fb->circle_slow(centre.x, centre.y, r_inner, 223);
+    int half = r_inner + (r_outer - r_inner) / 2;
+    fb->plot_pixel(centre.x - half, centre.y, 223);
+    fb->plot_pixel(centre.x + half, centre.y, 223);
+    fb->plot_pixel(centre.x, centre.y - half, 223);
+    fb->plot_pixel(centre.x, centre.y + half, 223);
+    if (this->raws_symbol_sheet) {
+        // every RAWS symbol with its index, 12 a row
+        RSImageSet &symb = this->cockpit->MONI.INST.RAWS.SYMB;
+        for (size_t i = 0; i < symb.GetNumImages(); i++) {
+            int x = 4 + (int)(i % 12) * 26;
+            int y = 4 + (int)(i / 12) * 22;
+            for (int yy = y; yy < y + 20; yy++) {
+                fb->line(x, yy, x + 24, yy, 0);
+            }
+            Point2D pos = {x + 12, y + 14};
+            RLEShape *s = symb.GetShape(i);
+            s->SetPosition(&pos);
+            fb->drawShape(s);
+            std::string n = std::to_string(i);
+            Point2D tp = {x + 1, y + 1};
+            fb->printText(this->big_font, &tp, (char *)n.c_str(), 223, 0, (uint32_t)n.size(), 1, 2);
+        }
+        return;
+    }
+    // the contacts as a list in the top left corner: offset from the scope centre in pixels, range in km
+    int row = 0;
+    for (auto &mark : this->raws_debug_marks) {
+        std::string text = std::to_string(mark.first.x - centre.x) + "," + std::to_string(mark.first.y - centre.y) +
+                           " " + mark.second;
+        Point2D text_pos = {2, 2 + row * 7};
+        fb->printText(this->big_font, &text_pos, (char *)text.c_str(), 223, 0, (uint32_t)text.size(), 1, 2);
+        row++;
+    }
 }
 void SCCockpit::RenderRAWS(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = nullptr) {
     if (this->cockpit->MONI.INST.RAWS.NORM.data == nullptr) {
@@ -1630,6 +1692,8 @@ void SCCockpit::RenderRAWS(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = null
     if (!fb) {
         fb = VGA.getFrameBuffer();
     }
+    this->raws_debug_lines.clear();
+    this->raws_debug_marks.clear();
     Point2D raws_size = {this->cockpit->MONI.INST.RAWS.NORM.GetWidth(), this->cockpit->MONI.INST.RAWS.NORM.GetHeight()};
     if (this->cockpit->MONI.INST.RAWS.x != 0 && this->cockpit->MONI.INST.RAWS.y != 0) {
         if (pmfd_left.x != 0 && pmfd_left.y != 0) {
@@ -1653,6 +1717,11 @@ void SCCockpit::RenderRAWS(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = null
         this->IdentifyRAWSContact(contact, fb, headingRad, pmfd_left, raws_size, false, rsize);
     }
     fb->drawShape(&this->cockpit->MONI.INST.RAWS.NORM);
+    if (this->raws_debug) {
+        const RAWSShape &raws = this->cockpit->MONI.INST.RAWS;
+        this->RenderRAWSDebug(fb, {pmfd_left.x + (raws.norm_cx - raws.x), pmfd_left.y + (raws.norm_cy - raws.y)},
+                              raws.norm_r_outer, raws.norm_r_inner);
+    }
 }
 
 void SCCockpit::RenderMFDSComm(Point2D pmfd_left, int mode, FrameBuffer *fb = nullptr) {
@@ -1860,7 +1929,7 @@ void SCCockpit::Render(CockpitFace face) {
                 }
                     
             }
-            if (this->player_plane->weaps_load.size() > 0 &&
+            if (this->player_plane->weaps_load.size() > 0 && !this->player_plane->no_store &&
                 this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) {
                 if (this->radar_mode != RadarMode::ASST) {
                     switch (
@@ -2074,9 +2143,17 @@ void SCCockpit::Update() {
     if (txt != "NO WEAP" && hud_name != hud_store_names.end()) {
         txt = hud_name->second;
     }
-    this->hud_text_tags["NUMW"]=std::to_string(weapons_count) + " "+txt;
+    // seg024:0150 (NUMW): the count is capped at 999 (the gun's 1000 rounds read "999 Vulcan")
+    this->hud_text_tags["NUMW"] = std::to_string((std::min)(weapons_count, 999)) + " " + txt;
     std::string hudm = hud_weapon_mode_names[this->weapon_mode];
-    if (this->weapon_mode == Hud_weapon_mode::WM_HUD_IRST) {
+    if (this->player_plane->no_store) {
+        // the store list's empty entry: "000 NONE" (seg339 string before aNone_0) and no delivery mode
+        this->hud_text_tags["NUMW"] = "000 NONE";
+        this->target_in_range = false;
+    }
+    if (this->player_plane->no_store) {
+        hudm.clear();
+    } else if (this->weapon_mode == Hud_weapon_mode::WM_HUD_IRST) {
         hudm = this->current_weapon_id == ID_GBU15 ? "E-O" : "I-R";
     } else if (this->weapon_mode == Hud_weapon_mode::WM_HUD_NONE) {
         hudm = "NAV";

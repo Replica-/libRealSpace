@@ -55,6 +55,7 @@ private:
     AREA *sceneArea(MISN_SCEN *scene);
     AREA *objectiveArea();
     bool isNavigationArea(AREA *area);
+    static bool isFlyToWaypoint(SCMissionWaypoint *wp);
     void reserveBox(int left, int top, int width, int height);
     bool boxIsFree(int left, int top, int width, int height);
     void clampBox(int &left, int &top, int width, int height);

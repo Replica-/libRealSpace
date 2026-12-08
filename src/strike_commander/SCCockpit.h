@@ -165,6 +165,12 @@ public:
     Vector3D hud_eye_world = {0.0f, 0.0f, 0.0f};
     bool has_hud_eye_world = false;
     bool debug_print{false};
+    // debug: RAWS contacts drawn with their range in km, and one text line per contact for the debugger log
+    bool raws_debug{false};
+    std::vector<std::string> raws_debug_lines;
+    std::vector<std::pair<Point2D, std::string>> raws_debug_marks;
+    bool raws_symbol_sheet{false};
+    void RenderRAWSDebug(FrameBuffer *fb, Point2D centre, int r_outer, int r_inner);
     bool big_cockpit{false};
     bool is_3d_cockpit{false};
     bool is_f16_cockpit{true};

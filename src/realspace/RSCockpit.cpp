@@ -325,21 +325,26 @@ void RSCockpit::parseMONI_INST_RAWS(uint8_t* data, size_t size) {
 void RSCockpit::parseMONI_INST_RAWS_INFO(uint8_t* data, size_t size) {
     this->MONI.INST.RAWS.INFO = std::vector<uint8_t>(data, data + size);
     ByteStream* reader = new ByteStream(data, size);
-    this->MONI.INST.RAWS.width = reader->ReadUShort();
-    this->MONI.INST.RAWS.height = reader->ReadUShort();
-    this->MONI.INST.RAWS.zoom_x = reader->ReadUShort(); // skip
-    this->MONI.INST.RAWS.zoom_y = reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadUShort(); // skip
-    reader->ReadShort();
-    reader->ReadShort();
-    
-    this->MONI.INST.RAWS.x = reader->ReadShort();
-    this->MONI.INST.RAWS.y = reader->ReadShort();
-    
-    
+    // sub_8E450: 18 words then two bytes
+    RAWSShape &r = this->MONI.INST.RAWS;
+    r.range_nm = reader->ReadUShort();
+    r.period = reader->ReadUShort();
+    r.zoom_x = reader->ReadUShort();
+    r.zoom_y = reader->ReadUShort();
+    reader->ReadUShort(); // zoomed rectangle right
+    reader->ReadUShort(); // zoomed rectangle bottom
+    r.zoom_cx = reader->ReadShort();
+    r.zoom_cy = reader->ReadShort();
+    r.zoom_r_outer = reader->ReadShort();
+    r.zoom_r_inner = reader->ReadShort();
+    r.x = reader->ReadShort();
+    r.y = reader->ReadShort();
+    reader->ReadShort(); // normal rectangle right
+    reader->ReadShort(); // normal rectangle bottom
+    r.norm_cx = reader->ReadShort();
+    r.norm_cy = reader->ReadShort();
+    r.norm_r_outer = reader->ReadShort();
+    r.norm_r_inner = reader->ReadShort();
 }
 void RSCockpit::parseMONI_INST_RAWS_SHAP(uint8_t* data, size_t size) {
 

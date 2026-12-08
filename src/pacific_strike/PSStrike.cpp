@@ -54,6 +54,11 @@ void PSStrike::firePrimary() {
 
 // Premier point d'emport chargé.
 void PSStrike::selectFirstWeapon() {
+    // Strike Commander's empty first selection (SCPlane::no_store) is not Pacific Strike's
+    this->player_plane->no_store = false;
+    if (this->cockpit != nullptr && this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_NONE) {
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LCOS;
+    }
     for (size_t i = 0; i < this->player_plane->weaps_load.size(); i++) {
         if (this->player_plane->weaps_load[i] != nullptr) {
             this->player_plane->selected_weapon = (int)i;

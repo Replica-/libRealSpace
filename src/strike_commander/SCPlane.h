@@ -311,6 +311,10 @@ public:
     std::vector <SCWeaponLoadoutHardPoint *> weaps_load;
     std::vector <SCSimulatedObject *> weaps_object;
     int selected_weapon{0};
+    // sub_9EDD4: the weapon system's store list ends with an empty entry ("000 NONE" on the HUD), where the player's
+    // selection starts (+18h null): nothing fires, the target keys do nothing, until W picks the first store.
+    // selected_weapon is then meaningless.
+    bool no_store{false};
     MISN_PART *object{nullptr};
     SCMissionActors *pilot {nullptr};
     bool takeoff{false};

@@ -63,6 +63,13 @@ void SCNavMap::checkKeyboard(void) {
         }
     }
 }
+// The player's callsign as STRIKE.EXE keeps it (ds:1449h, the game state's CALL chunk, sub_A8C44). With no game state
+// (a mission started on its own) the buffer keeps its built-in text, "SUTEK".
+static std::string navMapPlayerCallsign() {
+    const std::string &callsign = SCState::getInstance().player_callsign;
+    return callsign.empty() ? std::string("SUTEK") : callsign;
+}
+
 /**
  * Initializes the SCNavMap object.
  *
@@ -171,11 +178,31 @@ void SCNavMap::runFrame(void) {
             VGA.getFrameBuffer()->drawShape(shape);
         }
 
-        std::string leader = "solo";
-        if (this->mission->friendlies.size() > 0) {
-            leader = this->mission->friendlies[0]->profile->radi.info.callsign;
+        // sub_7E81D: Leader = the cast name of the player's flight leader (sub_A8BA9 / sub_52C5F), the player's own
+        // callsign when the player leads; Wingman = the flight member that follows the leader (sub_A8BD1): the player's
+        // callsign when it is the player, else its pilot's callsign; "SOLO" when there is none. Mission = the MISN NAME.
+        SCMissionActors *player = this->mission->player;
+        SCMissionActors *flight_leader = nullptr;
+        if (player != nullptr && player->object != nullptr && player->object->follow_ally != 255) {
+            for (auto a : this->mission->friendlies) {
+                if (a != player && a->actor_id == player->object->follow_ally) {
+                    flight_leader = a;
+                }
+            }
         }
-        std::string mission_name = this->mission->mission->mission_data.world_filename;
+        std::string leader = flight_leader != nullptr ? flight_leader->actor_name : navMapPlayerCallsign();
+        std::string wingman_name = "solo";
+        if (flight_leader != nullptr) {
+            wingman_name = navMapPlayerCallsign();
+        } else if (player != nullptr) {
+            for (auto a : this->mission->friendlies) {
+                if (a != player && a->object != nullptr && a->object->follow_ally == player->actor_id) {
+                    wingman_name = a->profile != nullptr ? a->profile->radi.info.callsign : a->actor_name;
+                    break;
+                }
+            }
+        }
+        std::string mission_name = this->mission->mission->mission_data.name;
         std::transform(leader.begin(), leader.end(), leader.begin(), ::tolower);
         std::transform(mission_name.begin(), mission_name.end(), mission_name.begin(), ::tolower);
         int msg_newx = 257;
@@ -218,12 +245,8 @@ void SCNavMap::runFrame(void) {
             0,
             0,
             (int32_t)leader.size(),1,this->navMap->font->GetShapeForChar('A')->GetWidth(), false, false);
-        if (this->mission->friendlies.size() > 1) {
-            if (this->mission->friendlies[1]->profile != nullptr) {
-                leader = this->mission->friendlies[1]->profile->radi.info.callsign;
-            } else {
-                leader = "wingman";
-            }
+        {
+            leader = wingman_name;
             std::transform(leader.begin(), leader.end(), leader.begin(), ::tolower);
             leader_pos.y += this->navMap->font->GetShapeForChar('A')->GetHeight();
             leader_pos.x = 252;
@@ -362,24 +385,39 @@ AREA *SCNavMap::objectiveArea() {
         return nullptr;
     }
     SCMissionWaypoint *wp = this->mission->waypoints[*this->current_nav_point];
-    if (wp->spot == nullptr || wp->spot->area_id < 0 || wp->spot->area_id >= (int)areas.size()) {
+    // sub_1C92E gives an area only for the fly-to orders (A5h/A6h): a take-off or landing nav point has none
+    if (!isFlyToWaypoint(wp) || wp->spot == nullptr || wp->spot->area_id < 0 ||
+        wp->spot->area_id >= (int)areas.size()) {
         return nullptr;
     }
     return areas[wp->spot->area_id];
 }
 
-// Liste lue par Parser_FindDuplicateSymbol (scénario +104) : ici, les zones des points de navigation.
+bool SCNavMap::isFlyToWaypoint(SCMissionWaypoint *wp) {
+    return wp != nullptr && wp->objective != nullptr && *wp->objective != "take off" && *wp->objective != "landing";
+}
+
+// sub_1CE9F over the nav-point list (mission +68h, 5-byte entries: order, done flag +4 set by sub_1CBCB): true once a
+// fly-to nav point of this area is done, false again if a later one of the same area is not; the name is then drawn
+// in 237 instead of 223.
 bool SCNavMap::isNavigationArea(AREA *area) {
     std::vector<AREA *> &areas = this->missionObj->mission_data.areas;
-    for (auto wp : this->mission->waypoints) {
-        if (wp->spot == nullptr || wp->spot->area_id < 0 || wp->spot->area_id >= (int)areas.size()) {
+    bool found = false;
+    for (size_t i = 0; i < this->mission->waypoints.size(); i++) {
+        SCMissionWaypoint *wp = this->mission->waypoints[i];
+        if (!isFlyToWaypoint(wp) || wp->spot == nullptr || wp->spot->area_id < 0 ||
+            wp->spot->area_id >= (int)areas.size() || areas[wp->spot->area_id] != area) {
             continue;
         }
-        if (areas[wp->spot->area_id] == area) {
-            return true;
+        bool done = i < *this->current_nav_point;
+        if (found && !done) {
+            return false;
+        }
+        if (done) {
+            found = true;
         }
     }
-    return false;
+    return found;
 }
 
 // GlyphObject_Helper5_7EB1C : rectangle occupé, 32 au plus.
@@ -487,8 +525,19 @@ void SCNavMap::drawLabel(int x, int y, std::string text, uint8_t label_color) {
     Point2D origin;
     origin.x = left;
     origin.y = top;
-    fb->printText(font, &origin, (char *)text.c_str(), label_color, 0, (uint32_t)text.size(), 0, 0,
-                  TEXT_JUSTIFY_LEFT, 320);
+    // sub_7E0BD: the glyphs go through a remap table filled with the label colour; the font's outline (index 0)
+    // stays black. (The colour was added to the texels before: fill 199 + colour, outline = colour.)
+    for (char c : text) {
+        if (RLEShape *glyph = font->GetShapeForChar(c)) {
+            glyph->SetColorReplacement(label_color, 0);
+        }
+    }
+    fb->printText(font, &origin, (char *)text.c_str(), 0, 0, (uint32_t)text.size(), 0, 0, TEXT_JUSTIFY_LEFT, 320);
+    for (char c : text) {
+        if (RLEShape *glyph = font->GetShapeForChar(c)) {
+            glyph->SetColorReplacement(0);
+        }
+    }
     this->label_first_try_only = false;
 }
 
@@ -569,9 +618,14 @@ void SCNavMap::drawObjects() {
             tail = 0;
         }
         fb->plot_pixel(p.x + tail_x, p.y + tail_y, tail);
+        // sub_7EDCA loc_7F39A: colour 1Fh; the player's own callsign (ds:1449h) for the player, the pilot's callsign
+        // for another pilot, the object's name otherwise
         std::string name = (actor->profile != nullptr) ? actor->profile->radi.info.callsign : "FRIEND";
+        if (actor == this->mission->player) {
+            name = navMapPlayerCallsign();
+        }
         this->label_first_try_only = false;
-        this->drawLabel(p.x, p.y, name, 34);
+        this->drawLabel(p.x, p.y, name, 31);
     }
 }
 
@@ -585,12 +639,12 @@ void SCNavMap::drawAreaNames() {
         if (area == nullptr) {
             continue;
         }
-        uint8_t name_color = 134;
+        uint8_t name_color = 223;
         if (this->isNavigationArea(area)) {
-            name_color = 134;
+            name_color = 237;
         }
         if (area == objective) {
-            name_color = 0;
+            name_color = 199;
         }
         Point2D p = this->worldToMap(area->position.x, area->position.z);
         std::string name = area->AreaName;

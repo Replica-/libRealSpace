@@ -458,6 +458,21 @@ void DebugStrike::autotestTick() {
                         actor->plane->forward.AngleBetween(to_player), actor->plane->on_ground ? 1 : 0,
                         actor->is_active ? 1 : 0);
             }
+        } else if (cmd == "rawsdebug") {
+            // rawsdebug: toggle the RAWS overlay (rings, range of each contact in km)
+            this->cockpit->raws_debug = !this->cockpit->raws_debug;
+        } else if (cmd == "rawssymb") {
+            // rawssymb: with rawsdebug, draw every RAWS symbol with its index instead of the contact list
+            this->cockpit->raws_symbol_sheet = !this->cockpit->raws_symbol_sheet;
+        } else if (cmd == "rawsdump" && log != nullptr) {
+            // rawsdump: the contacts the RAWS drew last frame (needs rawsdebug), with their scope offsets in pixels
+            Vector3D pp = this->player_plane->position;
+            fprintf(log, "frame %d: player %.0f %.0f %.0f heading %.1f, %zu RAWS contacts\n", this->autotest_frame,
+                    pp.x, pp.y, pp.z, 360.0f - this->player_plane->azimuthf / 10.0f,
+                    this->cockpit->raws_debug_lines.size());
+            for (auto &line : this->cockpit->raws_debug_lines) {
+                fprintf(log, "  %s\n", line.c_str());
+            }
         } else if (cmd == "gunkill") {
             // gunkill: as if the player had just killed an enemy with the gun (byte_6E4CB + byte_6E4D2)
             this->current_mission->player_gun_kill = true;

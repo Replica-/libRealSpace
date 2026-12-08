@@ -306,7 +306,8 @@ bool RLEShape::Expand(uint8_t *dst, size_t *byteRead) {
                     }
                 } else if (colorReplacement != 0) {
                     for (int j = 0; j < span_len; j++) {
-                        dst_row[span_start + j] = colorReplacement;
+                        uint8_t v = src_row[span_start + j];
+                        dst_row[span_start + j] = v == colorReplacementKeep ? v : colorReplacement;
                     }
                 }
             }

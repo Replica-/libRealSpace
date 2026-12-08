@@ -34,6 +34,7 @@ private:
 
     uint8_t colorOffset{0};
     uint8_t colorReplacement{0};
+    uint8_t colorReplacementKeep{255};   // texel value the replacement leaves as it is (255: none)
     uint8_t *expand_buffer{nullptr};
     size_t uncompressed_size{0};
     
@@ -74,5 +75,8 @@ public:
     int32_t GetLeft(void) { return leftDist; }
     int32_t GetBottom(void) { return botDist; }
     void SetColorOffset(uint8_t offset) { this->colorOffset = offset; }
-    void SetColorReplacement(uint8_t replacement) { this->colorReplacement = replacement; }
+    void SetColorReplacement(uint8_t replacement, uint8_t keep = 255) {
+        this->colorReplacement = replacement;
+        this->colorReplacementKeep = keep;
+    }
 };

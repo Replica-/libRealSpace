@@ -76,8 +76,19 @@ struct RAWSShape {
     uint16_t y{0};
     uint16_t zoom_x{0};
     uint16_t zoom_y{0};
-    uint16_t width{0};
-    uint16_t height{0};
+    // INFO as STRIKE.EXE reads it (sub_8E450): range in nautical miles (x 1852 -> RAWS +2Eh), update period,
+    // zoomed rectangle, zoomed centre (+2Ah/+2Ch), zoomed outer / inner radius (+38h/+3Ah), normal rectangle,
+    // normal centre (+6Ch/+6Eh), normal outer / inner radius (+50h/+52h)
+    uint16_t range_nm{0};
+    uint16_t period{0};
+    int16_t zoom_cx{0};
+    int16_t zoom_cy{0};
+    int16_t zoom_r_outer{0};
+    int16_t zoom_r_inner{0};
+    int16_t norm_cx{0};
+    int16_t norm_cy{0};
+    int16_t norm_r_outer{0};
+    int16_t norm_r_inner{0};
     RSImageSet SYMB;
     RLEShape ZOOM;
     RLEShape NORM;

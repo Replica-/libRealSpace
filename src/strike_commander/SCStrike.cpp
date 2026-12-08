@@ -584,6 +584,9 @@ void SCStrike::ccrpUpdate() {
 void SCStrike::firePrimary() {
     // sub_13100: the trigger raises byte_6E4C7 for the frame
     this->current_mission->player_fired = true;
+    if (this->player_plane->no_store) {
+        return;
+    }
     if (this->ccrpTrigger()) {
         return;
     }
@@ -689,93 +692,114 @@ void SCStrike::updateWeaponCamera(float dt) {
 
 // Touche des armes : arme suivante et mode du viseur.
 void SCStrike::selectNextWeapon() {
-    if (this->cockpit->show_weapons) {
-        // sub_40A33 (129521-129534): on an Mk20 / Mk82 rack the first W switches its delivery mode 4 -> 5 (CCIP ->
-        // CCRP) and stays on it; the next W sets 4 back and moves on to the next store
-        SCWeaponLoadoutHardPoint *cur = this->player_plane->weaps_load[this->player_plane->selected_weapon];
-        if (cur != nullptr && cur->objct != nullptr && cur->objct->wdat != nullptr &&
-            (cur->objct->wdat->weapon_id == weapon_ids::ID_MK20 || cur->objct->wdat->weapon_id == weapon_ids::ID_MK82)) {
-            if (this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_CCIP) {
-                this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCRP;
-                this->mfd_timeout = 400;
-                return;
-            }
-            if (this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_CCRP) {
-                this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCIP;
-            }
+    // sub_3F8C0+0x35B: W always steps the selection (the weapons MFD comes up with it)
+    this->cockpit->show_weapons = true;
+    this->mfd_timeout = 400;
+    auto &load = this->player_plane->weaps_load;
+    bool none = this->player_plane->no_store;
+    SCWeaponLoadoutHardPoint *cur = none ? nullptr : load[this->player_plane->selected_weapon];
+    int cur_id = (cur != nullptr && cur->objct != nullptr && cur->objct->wdat != nullptr) ? cur->objct->wdat->weapon_id
+                                                                                         : -1;
+    // sub_40A33 (129521-129534): on an Mk20 / Mk82 rack the first W switches its delivery mode 4 -> 5 (CCIP ->
+    // CCRP) and stays on it; the next W sets 4 back and moves on to the next store
+    if (cur_id == weapon_ids::ID_MK20 || cur_id == weapon_ids::ID_MK82) {
+        if (this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_CCIP) {
+            this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCRP;
+            return;
         }
-        int nb_hardpoint = this->player_plane->object->entity->hpts.size() / 2 + 1;
-        int next_weapon = (this->player_plane->selected_weapon + 1) % nb_hardpoint;
-        // sub_40A33 / sub_40D3B: the next store type is taken only if a hardpoint still holds one (sub_410AC: rounds
-        // > 0, searched from both ends of the hardpoint list); in the air mode (+56h, G) ground stores (domain 2) are
-        // passed over too. Here a station counts if it or its mirror (which Shoot falls back to) has rounds.
-        auto hasRounds = [&](int i) {
-            auto &load = this->player_plane->weaps_load;
-            SCWeaponLoadoutHardPoint *s = load[i];
-            if (s != nullptr && s->nb_weap > 0) {
-                return true;
-            }
-            int mirror = (int) this->player_plane->object->entity->hpts.size() - i;
-            return i > 0 && mirror > 0 && mirror < (int) load.size() && load[mirror] != nullptr &&
-                   load[mirror]->nb_weap > 0;
-        };
-        while (true) {
-            SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[next_weapon];
-            if (station != nullptr && hasRounds(next_weapon)) {
-                int weapon_id = station->objct->wdat->weapon_id;
-                if (!this->air_weapons_mode || weapon_id == weapon_ids::ID_20MM || weapon_id == weapon_ids::ID_AIM120 ||
-                    weapon_id == weapon_ids::ID_AIM9J || weapon_id == weapon_ids::ID_AIM9M) {
-                    break;
-                }
-            }
-            next_weapon = (next_weapon + 1) % nb_hardpoint;
-            if (next_weapon == this->player_plane->selected_weapon) {
-                break;
-            }
+        if (this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_CCRP) {
+            this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCIP;
         }
-        if ((this->player_plane->weaps_load[this->player_plane->selected_weapon] != nullptr) && (this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id == weapon_ids::ID_20MM) && (!this->air_weapons_mode && this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_LCOS)) {
-            this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_STRAF;
-        } else {
-            this->player_plane->selected_weapon = next_weapon;
-            if (this->player_plane->weaps_load[this->player_plane->selected_weapon] == nullptr) {
-                this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_NONE;
-            } else {
-                switch (this->player_plane->weaps_load[this->player_plane->selected_weapon]->objct->wdat->weapon_id) {
-                case weapon_ids::ID_20MM:
-                    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LCOS;
-                    break;
-                case weapon_ids::ID_AIM120:
-                    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LRM;
-                    break;
-                case weapon_ids::ID_AIM9J:
-                case weapon_ids::ID_AIM9M:
-                    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_SRM;
-                    break;
-                case weapon_ids::ID_AGM65D:
-                case weapon_ids::ID_GBU15:
-                    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_IRST;
-                    break;
-                case weapon_ids::ID_MK20:
-                case weapon_ids::ID_MK82:
-                case weapon_ids::ID_DURANDAL:
-                    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCIP;
-                    break;
-                case weapon_ids::ID_LAU3:
-                    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_STRAF;
-                    break;
-                default:
-                    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_NONE;
-                    break;
-                }
-            }
-        }
-        this->syncTargetMode();
-
-        this->mfd_timeout = 400;
-    } else {
-        this->cockpit->show_weapons = !this->cockpit->show_weapons;
-        this->mfd_timeout = 400;
     }
+    // sub_40A33 (800h, the gun): arriving on it gives STRF (+13h = 2); the next W stays on it in DGFT (+13h = 1,
+    // +55h set); the one after moves on. The air mode (G, sub_40D3B) has the gun in DGFT only.
+    if (cur_id == weapon_ids::ID_20MM && !this->air_weapons_mode &&
+        this->cockpit->weapon_mode == Hud_weapon_mode::WM_HUD_STRAF) {
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LCOS;
+        return;
+    }
+    // sub_9EDD4 builds the list from the plane's loadout entries (WEAP: count + store name), in file order, closed
+    // by an empty entry; sub_40A33 / sub_40D3B step its index (+0), wrapping, and take the next entry whose store a
+    // hardpoint still holds (sub_410AC: rounds > 0, searched from both ends of the hardpoint list); in the air mode
+    // (+56h, G) ground stores are passed over too. The empty entry has no rounds: W never comes back to it.
+    int nb_hardpoint = (int) this->player_plane->object->entity->hpts.size() / 2 + 1;
+    auto hasRounds = [&](int i) {
+        SCWeaponLoadoutHardPoint *s = load[i];
+        if (s != nullptr && s->nb_weap > 0) {
+            return true;
+        }
+        int mirror = (int) this->player_plane->object->entity->hpts.size() - i;
+        return i > 0 && mirror > 0 && mirror < (int) load.size() && load[mirror] != nullptr &&
+               load[mirror]->nb_weap > 0;
+    };
+    auto stationOf = [&](int weapon_id) {
+        for (int i = 0; i < nb_hardpoint && i < (int) load.size(); i++) {
+            if (load[i] != nullptr && load[i]->objct != nullptr && load[i]->objct->wdat != nullptr &&
+                load[i]->objct->wdat->weapon_id == weapon_id && hasRounds(i)) {
+                return i;
+            }
+        }
+        return -1;
+    };
+    auto isAir = [](int id) {
+        return id == weapon_ids::ID_20MM || id == weapon_ids::ID_AIM120 || id == weapon_ids::ID_AIM9J ||
+               id == weapon_ids::ID_AIM9M;
+    };
+    std::vector<int> order;
+    for (auto *w : this->player_plane->object->entity->weaps) {
+        int id = (w != nullptr && w->objct != nullptr && w->objct->wdat != nullptr) ? w->objct->wdat->weapon_id : -1;
+        if (id >= 0 && std::find(order.begin(), order.end(), id) == order.end()) {
+            order.push_back(id);
+        }
+    }
+    int count = (int) order.size() + 1; // + the empty entry
+    int index = (int) order.size();
+    if (!none) {
+        auto it = std::find(order.begin(), order.end(), cur_id);
+        index = it != order.end() ? (int) (it - order.begin()) : (int) order.size();
+    }
+    int start = index;
+    int picked = -1;
+    do {
+        index = (index + 1) % count;
+        if (index < (int) order.size() && (!this->air_weapons_mode || isAir(order[index]))) {
+            picked = stationOf(order[index]);
+        }
+    } while (picked < 0 && index != start);
+    if (picked < 0) {
+        return;
+    }
+    this->player_plane->selected_weapon = picked;
+    this->player_plane->no_store = false;
+    switch (load[picked]->objct->wdat->weapon_id) {
+    case weapon_ids::ID_20MM:
+        this->cockpit->weapon_mode =
+            this->air_weapons_mode ? Hud_weapon_mode::WM_HUD_LCOS : Hud_weapon_mode::WM_HUD_STRAF;
+        break;
+    case weapon_ids::ID_AIM120:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LRM;
+        break;
+    case weapon_ids::ID_AIM9J:
+    case weapon_ids::ID_AIM9M:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_SRM;
+        break;
+    case weapon_ids::ID_AGM65D:
+    case weapon_ids::ID_GBU15:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_IRST;
+        break;
+    case weapon_ids::ID_MK20:
+    case weapon_ids::ID_MK82:
+    case weapon_ids::ID_DURANDAL:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_CCIP;
+        break;
+    case weapon_ids::ID_LAU3:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_STRAF;
+        break;
+    default:
+        this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_NONE;
+        break;
+    }
+    this->syncTargetMode();
 }
 
 // Table des touches du simulateur de Strike Commander : action → fonction membre.
@@ -1088,9 +1112,12 @@ void SCStrike::fireFromStation(int station) {
         return;
     }
     int selected = this->player_plane->selected_weapon;
+    bool no_store = this->player_plane->no_store;
     this->player_plane->selected_weapon = station;
+    this->player_plane->no_store = false;
     this->firePrimary();
     this->player_plane->selected_weapon = selected;
+    this->player_plane->no_store = no_store;
 }
 
 // the gun, whatever store is selected
@@ -1138,7 +1165,7 @@ void SCStrike::keyFireMissile() {
         int id = load[i]->objct->wdat->weapon_id;
         return id == ID_AIM9M || id == ID_AIM9J || id == ID_AIM120;
     };
-    if (isAirMissile(this->player_plane->selected_weapon)) {
+    if (!this->player_plane->no_store && isAirMissile(this->player_plane->selected_weapon)) {
         this->firePrimary();
         return;
     }
@@ -1415,7 +1442,7 @@ void SCStrike::jettisonStores(bool ground) {
         }
         return 1 << (load[i]->objct->wdat->weapon_id - 1);
     };
-    int selected_type = typeOf((size_t)this->player_plane->selected_weapon);
+    int selected_type = this->player_plane->no_store ? 0 : typeOf((size_t)this->player_plane->selected_weapon);
     if (!ground && (selected_type == 0 || selected_type == 0x800)) {
         return;
     }
@@ -1435,6 +1462,7 @@ void SCStrike::jettisonStores(bool ground) {
         return;
     }
     this->player_plane->selected_weapon = 0;
+    this->player_plane->no_store = false;
     this->cockpit->weapon_mode = (load.size() > 0 && load[0] != nullptr) ? Hud_weapon_mode::WM_HUD_LCOS
                                                                          : Hud_weapon_mode::WM_HUD_NONE;
     this->syncTargetMode();
@@ -1569,7 +1597,7 @@ void SCStrike::updateSeekerTone(bool active) {
         return;
     }
     int tone = -1;
-    if (active) {
+    if (active && !this->player_plane->no_store) {
         SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
         if (station != nullptr && station->objct != nullptr && station->objct->wdat != nullptr &&
             (station->objct->wdat->weapon_id == weapon_ids::ID_AIM9M ||
@@ -1696,9 +1724,13 @@ void SCStrike::keyLookForward() {
     if (this->camera_mode == View::EYE_ON_TARGET && this->current_mission != nullptr) {
         this->current_mission->showCockpitText("Target tracking OFF", 1.0f);
     }
+    // sub_84FE2: the zoom flag (cockpit+21Dh) flips only when the front view is already up (+21Eh); from a look
+    // left/right/back or an outside view, F1 returns to the front view with the zoom it had (sub_85078)
+    if (this->camera_mode == View::FRONT) {
+        zoom_cockpit = !zoom_cockpit;
+    }
     this->camera_mode = View::FRONT;
     this->cockpit->is_3d_cockpit = false;
-    zoom_cockpit = !zoom_cockpit;
     this->pilote_lookat.x = 0;
 }
 
@@ -1764,7 +1796,8 @@ void SCStrike::keyWeaponModeToggle() {
                id == weapon_ids::ID_AIM9M;
     };
     int sel = this->player_plane->selected_weapon;
-    SCWeaponLoadoutHardPoint *cur = (sel >= 0 && sel < (int) load.size()) ? load[sel] : nullptr;
+    SCWeaponLoadoutHardPoint *cur =
+        (!this->player_plane->no_store && sel >= 0 && sel < (int) load.size()) ? load[sel] : nullptr;
     if (cur != nullptr && cur->nb_weap > 0 && cur->objct != nullptr && cur->objct->wdat != nullptr &&
         isAir(cur->objct->wdat->weapon_id)) {
         return;
@@ -1785,6 +1818,7 @@ void SCStrike::keyWeaponModeToggle() {
         return;
     }
     this->player_plane->selected_weapon = pick;
+    this->player_plane->no_store = false;
     switch (load[pick]->objct->wdat->weapon_id) {
     case weapon_ids::ID_20MM:
         this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_LCOS;
@@ -2101,7 +2135,7 @@ int SCStrike::targetSearchMode(RSEntity **weapon_out) {
     if (weapon_out != nullptr) {
         *weapon_out = nullptr;
     }
-    if (this->player_plane == nullptr || this->player_plane->selected_weapon < 0 ||
+    if (this->player_plane == nullptr || this->player_plane->no_store || this->player_plane->selected_weapon < 0 ||
         this->player_plane->selected_weapon >= (int) this->player_plane->weaps_load.size()) {
         return 0;
     }
@@ -2588,6 +2622,9 @@ void SCStrike::setMission(char const *missionName) {
     this->current_mission->takeTeamWeaponsFromStock(this->player_loadout);
     this->player_prof = this->current_mission->player->profile;
     this->initCockpit();
+    // sub_9EDD4: the selection starts on the store list's closing empty entry ("000 NONE", no HUD mode)
+    this->player_plane->no_store = true;
+    this->cockpit->weapon_mode = Hud_weapon_mode::WM_HUD_NONE;
 
     // Déclencheur : plan d'ouverture STARTCAM. camera_mode suit le directeur : on
     // le pose direct sur CAM_DIRECTOR et on synchronise last_director_view.
@@ -2956,7 +2993,7 @@ void SCStrike::runFrame(void) {
         // byte_6E4D8 test (loc_C05E): the player's current target, with a store other than the gun selected
         SCMissionActors *fired_on = nullptr;
         if (player_fired && this->target != nullptr && this->player_plane != nullptr &&
-            !this->player_plane->weaps_load.empty()) {
+            !this->player_plane->no_store && !this->player_plane->weaps_load.empty()) {
             SCWeaponLoadoutHardPoint *station = this->player_plane->weaps_load[this->player_plane->selected_weapon];
             if (station == nullptr || station->objct->wdat->weapon_id != ID_20MM) {
                 fired_on = this->target;
