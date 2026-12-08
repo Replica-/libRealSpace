@@ -1,0 +1,9 @@
+old_name	gog_linear	evidence
+sub_6977	14EA7	DOSBox-X breakpoint in MISN-1A combat (2026-12-09): called from the sub_8D30 method below; 8 of its 11 mapped callees match
+sub_6469	14D50	breakpoint: called from sub_6977, as in strike.asm
+sub_8D30	17204	breakpoint stack: called by sub_9D05; in GOG it is a wrapper that reaches the rest (1724A) through a virtual call
+sub_9D05	15F9A	breakpoint stack: between sub_A8AC and sub_8D30, as in strike.asm
+sub_A8AC	182B8	breakpoint stack: between sub_814C and sub_9D05, as in strike.asm (sub_814C calls sub_A8AC calls sub_9D05)
+sub_814C	15216	breakpoint stack: called by sub_5E53, as in strike.asm
+sub_5E53	14D01	breakpoint stack: called by sub_68D4
+sub_68D4	14BB2	breakpoint stack: calls sub_5E53
