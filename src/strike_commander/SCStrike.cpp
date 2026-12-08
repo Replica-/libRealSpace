@@ -1030,16 +1030,28 @@ void SCStrike::checkKeyboard(void) {
     this->cockpit->mouse_control = this->mouse_control;
 }
 
-void SCStrike::keyEndMission() {
-    // the player's automatic landing (LandingBehavior tick sub_75C18): Esc sets the aircraft down where it is and
-    // ends the flight landed (byte_706AF = 1), without the end-of-flight dialog
+bool SCStrike::canSkipLanding() const {
     SCMission *m = this->current_mission;
-    if (m->player_autoland != nullptr && m->player != nullptr && m->player->plane != nullptr &&
-        !m->player->plane->landed && m->player->object->alive) {
-        if (m->player_autoland->skipLanding(m->autoland_approach, m->autoland_touchdown)) {
-            m->player->plane->landed = true;
-            printf("MISSION: automatic landing skipped (Esc)\n");
-        }
+    return m != nullptr && m->player_autoland != nullptr && m->player != nullptr && m->player->plane != nullptr &&
+           !m->player->plane->landed && m->player->object->alive;
+}
+
+// the player's automatic landing (LandingBehavior tick sub_75C18): Esc sets the aircraft down where it is and
+// ends the flight landed (byte_706AF = 1), without the end-of-flight dialog
+void SCStrike::skipLanding() {
+    if (!this->canSkipLanding()) {
+        return;
+    }
+    SCMission *m = this->current_mission;
+    if (m->player_autoland->skipLanding(m->autoland_approach, m->autoland_touchdown)) {
+        m->player->plane->landed = true;
+        printf("MISSION: automatic landing skipped\n");
+    }
+}
+
+void SCStrike::keyEndMission() {
+    if (this->canSkipLanding()) {
+        this->skipLanding();
         return;
     }
     if (!this->confirmEndMission()) {

@@ -31,13 +31,15 @@ struct MenuInput {
 class GameMenu {
 public:
     enum class Page { Main, Controls, Graphics, Sound, Gameplay, ConfirmQuitMission, ConfirmQuitGame };
-    enum class Result { None, Close, QuitMission, QuitGame, SkipScene };
+    enum class Result { None, Close, QuitMission, QuitGame, SkipScene, SkipLanding };
     // tabs of the GAMEPLAY page
     enum class Tab { Difficulty, Flight, Weapons, Cockpit, Cameras };
 
     /** What the screen below the menu allows. */
     struct Context {
         bool inMission{false};
+        // the player's automatic landing is under way: offer to skip it
+        bool autoLanding{false};
         // text of a button that does what ESC did on that screen before (skip a scene, leave the nav map, ...); null = none
         const char *escapeLabel{nullptr};
     };

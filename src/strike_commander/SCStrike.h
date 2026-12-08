@@ -395,6 +395,9 @@ protected:
 public:
     /** QUIT MISSION of the ESC menu: ends the flight like the original ESC key. */
     void quitMission() { this->keyEndMission(); }
+    // true while the player's automatic landing is flying the aircraft
+    bool canSkipLanding() const;
+    void skipLanding();
     /** GAMEPLAY / SOUND pages of the ESC menu: the flight in progress takes over the changed flight options. */
     void applyOptions() { this->applyGameOptions(); }
     float verticalOffset{0.45f};

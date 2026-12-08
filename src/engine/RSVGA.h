@@ -44,7 +44,7 @@ public:
     bool upscale{false};
     bool wide_screen{false};
     // toggle ambilight widescreen fill
-    bool widescreen_ambilight{true};
+    bool widescreen_ambilight{false};
     // largeur d'échantillonnage sur les bords source (en px)
     int ambilight_sample_width{12};
     // rayon du flou horizontal
@@ -70,6 +70,11 @@ public:
     RSVGA();
     ~RSVGA();
     void init(int width, int height);
+    // drawable size of the window, after it changes (fullscreen switched in the menu)
+    void setSize(int newWidth, int newHeight) {
+        this->width = newWidth;
+        this->height = newHeight;
+    }
     void activate(void);
     void setPalette(VGAPalette* newPalette);
     VGAPalette* getPalette(void);

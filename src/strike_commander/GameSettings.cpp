@@ -155,6 +155,7 @@ void GameSettings::apply() const {
             if (drawableW > 0 && drawableH > 0) {
                 screen.width = drawableW;
                 screen.height = drawableH;
+                RSVGA::getInstance().setSize(drawableW, drawableH);
             }
             SDL_GetWindowSize(window, &screen.logical_width, &screen.logical_height);
             screen.openScreen();

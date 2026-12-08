@@ -230,7 +230,9 @@ void SCGameEngine::drawCapturedFrame() {
 void SCGameEngine::openMenu() {
     GameMenu::Context context;
     bool onTop = false;
-    context.inMission = this->findMission(onTop) != nullptr;
+    SCStrike *mission = this->findMission(onTop);
+    context.inMission = mission != nullptr;
+    context.autoLanding = mission != nullptr && onTop && mission->canSkipLanding();
     IActivity *top = this->activities.empty() ? nullptr : this->activities.top();
     if (dynamic_cast<SCConvPlayer *>(top) != nullptr) {
         context.escapeLabel = "SKIP CONVERSATION";
@@ -294,6 +296,11 @@ void SCGameEngine::handleResult(GameMenu::Result result) {
         this->closeMenu();
         this->terminate("Quit from the options menu.");
         return;
+    case GameMenu::Result::SkipLanding:
+        if (strike != nullptr) {
+            strike->skipLanding();
+        }
+        break;
     case GameMenu::Result::SkipScene:
         this->injectEscape = true;
         break;

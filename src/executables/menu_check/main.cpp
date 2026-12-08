@@ -82,6 +82,21 @@ void saveBmp(const std::string &path, int w, int h, const std::vector<unsigned c
 
 }  // namespace
 
+// a flight whose automatic landing the test can start with the autopilot key, as the player does on the LAND nav point
+class LandingStrike : public SCStrike {
+public:
+    void startLanding() {
+        for (size_t i = 0; i < this->current_mission->waypoints.size(); i++) {
+            SCMissionWaypoint *wp = this->current_mission->waypoints[i];
+            if (wp->objective != nullptr && *wp->objective == "landing") {
+                this->nav_point_id = (uint8_t) i;
+                this->keyAutopilot();
+                return;
+            }
+        }
+    }
+};
+
 class MenuTestEngine : public SCGameEngine {
 public:
     void buildScript();
@@ -355,6 +370,24 @@ void MenuTestEngine::buildScript() {
     shot("12_quit_mission_question");
     click("click YES", 177, 147);
     check("the mission ended and the main menu is back", 90, [this]() { return this->topIs<SCMainMenu>() && this->getState() == State::Running; });
+
+    // ---- SKIP LANDING during the automatic landing
+    static LandingStrike *landing = nullptr;
+    step("start mission MISN-1A for the landing", 0, nullptr, [this]() {
+        landing = new LandingStrike();
+        landing->init();
+        landing->setMission("MISN-1A.IFF");
+        this->addActivity(landing);
+    });
+    step("autopilot on the LAND nav point", 120, nullptr, []() { landing->startLanding(); });
+    check("the automatic landing is under way", 60, []() { return landing->canSkipLanding(); });
+    key("ESC during the landing", SDL_SCANCODE_ESCAPE);
+    check("menu open during the landing", 3, [this]() { return this->getState() == State::Open; });
+    shot("14_options_during_landing");
+    // 8 buttons (SKIP LANDING added after GAMEPLAY): panel top 11, first center y 68, step 27
+    click("click SKIP LANDING", 240, 203);
+    check("SKIP LANDING ends the flight landed, main menu back", 120,
+          [this]() { return this->topIs<SCMainMenu>() && this->getState() == State::Running; });
 
     // QUIT GAME asks, NO keeps the game
     key("ESC", SDL_SCANCODE_ESCAPE);

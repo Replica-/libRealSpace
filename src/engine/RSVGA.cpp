@@ -187,7 +187,7 @@ void RSVGA::init(int width, int height) {
     Config &config = Config::instance();
     this->upscale = config.getBool("Video", "super_eagle_2x", false);
     
-    this->widescreen_ambilight = config.getBool("Video", "widescreen_ambilight", true);
+    this->widescreen_ambilight = config.getBool("Video", "widescreen_ambilight", false);
     this->wide_screen = this->widescreen_ambilight;
     this->ambilight_sample_width = config.getInt("Video", "ambilight_sample_width", 12);
     

@@ -65,7 +65,7 @@ int main(int argc, char* argv[]) {
     int  fx_pixel_scale  = config.getInt ("Video", "fx_pixel_scale", 1);
     bool super_eagle_2x  = config.getBool("Video", "super_eagle_2x", false);
     bool fx_fxaa         = config.getBool("Video", "fx_fxaa", true);
-    bool widescreen_ambilight = config.getBool("Video", "widescreen_ambilight", true);
+    bool widescreen_ambilight = config.getBool("Video", "widescreen_ambilight", false);
     int ambilight_sample_width = config.getInt("Video", "ambilight_sample_width", 1);
     int terrain_shadow_lift = config.getInt("Game", "terrain_shadow_lift", 8);
     int terrain_shadow_range = config.getInt("Game", "terrain_shadow_range", 35);

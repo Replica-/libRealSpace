@@ -25,7 +25,8 @@ effects, extra options) do not belong in this repository: they go to
   conversations, nav map and in flight. The screen below is frozen, a mission is paused.
 - Pages: CONTROLS (keyboard and joystick assignment, defaults), DISPLAY (fullscreen), SOUND (music, effects, engine volume)
   and GAMEPLAY (the game's own flight options in five tabs: SKILL, FLIGHT, WEAPONS, COCKPIT, CAMERAS). In flight it also has
-  QUIT MISSION and QUIT GAME; on other screens SKIP SCENE / SKIP CONVERSATION / CLOSE NAV MAP.
+  QUIT MISSION and QUIT GAME, plus SKIP LANDING during an automatic landing; on other screens SKIP SCENE / SKIP CONVERSATION /
+  CLOSE NAV MAP.
 - Drawn in the style of the game's own menus on a larger 480x300 picture with more room and bigger text. Controls are
   saved to `./assets/bindings.cfg`, settings to `config.ini`.
 - DOS-only options (DETAIL, DIGITAL FX and similar) and the separate graphics options are removed.

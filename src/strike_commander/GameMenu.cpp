@@ -252,6 +252,9 @@ GameMenu::Result GameMenu::mainPage() {
     if (this->context.escapeLabel != nullptr) {
         items.push_back({this->context.escapeLabel, 5});
     }
+    if (this->context.autoLanding) {
+        items.push_back({"SKIP LANDING", 6});
+    }
     if (this->context.inMission) {
         items.push_back({"QUIT MISSION", 7});
     }
@@ -287,6 +290,9 @@ GameMenu::Result GameMenu::mainPage() {
                 break;
             case 5:
                 result = Result::SkipScene;
+                break;
+            case 6:
+                result = Result::SkipLanding;
                 break;
             case 7:
                 this->page = Page::ConfirmQuitMission;
