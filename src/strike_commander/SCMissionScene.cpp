@@ -98,6 +98,15 @@ void SCMissionScene::spawnCast() {
                                     if (actor->plane->GetWheel() == 0) {
                                         actor->plane->SetWheel();
                                     }
+                                } else {
+                                    // spawned in flight (as SCMissionActors::activateTarget): gear up; it was put
+                                    // down when the part was loaded below the ground before its area offset
+                                    if (actor->pilot != nullptr) {
+                                        actor->pilot->CmdGearUp();
+                                    }
+                                    if (actor->plane->GetWheel() != 0) {
+                                        actor->plane->SetWheel();
+                                    }
                                 }
                                 if (actor->object->position.y < ground_y) {
                                     actor->plane->position.y += ground_y;

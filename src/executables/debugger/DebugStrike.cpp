@@ -1169,9 +1169,12 @@ void DebugStrike::autotestTick() {
                     continue;
                 }
                 SCPlane *p = actor->plane;
-                fprintf(log, "frame %d: %s#%d team %d pos %.1f %.1f %.1f heading %.1f speed %d throttle %d gear %d%s\n",
+                fprintf(log,
+                        "frame %d: %s#%d team %d pos %.1f %.1f %.1f heading %.1f speed %d throttle %d gear %d part_speed "
+                        "%d on_ground %d%s\n",
                         this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, actor->team_id, p->x, p->y,
                         p->z, 360.0f - p->azimuthf / 10.0f, p->airspeed, p->GetThrottle(), p->GetWheel(),
+                        actor->object != nullptr ? (int) actor->object->speed : -1, p->on_ground ? 1 : 0,
                         p == this->player_plane ? " PLAYER" : "");
             }
         } else if (cmd == "alive" && log != nullptr) {
