@@ -1,0 +1,124 @@
+"""Run the original Strike Commander (GOG CD edition) under DOSBox-X with its debugger, headless and silent.
+
+    python -I scripts/dosbox_x/bridge.py          (leave running; the debugger's link)
+    python scripts/dosbox_x/start.py [MISN-1A]     (prints DOSBox-X's pid; flight starts ~20-30 s later)
+
+Then use sc.py / shot.py / stack.py / disasm.py in this folder. Stop it with Stop-Process -Id <pid> (only that
+pid: other projects run their own DOSBox-X).
+
+Like scripts/run_original.ps1, it copies the small game files (not the CD image) to out/dosbox_x/game and patches
+that copy of the loader (SCCD.EXE) to start STRIKE.EXE straight into the mission. The DOSBox-X settings that
+matter, each found by a failing run:
+  exepack = none       DOSBox-X unpacks EXEPACK files itself (default 'unpack'); SCCD loads its extender
+                       JEMM.OVL (EXEPACK'd) as an overlay (int 21h 4B03) and runs the unpacker stub itself, which
+                       then wrecks the already unpacked image -> jump into zeros, invalid opcodes.
+  core = auto          with core = normal the game stalls after its first frame (frame counter stays 1).
+  sblaster irq 5       the game's SC.CFG has -ds25 (Sound Blaster 220h, IRQ 5); DOSBox-X's default IRQ 7 gives
+                       "Strike Commander cannot locate the sound card(s)".
+  kernel/shell in UMB, minimum mcb segment 100, minimum mcb free 1: STRIKE's PSP at 02BE (GOG DOSBox 0.74: 02C5)
+                       instead of 0987. Not needed to run, but keeps the layout close to the GOG one.
+  no 'log console'     it also silences the debugger output the bridge relies on.
+  mcp_server = 5575    the debugger link (bridge.py command port 5576). The X-COM setup uses 5555/5556.
+Audio is pulled by SDL's "disk" driver into NUL (silent, nothing opened).
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+EXE = r"D:\development\dosbox-x\app\bin\x64\Release\dosbox-x.exe"
+GAME_DIR = r"D:\Games\Strike Commander"
+WORK = os.path.join(REPO, "out", "dosbox_x")
+GAME = os.path.join(WORK, "game")
+PORT = int(os.environ.get("DBX_PORT", "5575"))
+
+SKIP_EXT = {".pdf", ".ico", ".lnk", ".hashdb", ".info", ".script"}
+
+
+def copy_game(mission):
+    os.makedirs(GAME, exist_ok=True)
+    for name in os.listdir(GAME_DIR):
+        src = os.path.join(GAME_DIR, name)
+        low = name.lower()
+        if (not os.path.isfile(src) or low == "sc.dat" or os.path.splitext(low)[1] in SKIP_EXT
+                or low.startswith("unins") or low.startswith("goggame")):
+            continue
+        shutil.copy2(src, os.path.join(GAME, name))
+    # SCCD -g starts "opttest.exe " with the tail "Fugitive    sc.cfg "; make it start strike.exe with
+    # "sc.cfg <mission>" (STRIKE.EXE's main flies the last plain argument), as run_original.ps1 does
+    path = os.path.join(GAME, "SCCD.EXE")
+    data = bytearray(open(path, "rb").read())
+    old = b"\x14Fugitive    sc.cfg \r"
+    new = b"\x14" + ("sc.cfg " + mission).ljust(19)[:19].encode("ascii") + b"\r"
+    at = data.find(old)
+    assert at >= 0, "STRIKE command tail not found in the loader copy"
+    data[at:at + len(old)] = new
+    at = data.find(b"opttest.exe ")
+    assert at >= 0, "front end name not found in the loader copy"
+    data[at:at + 12] = b"strike.exe\0\0"
+    open(path, "wb").write(bytes(data))
+
+
+CONF = r"""[sdl]
+output = surface
+[dosbox]
+machine = svga_s3
+memsize = 16
+mcp_server = {port}
+[cpu]
+core = auto
+cputype = auto
+cycles = fixed 25000
+[dos]
+xms = true
+ems = true
+umb = true
+exepack = none
+shellhigh = true
+kernel allocation in umb = true
+minimum mcb segment = 100
+minimum mcb free = 1
+[mixer]
+nosound = false
+[sblaster]
+sbtype = sb16
+sbbase = 220
+irq = 5
+dma = 1
+hdma = 5
+[midi]
+mpu401 = intelligent
+mididevice = none
+[joystick]
+joysticktype = none
+[log]
+logfile = {log}
+[autoexec]
+mount c "{game}"
+imgmount d "{cd}" -t iso -fs iso
+c:
+if not exist C:\TURKEY.PAK copy D:\*.PAK C:\ > NUL
+SCCD.EXE -g
+"""
+
+
+def main():
+    mission = sys.argv[1] if len(sys.argv) > 1 else "MISN-1A"
+    copy_game(mission)
+    log = os.path.join(WORK, "dosbox.log")
+    if os.path.exists(log):
+        os.remove(log)
+    conf = os.path.join(WORK, "sc.conf")
+    with open(conf, "w", encoding="ascii") as f:
+        f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat")))
+    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE="NUL",
+               SDL_DISKAUDIODELAY="0")
+    # DOSBox-X runs in WORK, so MEMDUMPBIN files land there
+    p = subprocess.Popen([EXE, "-conf", conf, "-nogui", "-nomenu"], cwd=WORK, env=env,
+                         creationflags=subprocess.DETACHED_PROCESS)
+    print(p.pid)
+
+
+main()
