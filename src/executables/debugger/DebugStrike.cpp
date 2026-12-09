@@ -1305,11 +1305,12 @@ void DebugStrike::autotestTick() {
             if (jet != nullptr) {
                 float v = jet->velocity.Length();
                 fprintf(log, "frame %d: forces alt %.0f v %.1f rho %.3f q %.0f alpha %.2f ae %.2f beta %.2f k %.5f par %.4f "
-                             "Cd %.4f drag %.0f thrust %.0f lapse %.3f mass %.0f throttle %d\n",
+                             "Cd %.4f drag %.0f thrust %.0f lapse %.3f mass %.0f throttle %d lift %.0f G %.2f\n",
                         this->autotest_frame, jet->y, v, jet->airDensity(jet->y), jet->dynamic_pressure, jet->alpha_deg,
                         jet->alpha_eff_deg, jet->beta_deg, jet->induced_drag_k, jet->parasite_drag, jet->Cd,
                         jet->drag_force, jet->thrust_vector.Length(), jet->altitudeLapseFraction(jet->y), jet->mass_kg,
-                        jet->GetThrottle());
+                        jet->GetThrottle(), jet->lift_vector.Length(),
+                        jet->lift_vector.Length() / (jet->mass_kg * 9.81f));
             }
         } else if (cmd == "mass" && log != nullptr) {
             // mass: every aircraft's total mass, empty mass and fuel (flight model SCJetpPlane)

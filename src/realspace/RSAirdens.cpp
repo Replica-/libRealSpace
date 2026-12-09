@@ -51,5 +51,8 @@ float RSAirdens::densityAt(float altitude_m) const {
             altitude_m = 0.0f;
         return kSeaLevelDensity * expf(-altitude_m / 8000.0f);
     }
-    return kSeaLevelDensity * this->rawAt(altitude_m) / this->table[0];
+    // The original takes the table as 24.8 with two more fraction bits, i.e. raw / 1024 (GOG 52e0:03f5, called
+    // through the 8-frame cache 52e0:056f by the dynamic pressure 52e0:0376: q = v.v * density / 2). Sea level
+    // 1322 -> 1.291, not 1.225: read in the running original, q = 13038 Pa at 4108 m and 183.2 m/s.
+    return this->rawAt(altitude_m) / 1024.0f;
 }

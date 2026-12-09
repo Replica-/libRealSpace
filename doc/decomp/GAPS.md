@@ -59,8 +59,18 @@ Status: `todo`, `in progress`, `done` (with commit).
    5206 / 6413 / 7734 m (the remake's lapse gives the same), drag / q = 1.66 / 1.63 / 1.63 (remake Cd 1.68-1.70).
    **Fixed:** the rolling drag JDYN +3Fh / +43h is ground_moment x 256 N (the remake added ground_moment N); the
    take-off roll now matches within 0.6% (125.7 vs 125.0 m/s at 1087 m). Thrust, mass and air drag match.
-   Left: the hands-off climb after the pull (17 deg vs 25 deg) - pitch dynamics or the keyboard ramp; roll rate,
-   pitch servo term, Mach. Also GOG's stick controller
+   **Fixed:** air density. The original's q (52e0:0376) is v.v x density / 2 with density = AIRDENS raw / 1024
+   (52e0:03f5, 256 m bands): sea level 1322 -> 1.291, where the remake scaled the table to 1.225 (5.4% low at every
+   height). Read live: q = 13 038 Pa at 4108 m, 183.2 m/s. Take-off roll now 125.3 vs 125.0 m/s at 1087 m.
+   **Pitch, read live** (`scripts/dosbox_x/alpha_watch.py`, `stick_watch.py`; the debugger stops only at block
+   starts, so break at call targets and return points): the alpha command 5401:0812 is the remake's formula,
+   1.5 factor included (next frame's [SI+16h] = var38 x m/q/lift_gain x 1.5 x g - 3, var38 = MAX_G x stick/16 +
+   cos pitch); the stick is the word at controls +32h (second argument), full = 16; MAX_G = [SI+6Ch] = 9 for the
+   F-16. The keyboard stick ramps +1 a frame (load demand +0.5625 G a frame), released it snaps to 0. Hands off
+   both hold the attitude (orig 26.3 -> 27.1 deg over 13 s, remake 14.6 -> 16.7), so the climb angle after a
+   short tap only reflects how far the tap rotated the nose: keyboard ramp and hold length in frames (skipped
+   gap), not the flight model. Held full pull near 240 m/s: both turn 23-24 deg/s (about 10 vs 11 G).
+   Left: roll rate, the pitch servo term, Mach. Also GOG's stick controller
    (13fc:031c, level stick authority 8/12/16) and speed controller (13fc:0740) replace SCPilot's PID loops.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
