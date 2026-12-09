@@ -64,7 +64,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    steering"). After it, no SA-2 hits in the remake either (closest 418 m; head-on run 855 / 892 m against the
    original's 829 / 927 m). **40 mm AAA:** east over the four guns at 2200 m (`placeat 40000 2200 -35500`,
    `run8a.py 0 40000 2200 -35500`): no hit in either game (remake: 147 bursts; original's bursts not counted).
-   Left: chaff / flares, a low-level AAA pass, and
+   **Air-to-air after the port:** an AI Sidewinder still hits a MiG from 7.5 km (MISN-1A, `aammig.txt`); the
+   MISN-1A fight is unchanged by it (no missile fired, as with `SC_MISS_FLOAT`; the original's STERN fires two:
+   3b). MISN-2A (`sam2a.txt`; original flown by `sam8a/fly2a.py`, tracked by `misstrack.py`): the original's
+   attackers launch about eight missiles from 3-4 km behind the player, passing 27-550 m, and the player is shot
+   down; the remake's launch ten from 8-10 km, eight of them with the player over 40 deg off the nose (lost at
+   once), the rest close to 1704 m (with `SC_MISS_FLOAT` one hits and kills). The missiles of both games fly level
+   near their launch height; the gap is where and when the AI fires (3b), to recheck once 3b is done.
+   Left: chaff / flares, a low-level AAA pass (1900 m hits the ground there), and
    how the port changes air-to-air missile hits (to check against the original).
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun

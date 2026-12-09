@@ -422,9 +422,10 @@ void DebugStrike::autotestTick() {
             // player along the player's own heading (HEIGHT_OFFSET above, SIDE to the right), and make it the target
             float dist = 1500.0f, dh = 0.0f, side = 0.0f;
             is >> dist >> dh >> side;
+            // (the first word, "x" in older scripts, names the jet to take when it is not "x")
             for (auto actor : this->current_mission->actors) {
                 if (actor == this->current_mission->player || actor->plane == nullptr || actor->object == nullptr ||
-                    !actor->object->alive || actor->is_destroyed) {
+                    !actor->object->alive || actor->is_destroyed || (arg != "x" && actor->actor_name != arg)) {
                     continue;
                 }
                 Vector3D f = this->player_plane->forward;
