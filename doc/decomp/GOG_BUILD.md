@@ -177,8 +177,15 @@ stick authority (needs GOG's 13fc stick controller in place of `SCPilot`'s PID l
 (13 800 ft: 364 -> 464) and inside 700 ft (622 ft: 222 -> 322); Stern (level 2) inside 700 ft demands
 the target's speed (373 ft: 356, 356 ft: 352); Stern's missile window passes inside 2800 ft (747, 845
 ft). As ported. Not seen in that run: the refusal beyond 2800 ft, the off-nose speed (pursuit ran with
-the target within 15 deg), evasion (no missile fired). Speeds there are 350-480 (|velocity| >> 8);
-the remake's same fight logs 70-330 for the same planes: units or flight model, see GAPS.md item 3.
+the target within 15 deg), evasion (no missile fired).
+
+**Units (settled 2026-12-09):** positions are metres and speeds m/s in both builds. In the original
+the player moved 914 units per 60 frames of 0.0391 s = 390 units/s at height 9900, and its HUD showed
+about 800 kt, Mach 1.34, 32 500 ft (`out/dosbox_x/hud_speed.png`): 9900 m = 32 500 ft, 390 m/s =
+760 kt. DS:4E83 (|velocity| >> 8) is the same m/s. The remake's |v| is m/s too (201 m/s shows as 391
+kt). So the level speeds 150/175/250, the +100 and the evasion's 300 are m/s and need no conversion.
+The original's fight speeds (350-480) were higher than the remake's (70-330) because its script flies
+the player at full throttle (390 m/s) and the MiGs chase at its speed + 100.
 
 Uses (decoded 2026-12-09): 4E5E is a minimum height above ground in feet
 (height = DS:4E91): missile evasion stays level under 3x it (1521:0bbe); jinks dive only above it
