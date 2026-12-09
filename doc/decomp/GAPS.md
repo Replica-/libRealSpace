@@ -11,8 +11,8 @@ eject timing, 13B/14B, keyboard/mouse stick input) are left out.
    `attack_watch.py`, `misn1a_combat.py`) and read the values / behaviour from its RAM or breakpoints. A finding that
    was not checked in the running original is marked as such.
 3. Measure the same thing in the remake (debugger `--headless --autotest`, `campaign_check`).
-4. Port or correct, then rerun the comparison and the campaign sweep (`run_missions.ps1`, against the last full
-   sweep).
+4. Port or correct, then rerun the comparison and the campaign sweep (`run_missions.ps1`: 15 missions by default,
+   `-Full` for all 27; compare with the last sweep).
 5. Write it up in `GOG_BUILD.md` / `out/accuracy_report.md`, set the status here, and commit.
 
 Status: `todo`, `in progress`, `done` (with commit).
