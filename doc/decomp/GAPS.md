@@ -71,7 +71,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    down; the remake's launch ten from 8-10 km, eight of them with the player over 40 deg off the nose (lost at
    once), the rest close to 1704 m (with `SC_MISS_FLOAT` one hits and kills). The missiles of both games fly level
    near their launch height; the gap is where and when the AI fires (3b), to recheck once 3b is done.
-   Left: chaff / flares, a low-level AAA pass (1900 m hits the ground there), and
+   Left: chaff / flares (needs missiles that reach the player: after 3b), a low-level AAA pass (1900 m hits the
+   ground there), and
    how the port changes air-to-air missile hits (to check against the original).
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun
