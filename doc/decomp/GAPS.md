@@ -38,9 +38,12 @@ Status: `todo`, `in progress`, `done` (with commit).
    AI jet: roll rate (`maxRollRate()` reuses `max_turn_rate_dps`, the near-stall slowdown looks invented), the pitch
    servo's negative-alpha geometry term from sub_57C67 (set to 1), speed of sound / Mach (standard approximation),
    thrust curve and altitude lapse (never compared). Decides turning fights and whether escorts keep up. `todo`
-   Units match (metres, m/s; GOG_BUILD.md "Units"). Lead: in the remake's MISN-1A fight MiG-21R#6 stayed at 72-92
-   m/s for over 10 s while demanding 373 (near stall); compare the AI's acceleration and climb with the original
-   under the same player throttle (the original's combat script flies at full throttle, the remake's at cruise). Also GOG's stick controller
+   Units match (metres, m/s; GOG_BUILD.md "Units"). The "slow MiG" (remake MISN-1A, MiG-21R#6 down to 72 m/s) is
+   not a bug by itself: at full throttle in a hard turn it bled 236 -> 139 kt in about 6 s, then regained about
+   8 kt/s; the original's MiGs also fall to 96-144 m/s in the same fight (level_watch.tsv). Whether the bleed and
+   recovery rates match needs the same manoeuvre in both games: drive stick and throttle through RAM in the
+   original and the remake and compare rolls, sustained turns, climbs and top speed (the original's free fight is
+   a tail chase most of the time, `out/dosbox_x/track_migs.txt`). Also GOG's stick controller
    (13fc:031c, level stick authority 8/12/16) and speed controller (13fc:0740) replace SCPilot's PID loops.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
