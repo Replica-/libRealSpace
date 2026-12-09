@@ -215,6 +215,78 @@ static void steerFixed(Vector3D &nose, Vector3D &up, Vector3D delta, float max_t
     up.Normalize();
 }
 
+// The engine's axes are (x east, y up, z south); the original's (x east, y north, z up).
+static void toOriginal88(int32_t out[3], const Vector3D &v) {
+    out[0] = (int32_t) lroundf(v.x * 256.0f);
+    out[1] = (int32_t) lroundf(-v.z * 256.0f);
+    out[2] = (int32_t) lroundf(v.y * 256.0f);
+}
+
+static Vector3D fromOriginal88(const int32_t v[3]) {
+    return {(float) v[0] / 256.0f, (float) v[2] / 256.0f, (float) -v[1] / 256.0f};
+}
+
+// True unless SC_MISS_FLOAT asks for the engine's earlier MISS update (float vectors, fixed-point angles), for
+// comparison runs.
+static bool missFixedEnabled() {
+    static const bool miss_float = std::getenv("SC_MISS_FLOAT") != nullptr;
+    return !miss_float;
+}
+
+// The original's MISS frame (GOG sub_42738 steering, then sub_42632 boost / sub_42A1B cruise) in its own integers
+// (SCMissFixed), stepped every kFrameStep88 / 256 s of the engine's time. The first call takes the engine's launch
+// attitude and velocity. aim_delta is target - missile and aim_velocity the target's velocity (m/s, engine axes).
+Vector3D SCSimulatedObject::stepMissFixed(Vector3D velocity, Vector3D &nose, Vector3D &up, float delta_time,
+                                          bool steering, const Vector3D &aim_delta, const Vector3D &aim_velocity) {
+    auto *miss = this->obj->dynn_miss;
+    if (!this->miss_fixed_ready) {
+        Vector3D n = nose;
+        Vector3D u = up;
+        n.Normalize();
+        u.Normalize();
+        float rn[3] = {n.x, -n.z, n.y};
+        float ru[3] = {u.x, -u.z, u.y};
+        float rr[3] = {rn[1] * ru[2] - rn[2] * ru[1], rn[2] * ru[0] - rn[0] * ru[2], rn[0] * ru[1] - rn[1] * ru[0]};
+        for (int i = 0; i < 3; i++) {
+            this->miss_matrix.r[0][i] = (int32_t) lroundf(rr[i] * 256.0f);
+            this->miss_matrix.r[1][i] = (int32_t) lroundf(rn[i] * 256.0f);
+            this->miss_matrix.r[2][i] = (int32_t) lroundf(ru[i] * 256.0f);
+        }
+        toOriginal88(this->miss_velocity, velocity);
+        this->miss_fixed_ready = true;
+        this->miss_fixed_time = 0.0f;
+    }
+    SCMissFixed::Params p{(int32_t) lroundf(miss->turn_degre_per_sec * 256.0f),
+                          (int32_t) lroundf(miss->velovity_m_per_sec * 256.0f),
+                          (int32_t) lroundf(miss->acceleration * 256.0f),
+                          (int32_t) lroundf(miss->cruise_lateral * 256.0f),
+                          (int32_t) lroundf(miss->cruise_normal * 256.0f)};
+    const float frame_time = (float) SCMissFixed::kFrameStep88 / 256.0f;
+    this->miss_fixed_time += delta_time;
+    while (this->miss_fixed_time >= frame_time) {
+        this->miss_fixed_time -= frame_time;
+        if (steering) {
+            int32_t d[3];
+            int32_t tv[3];
+            toOriginal88(d, aim_delta);
+            toOriginal88(tv, aim_velocity);
+            SCMissFixed::steer(this->miss_matrix, this->miss_velocity, d, tv, p, SCMissFixed::kFrameStep88);
+        }
+        bool cruising = SCMissFixed::thrust(this->miss_matrix, this->miss_velocity, this->no_thrust, p,
+                                            SCMissFixed::kFrameStep88);
+        if (cruising && !this->no_thrust && !this->is_simulated) {
+            printf("MISSILE %s t=%.2fs end of boost: cruise at %.1f m/s\n", this->obj->name.c_str(),
+                   (float) this->run_iterations / (float) this->tps, miss->velovity_m_per_sec);
+        }
+        this->no_thrust = cruising;
+    }
+    nose = fromOriginal88(this->miss_matrix.r[1]);
+    up = fromOriginal88(this->miss_matrix.r[2]);
+    nose.Normalize();
+    up.Normalize();
+    return fromOriginal88(this->miss_velocity);
+}
+
 std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
     this->tps = tps;
     float deltaTime = 1.0f / (float)tps;
@@ -244,7 +316,34 @@ std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
     Vector3D right = nose.CrossProduct(&up);
 
     bool has_target = this->target != nullptr || this->decoy_target != nullptr;
-    if (has_target && this->guidance) {
+    if (missFixedEnabled() && (has_target || !this->no_thrust)) {
+        Vector3D aim_delta;
+        Vector3D aim_velocity;
+        bool steering = has_target && this->guidance;
+        if (steering) {
+            Vector3D aim;
+            if (this->target != nullptr) {
+                aim = this->target->object->position;
+                aim.y += aimRaise(this->target->object->entity);
+                if (this->target->plane != nullptr) {
+                    aim_velocity = this->target->plane->worldVelocity();
+                }
+            } else {
+                aim = {this->decoy_target->x, this->decoy_target->y + aimRaise(this->decoy_target->obj),
+                       this->decoy_target->z};
+                aim_velocity =
+                    Vector3D(this->decoy_target->vx, this->decoy_target->vy, this->decoy_target->vz) * (float) tps;
+            }
+            aim_delta = aim - position;
+        }
+        velocity = this->stepMissFixed(velocity, nose, up, deltaTime, steering, aim_delta, aim_velocity);
+        right = nose.CrossProduct(&up);
+        right.Normalize();
+    } else {
+        // the engine's earlier floating-point MISS update (SC_MISS_FLOAT, kept for comparison runs), and the
+        // unguided fall of a cruising missile that lost its target
+        this->miss_fixed_ready = false;
+        if (has_target && this->guidance) {
         Vector3D aim;
         Vector3D aim_velocity;
         if (this->target != nullptr) {
@@ -294,6 +393,7 @@ std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
         up = right.CrossProduct(&nose);
         up.Normalize();
     }
+    }
 
     cartesianToPolar(nose, &phi, &theta);
     this->azimuthf = phi - (float)M_PI_2;
@@ -308,9 +408,14 @@ std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
             printf("MISSILE %s fuse=%d exte=%.1f life=%d\n", this->obj->name.c_str(), (int)this->obj->missile_fuse_radius,
                    this->obj->exte_radius, (int)this->obj->missile_flight_time);
         }
-        printf("MISSILE %s t=%.1fs speed=%.1f %s target=%s\n", this->obj->name.c_str(),
+        float target_d = -1.0f;
+        if (this->target != nullptr && this->target->object != nullptr) {
+            target_d = (this->target->object->position - position).Length();
+        }
+        printf("MISSILE %s t=%.1fs speed=%.1f %s target=%s pos (%.0f %.0f %.0f) d %.0f\n", this->obj->name.c_str(),
                (float)this->run_iterations / (float)tps, velocity.Length(), this->no_thrust ? "cruise" : "boost",
-               this->target != nullptr ? this->target->actor_name.c_str() : (this->decoy_target != nullptr ? "decoy" : "none"));
+               this->target != nullptr ? this->target->actor_name.c_str() : (this->decoy_target != nullptr ? "decoy" : "none"),
+               position.x, position.y, position.z, target_d);
     }
     this->run_iterations++;
     Vector3D step = velocity * deltaTime;
@@ -1798,6 +1903,26 @@ std::tuple<Vector3D, Vector3D> AgmSimulatedObject::ComputeTrajectory(int tps) {
     Vector3D up = level_up * cosf(this->missile_roll) + level_right * sinf(this->missile_roll);
     Vector3D right = nose.CrossProduct(&up);
 
+    if (missFixedEnabled() && (this->target != nullptr || !this->no_thrust)) {
+        // same MISS update (sub_42738 steering, sub_42632 / sub_42A1B thrust) as the air-to-air missiles, in the
+        // original's integers
+        Vector3D aim_delta;
+        Vector3D aim_velocity;
+        bool steering = this->target != nullptr && this->guidance;
+        if (steering) {
+            Vector3D aim = this->target->object->position;
+            aim.y += aimRaise(this->target->object->entity);
+            aim_delta = aim - position;
+            if (this->target->plane != nullptr) {
+                aim_velocity = this->target->plane->worldVelocity();
+            }
+        }
+        velocity = this->stepMissFixed(velocity, nose, up, deltaTime, steering, aim_delta, aim_velocity);
+        right = nose.CrossProduct(&up);
+        right.Normalize();
+    } else {
+    // the engine's earlier floating-point update (SC_MISS_FLOAT), and the unguided fall without a target
+    this->miss_fixed_ready = false;
     if (this->target != nullptr && this->guidance) {
         Vector3D aim = this->target->object->position;
         aim.y += aimRaise(this->target->object->entity);
@@ -1840,6 +1965,7 @@ std::tuple<Vector3D, Vector3D> AgmSimulatedObject::ComputeTrajectory(int tps) {
         right = nose.CrossProduct(&up);
         up = right.CrossProduct(&nose);
         up.Normalize();
+    }
     }
 
     cartesianToPolar(nose, &phi, &theta);

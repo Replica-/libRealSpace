@@ -55,8 +55,17 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    under 400 m and kills two or three MiGs within 100 s (GOG_BUILD.md, "Who hits whom"). The hit test is the
    original's; the gap is pursuit, so it belongs to 3b. **MISN-2A:** both games shoot the hands-off player down
    about 46-60 s after the first autopilot, after four hits (original: three gun rounds and probably one missile;
-   remake: four gun rounds, its missile missed). Left: SAM / AAA and chaff / flares. MISN-8A (SA-2 sites) does not
-   fly in the debugger autotest: the player stays at its start position with `takeoff`.
+   remake: four gun rounds, its missile missed).
+   **MISN-8A SA-2 (2026-12-10):** the player moved 12 km before an SA-2 site in both games (`samrun`; the
+   autopilot route stays 9 km from the sites and `takeoff` does not leave the runway in 8A, so take off by throttle).
+   Original: four SA-2s, all miss (945 m and more); remake: the first one kills. Cause: the original steers MISS
+   missiles on an 8.8 integer matrix whose rounding eats a 12 deg/s turn; ported as `SCMissFixed.h` for every MISS
+   missile, stepped at the original's frame step (GOG_BUILD.md, "SA-2 sites and the original's integer missile
+   steering"). After it, no SA-2 hits in the remake either (closest 418 m; head-on run 855 / 892 m against the
+   original's 829 / 927 m). **40 mm AAA:** east over the four guns at 2200 m (`placeat 40000 2200 -35500`,
+   `run8a.py 0 40000 2200 -35500`): no hit in either game (remake: 147 bursts; original's bursts not counted).
+   Left: chaff / flares, a low-level AAA pass, and
+   how the port changes air-to-air missile hits (to check against the original).
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun
    bursts, Stern guns and two missiles). Counting hits needs a breakpoint in the aircraft hit handler sub_9D910,

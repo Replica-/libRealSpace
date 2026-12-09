@@ -360,6 +360,49 @@ The remake debugger's autotest `objects` and `areas` commands print the remake's
 - So the time to be shot down and the number of hits agree; one missile hit (original) against one miss (remake),
   too few to compare missile hit rates.
 
+## SA-2 sites and the original's integer missile steering (MISN-8A, measured 2026-12-10)
+
+**Getting there.** The autopilot route of MISN-8A passes 9 km or more from every SA-2 site (range 6 km), so a
+hands-off flight draws no launch in either game. Both games were given the same run: full throttle from the
+runway (no pull), gear up at 25 s, then the player put 12 km west of STASAMLN#45 (56400, -29100), 1000 m above it,
+still heading east. Remake: autotest `samrun 12000 1000` (`samrun8a.txt`). Original: the player object's position
+(DS:[5092h] +12h) written live (`place.py`); the jet flies on from there. The north coordinate keeps its old low
+word (-29100 reads back as -28928), harmless here. The terrain area's ground objects (SA-2 sites, 40 mm guns) are
+loaded by the original only near the player: right after the move, the SWPN objects (vtable 28CEh) of #45 and #46
+are in DS, at the remake's positions (#45's height 2100 in the original, 1492.5 in the remake).
+
+**What happens.** Original: #46 and #45 fire four SA-2s (missile objects vtable 2842h, +55h the player) in the
+first 40 s; none hits (hit stub never stops; closest passes 945, 994, 1085 and 1970 m). Remake before the fix:
+the first SA-2 of #46 bursts 41 m from the player after 15 s and kills it (43 damage, cockpit).
+
+**Why the original's SA-2 misses.** The launch and the first 10 s match (speed 268 m/s at 10 s in both). Then
+the original's missile stops closing: its velocity swings round onto the world east axis, up and north
+components exactly 0 (`(385 0 -2)`, `(492 0 0)` m/s), level at 2194 m while the player is 460 m above and 625 m
+to the side. Its target and seeker flag stay set (GOG dynamics record: listing offsets + 3, so +38h target, +3Ch
+seeker, +24h turn rate 12.0, +28h top speed 686, +2Ch acceleration 49), and the steering (sub_42738, GOG
+4EBE:0304) runs every frame with a sane aim point (lead 1 s, the player's velocity, read at the return point
+4EBE:03E7). The cause is the arithmetic: the missile's orientation is a 3x3 matrix of **8.8 integers** (DS:5542
+while steering; row 0 right, 1 nose, 2 up), loaded from the object every frame and stored back. Roll, pitch,
+cross products and transforms floor every 8.8 product, the normalise truncates, cos of half a degree is 255/256.
+The turn per frame (turn rate x frame step: 12 x 11 / 256 = 0.52 deg) is of the size of that rounding, so the nose
+drifts onto a world axis and holds there. The routines, from GOG's code: roll 611E:21EE and pitch 611E:1FE6 (the
+listing's sub_570C5 / sub_56EC3, 0.94 similar: both skip angles under 38h), orthonormalise keeping the nose
+611E:2795 (sub_57660) or the right row 611E:2714 (sub_575DF), cross product 611E:0230, normalise 611E:0AEC
+(scale up to 1000h, then (c << 8) / length, idiv), length 611E:007D with the root 6415:0304 (floor(sqrt(x << 8))),
+to the body / world 6415:076E / 082E (64-bit sums, >> 8), cos / sin 60B1:0055 / 008C (SCTrig's cos88 / sin88).
+
+**Ported** as `SCMissFixed.h`, used by every MISS missile (air-to-air and SAM, as in the original) while it boosts
+or has a target. It steps at the original's frame step, 11/256 s (the GOG build ran at 10 - 12 in this run): at
+the engine's 60 Hz the turn limit (12 x 4 / 256) would fall under the 38h dead zone and the missile would never
+turn. `SC_MISS_FLOAT=1` brings back the engine's earlier MISS update (float vectors) for comparison. Same run after the port:
+no SA-2 hits the player in 60 s (closest 418 m), the speed build-up is the original's (176 / 263 / 318 m/s at 5 /
+10 / 15 s against 169 / 268 / 325); the remake's missile still climbs a little more (2392 m at 20 s against the
+original's 2194). A second run, head-on (player 6 km west of #45 at 2400 m, `samrun 6000 908`, `run8a.py 0
+50400 2400 -29100`): original three SA-2s, closest 829, 927 and 4201 m, the first flying level at its launch
+height under the player; remake with the port 855, 892 and 1199 m; remake with the earlier float update
+(`SC_MISS_FLOAT=1`) the second missile bursts at 42 m and kills. Tools: `scripts/dosbox_x/sam8a/` (`run8a.py`, `place.py`, `misstrack.py`, `aimtrace.py`,
+`rottrace.py`); `samrun` in the debugger autotest.
+
 ## Regenerating
 
 Needs Ghidra 12 (`C:\development\tools\ghidra`), Java, Python with capstone.

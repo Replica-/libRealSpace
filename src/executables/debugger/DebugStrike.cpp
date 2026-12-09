@@ -880,9 +880,26 @@ void DebugStrike::autotestTick() {
                             w->objct->wdat->weapon_aspec, w->objct->wdat->launch_class, (int) w->objct->wdat->effective_range);
                 }
             }
-        } else if (cmd == "samtest") {
+        } else if (cmd == "samtest" || cmd == "samrun" || cmd == "placeat") {
+          if (cmd == "placeat") {
+            // placeat X Y Z: move the player there (engine axes), course and speed kept (AAA runs, GAPS item 2;
+            // in this branch because the command chain is at MSVC's nesting limit)
+            float px = (float) std::atof(arg.c_str()), py = 0.0f, pz = 0.0f;
+            is >> py >> pz;
+            this->player_plane->x = px;
+            this->player_plane->y = py;
+            this->player_plane->z = pz;
+            this->player_plane->last_px = px;
+            this->player_plane->last_py = py;
+            this->player_plane->last_pz = pz;
+            if (log != nullptr) {
+                fprintf(log, "frame %d: placeat %.0f %.0f %.0f\n", this->autotest_frame, px, py, pz);
+            }
+          } else {
             // samtest DIST HEIGHT: put the player DIST units (horizontally, along +x) from the first live enemy SAM
             // launcher (a SWPN whose weapon is a missile), HEIGHT above it (blast hit-zone test)
+            // samrun DIST HEIGHT: the same, but DIST behind the launcher along the player's course, so that the
+            // player flies straight over it (SAM lethality runs, GAPS item 2)
             float height = 1000.0f;
             is >> height;
             float dist = arg.empty() ? 3000.0f : (float) std::atof(arg.c_str());
@@ -914,9 +931,20 @@ void DebugStrike::autotestTick() {
                     }
                     break;
                 }
-                this->player_plane->x = p.x + dist;
+                float dx = dist, dz = 0.0f;
+                if (cmd == "samrun") {
+                    // course from the last step's move (vx / vz are not in world axes)
+                    float vx = this->player_plane->x - this->player_plane->last_px;
+                    float vz = this->player_plane->z - this->player_plane->last_pz;
+                    float h = sqrtf(vx * vx + vz * vz);
+                    if (h > 0.001f) {
+                        dx = -vx / h * dist;
+                        dz = -vz / h * dist;
+                    }
+                }
+                this->player_plane->x = p.x + dx;
                 this->player_plane->y = p.y + height;
-                this->player_plane->z = p.z;
+                this->player_plane->z = p.z + dz;
                 this->player_plane->last_px = this->player_plane->x;
                 this->player_plane->last_py = this->player_plane->y;
                 this->player_plane->last_pz = this->player_plane->z;
@@ -927,6 +955,7 @@ void DebugStrike::autotestTick() {
                 }
                 break;
             }
+          }
         } else if (cmd == "hitme") {
             // hitme: the damage routine's player-hit flag, as a hit would set it
             this->current_mission->player_hit = true;

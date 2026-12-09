@@ -1,6 +1,7 @@
 #pragma once
 #include "precomp.h"
 #include "../realspace/RSAirdens.h"
+#include "SCMissFixed.h"
 
 class SCMissionActors;
 class SCMission;
@@ -18,6 +19,15 @@ protected:
     SCRenderer &Renderer = SCRenderer::getInstance();
     RSMixer &Mixer = RSMixer::getInstance();
     float missile_roll{0.0f};
+    // MISS dynamics in the original's integers (SCMissFixed): 8.8 matrix, 24.8 velocity in the original's axes,
+    // stepped at its frame rate
+    SCMissFixed::Matrix miss_matrix{};
+    int32_t miss_velocity[3]{0, 0, 0};
+    bool miss_fixed_ready{false};
+    float miss_fixed_time{0.0f};
+    // one frame of the original's MISS update; answers the engine's velocity (m/s) and sets nose / up
+    Vector3D stepMissFixed(Vector3D velocity, Vector3D &nose, Vector3D &up, float delta_time, bool steering,
+                           const Vector3D &aim_delta, const Vector3D &aim_velocity);
 public:
     size_t smokeParticleCount() const { return this->smoke_set.getParticles().size(); }
     bool is_simulated{false};
