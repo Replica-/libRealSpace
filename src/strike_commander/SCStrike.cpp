@@ -218,13 +218,8 @@ static float originalDistance(const Vector3D &d) {
     return (float) originalApproxLength(v) / 256.0f;
 }
 
-void SCStrike::autopilotCompute() {
-    // sub_7A054 -> sub_6CE60 (sub_A8A87): the flight is the mission's friendly list in its own order, live aircraft
-    // only. The jump moves its first member (list[0]): the start point and the heading are that aircraft's, and it
-    // lands on the jump's end point; sub_79DA0 then puts every other member, the player included, in the slots around
-    // it. In MISN-1A the list starts with STERN: in the original's RAM he lands exactly on the RENDEZVOUS nav point
-    // and the player 200 m to his right and 100 m behind. Before, the player always took the end point and the
-    // wingmen were slotted around the player, which put Stern on the player's right instead of his left.
+// sub_7A054 -> sub_6CE60 (sub_A8A87): the flight is the mission's friendly list in its own order, live aircraft only
+std::vector<SCMissionActors *> SCStrike::autopilotFlight() {
     std::vector<SCMissionActors *> flight;
     SCMissionActors *player_actor = this->current_mission->player;
     for (auto team : this->current_mission->friendlies) {
@@ -243,6 +238,139 @@ void SCStrike::autopilotCompute() {
     if (std::find(flight.begin(), flight.end(), player_actor) == flight.end()) {
         flight.insert(flight.begin(), player_actor);
     }
+    return flight;
+}
+
+// sub_79DA0 (GOG ovr006 a64b:0000): member 1 at leader + B + A, member 2 at leader + B - A, member 3 at
+// leader + 3B + A, ... with A = the leader's right x 100 m and B = its nose x -50 m, both doubled when the last
+// argument is set
+static std::vector<Vector3D> flightSlots(Vector3D leader, float azimuth_deg, size_t count, bool doubled) {
+    float az = degreeToRad(azimuth_deg);
+    const float scale = doubled ? 2.0f : 1.0f;
+    const Vector3D heading(-sinf(az), 0.0f, -cosf(az));
+    // right = forward x up = (-fz, 0, fx)
+    const Vector3D right(-heading.z * 100.0f * scale, 0.0f, heading.x * 100.0f * scale);
+    const Vector3D back(heading.x * -50.0f * scale, 0.0f, heading.z * -50.0f * scale);
+    std::vector<Vector3D> slots;
+    Vector3D slot = leader + back + right;
+    for (size_t i = 0; i < count; i++) {
+        if (i == 0) {
+            slots.push_back(leader);
+            continue;
+        }
+        slots.push_back(slot);
+        if ((i & 1) == 1) {
+            slot = slot - right - right;
+        } else {
+            slot = slot + right + right + back + back;
+        }
+    }
+    return slots;
+}
+
+// sub_7A054 before the AUTOPILT fly-by (GOG ovr006 a64b:049c-0651): the leader (list[0]) is raised to at least 2000 m
+// above the ground (0x7D000), turned level toward the nav point and given 350 m/s (0x15E00, sub_348C); then
+// sub_79DA0 with its last argument 0 puts every other member, the player included, 100 m to the side and 50 m back
+// per slot, with the leader's heading and speed. Measured in the original (MISN-1A, 54 frames after A): STERN
+// 101 m abeam and 52 m ahead of the player, the C-130 199 m abeam. Before, the flight kept its formation (STERN
+// about 500 m away in his PROG slot) through the fly-by, so the camera never passed within the whoosh's 200 m.
+void SCStrike::autopilotLineUp() {
+    SCMission *m = this->current_mission;
+    if (m == nullptr || this->nav_point_id >= m->waypoints.size()) {
+        return;
+    }
+    std::vector<SCMissionActors *> flight = this->autopilotFlight();
+    SCMissionActors *player_actor = m->player;
+    SCPlane *leader = flight.front() == player_actor ? this->player_plane : flight.front()->plane;
+    Vector3D start = {leader->x, leader->y, leader->z};
+    float ground = m->aiGroundHeight(start);
+    if (start.y - ground < 2000.0f) {
+        start.y = ground + 2000.0f;
+    }
+    Vector3D destination = m->waypoints[this->nav_point_id]->spot->position;
+    float azimuth = radToDegree(atan2(start.x - destination.x, start.z - destination.z));
+    std::vector<Vector3D> slots = flightSlots(start, azimuth, flight.size(), false);
+    const float lineup_speed = 350.0f;
+    this->autopilot_lineup.clear();
+    this->autopilot_lineup_azimuth = azimuth;
+    Vector3D player_slot = slots[0];
+    for (size_t i = 0; i < flight.size(); i++) {
+        if (flight[i] == player_actor) {
+            player_slot = slots[i];
+        }
+    }
+    for (size_t i = 0; i < flight.size(); i++) {
+        if (flight[i] != player_actor && flight[i]->plane != nullptr) {
+            this->autopilot_lineup.push_back({flight[i], slots[i] - player_slot});
+        }
+    }
+    for (size_t i = 0; i < flight.size(); i++) {
+        SCMissionActors *team = flight[i];
+        SCPlane *plane = team == player_actor ? this->player_plane : team->plane;
+        if (plane == nullptr) {
+            continue;
+        }
+        if (team != player_actor && team->pilot != nullptr) {
+            team->pilot->disengageAutopilot();
+            team->pilot->CmdKinematic(false, plane->worldVelocity(), plane->forward, team->pilot->NosePitch());
+            MessageBus::getInstance().processEvents();
+        }
+        plane->x = slots[i].x;
+        plane->y = slots[i].y;
+        plane->z = slots[i].z;
+        plane->yaw = azimuth * 10.0f;
+        plane->pitch = 0;
+        plane->roll = 0;
+        plane->ptw.Identity();
+        plane->ptw.translateM(plane->x, plane->y, plane->z);
+        plane->ptw.rotateM(degreeToRad(azimuth), 0, 1, 0);
+        plane->Simulate();
+        plane->alignVelocityToNose();
+        plane->velocity = plane->forward * lineup_speed;
+    }
+    printf("AUTOPILOT line-up: %zu aircraft around (%.0f, %.0f, %.0f), heading %.0f\n", flight.size(), start.x,
+           start.y, start.z, azimuth);
+}
+
+// During the fly-by the original's flight keeps its line-up: STERN is still 101 m abeam and 52 m ahead 54 frames
+// after A, and only the jump's own line-up (200 / 100 m) moves him. Here the formation AI would steer him back to his
+// PROG slot at once (across the player's path), so each fly-by frame puts the wingmen back at their line-up offset from
+// the player, with the line-up heading and the player's speed.
+void SCStrike::holdAutopilotLineUp() {
+    if (this->player_plane == nullptr) {
+        return;
+    }
+    Vector3D player = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    float speed = this->player_plane->velocity.Length();
+    for (auto &held : this->autopilot_lineup) {
+        SCMissionActors *team = held.first;
+        if (team->plane == nullptr || team->is_destroyed || team->plane->crached || team->plane->ejected) {
+            continue;
+        }
+        SCPlane *plane = team->plane;
+        plane->x = player.x + held.second.x;
+        plane->y = player.y + held.second.y;
+        plane->z = player.z + held.second.z;
+        plane->yaw = this->autopilot_lineup_azimuth * 10.0f;
+        plane->pitch = 0;
+        plane->roll = 0;
+        plane->ptw.Identity();
+        plane->ptw.translateM(plane->x, plane->y, plane->z);
+        plane->ptw.rotateM(degreeToRad(this->autopilot_lineup_azimuth), 0, 1, 0);
+        plane->Simulate();
+        plane->alignVelocityToNose();
+        plane->velocity = plane->forward * speed;
+    }
+}
+
+void SCStrike::autopilotCompute() {
+    // The jump moves the flight's first member (list[0]): the start point and the heading are that aircraft's, and it
+    // lands on the jump's end point; sub_79DA0 then puts every other member, the player included, in the slots around
+    // it. In MISN-1A the list starts with STERN: in the original's RAM he lands exactly on the RENDEZVOUS nav point
+    // and the player 200 m to his right and 100 m behind. Before, the player always took the end point and the
+    // wingmen were slotted around the player, which put Stern on the player's right instead of his left.
+    std::vector<SCMissionActors *> flight = this->autopilotFlight();
+    SCMissionActors *player_actor = this->current_mission->player;
     SCPlane *jump_leader = flight.front() == player_actor ? this->player_plane : flight.front()->plane;
     Vector3D jump_start = {jump_leader->x, jump_leader->y, jump_leader->z};
     Vector3D player_start = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
@@ -343,33 +471,11 @@ void SCStrike::autopilotCompute() {
         // a compass heading: remake azimuth = 180 - compass (z points south)
         this->autopilot_target_azimuth = 180.0f - exit_heading;
     }
-    // sub_79DA0 (called with its last argument 1, which doubles both offsets): A = right * 200 m (matrix row 0),
-    // B = forward * -100 m (row 1), taken from the leader's matrix once sub_3E469 has turned it to the exit heading.
-    // Member 1 goes to leader + B + A, member 2 to leader + B - A, member 3 to leader + 3B + A, member 4 to
-    // leader + 3B - A, ... (odd: pos -= 2A, even: pos += 2A + 2B).
-    // The heading is the one the fly-by gives every aircraft at its end (yaw = autopilot_target_azimuth), whose nose
-    // points along (-sin, -cos) in x/z (x east, z south).
-    float exit_azimuth = degreeToRad(this->autopilot_target_azimuth);
-    const Vector3D formation_heading(-sinf(exit_azimuth), 0.0f, -cosf(exit_azimuth));
-    // right = forward x up = (-fz, 0, fx)
-    const Vector3D formation_right(-formation_heading.z * 200.0f, 0.0f, formation_heading.x * 200.0f);
-    const Vector3D formation_back(formation_heading.x * -100.0f, 0.0f, formation_heading.z * -100.0f);
-    std::vector<Vector3D> flight_slots;
-    {
-        Vector3D slot = pos + formation_back + formation_right;
-        for (size_t i = 0; i < flight.size(); i++) {
-            if (i == 0) {
-                flight_slots.push_back(pos);
-                continue;
-            }
-            flight_slots.push_back(slot);
-            if ((i & 1) == 1) {
-                slot = slot - formation_right - formation_right;
-            } else {
-                slot = slot + formation_right + formation_right + formation_back + formation_back;
-            }
-        }
-    }
+    // sub_79DA0 after the jump (GOG a64b:091d, last argument 1, which doubles both offsets): A = right * 200 m,
+    // B = forward * -100 m, from the leader's matrix once sub_3E469 has turned it to the exit heading. The heading
+    // is the one the fly-by gives every aircraft at its end (yaw = autopilot_target_azimuth), whose nose points along
+    // (-sin, -cos) in x/z (x east, z south).
+    std::vector<Vector3D> flight_slots = flightSlots(pos, this->autopilot_target_azimuth, flight.size(), true);
     Vector3D player_end = pos;
     for (size_t i = 0; i < flight.size(); i++) {
         if (flight[i] == player_actor) {
@@ -1351,6 +1457,7 @@ void SCStrike::keyAutopilot() {
     if (this->autopilot_flyby_frames < 0 && m->camera_director != nullptr &&
         m->camera_director->hasSequence("AUTOPILT")) {
         this->setTimeCompression(1, false);
+        this->autopilotLineUp();
         this->autopilot_flyby_frames = 0;
         this->autopilot_flyby_shown = false;
         this->camera_mode = View::CAM_DIRECTOR;
@@ -1375,6 +1482,7 @@ void SCStrike::keyAutopilot() {
 void SCStrike::endAutopilotFlyby() {
     printf("AUTOPILOT fly-by ends after %d frames (view %d)\n", this->autopilot_flyby_frames, (int) this->camera_mode);
     this->autopilot_flyby_frames = -1;
+    this->autopilot_lineup.clear();
     this->autopilotCompute();
     this->autopilot_timeout = -AUTOPILOTE_TIMEOUT + 60 * AUTOPILOTE_SPEED;
     if (this->autopilot_reached) {
@@ -2948,6 +3056,7 @@ void SCStrike::updatePassBySound() {
         float turn = radToDegree(acosf(cosine));
         if (turn > 30.0f) {
             // GOG returns code 1 above 80 deg (50h), code 2 from 30 to 80
+            printf("PASSBY %s#%d distance %.0f turn %.0f\n", actor->actor_name.c_str(), actor->actor_id, distance, turn);
             m->playPassBy(turn > 80.0f);
             return;
         }
@@ -3000,6 +3109,7 @@ void SCStrike::runFrame(void) {
         // (the director takes the request a frame or two late: the fly-by ends once it has shown the sequence and
         // left it)
         this->autopilot_flyby_frames++;
+        this->holdAutopilotLineUp();
         bool showing = this->current_mission->camera_director->currentView() == View::CAM_DIRECTOR;
         if (showing) {
             this->autopilot_flyby_shown = true;

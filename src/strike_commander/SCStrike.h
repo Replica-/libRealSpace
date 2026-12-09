@@ -200,6 +200,10 @@ protected:
     // the AUTOPILT fly-by before the jump: frames shown so far, -1 when none runs
     int autopilot_flyby_frames{-1};
     bool autopilot_flyby_shown{false};
+    // the AUTOPILT line-up: each wingman's offset from the player and the line-up heading, held through the fly-by
+    std::vector<std::pair<SCMissionActors *, Vector3D>> autopilot_lineup;
+    float autopilot_lineup_azimuth{0};
+    void holdAutopilotLineUp();
     void endAutopilotFlyby();
     float autopilot_target_azimuth{0};
     // the last autopilot jump got into the nav point's scene without live enemies there (sub_7A054 var_4B)
@@ -256,6 +260,8 @@ protected:
 
 
     void autopilotCompute();
+    std::vector<SCMissionActors *> autopilotFlight();
+    void autopilotLineUp();
     const char *autopilotRefusal(bool landing = false);
     void findTarget(int direction = 1);
     void advanceNavPoint();

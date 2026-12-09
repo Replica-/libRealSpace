@@ -275,8 +275,22 @@ The remake debugger's autotest `objects` and `areas` commands print the remake's
   the jet's speed (COMP opcode 17h computes `(v << 8) / d`).
 - MISN-1A after a 40 s hand-flown climb: STERN flies about 100 abeam and 50 ahead of the player, passes the
   camera at about 85, and the whoosh plays (code 2).
-- The remake gives STERN the PROG slot (350, 350, 100), about 500 away, so its fly-by camera never comes within the
-  200 that the whoosh needs. Not fixed yet.
+- Where that comes from (read 2026-12-09): sub_7A054 (GOG ovr006 a64b:025c) lines the flight up twice with
+  sub_79DA0 (a64b:0000; lateral 100 = 64h x matrix row 0, back -50 = FFCEh x row 1, both doubled when its last
+  argument is set). Before the fly-by (a64b:049c-0651, argument 0): the leader (flight list[0]) is raised to 2000 m
+  above the ground, turned level toward the nav point and given 350 m/s (15E00h); every other member gets 100 m
+  right / 50 m back per slot. After the jump (a64b:091d, argument 1): 200 / 100 m.
+- Live (`slot_track.py 4 8 0.4 9F24 90C0`, `out/dosbox_x/slot_flyby.log`): from A (frame 1423) to the jump (about
+  frame 1510, 3.4 s) STERN holds 50-52 m ahead, 101 m to the side, 2-4 m up; after the jump 101 / 199.
+- Outside the autopilot STERN holds about 348 m abeam (`slot_orig2.log`), the PROG slot's 350; his height and
+  distance ahead swing with the hands-off player's climb oscillation.
+- Ported (`SCStrike::autopilotLineUp`, called when the fly-by starts; `holdAutopilotLineUp` keeps the wingmen at
+  their line-up offset through the fly-by, since the remake's formation AI would otherwise fly STERN straight back
+  across the player to his PROG slot). Remake now: STERN 54 / 95 / 1 through the fly-by, and the whoosh plays with
+  STERN passing the camera at 83 m. Its first trigger reads a 119 deg turn (code 1, the original's was code 2).
+  The test is the original's (aircraft position + its velocity method +4Ch against a still camera, GOG 67d1:0429),
+  but it runs every 4th frame at 60 Hz here against every 4th of the original's ~25 Hz frames, so it samples the
+  pass at other moments. Left as is.
 - Tools: scripts/dosbox_x/whoosh_watch.py and flyby_track.py. A second instance runs alongside the first with
   DBX_PORT, DBX_CMD_PORT and DBX_WORK.
 

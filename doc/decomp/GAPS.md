@@ -121,7 +121,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      closes under about 1 km and kills nothing.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
-   fly-by whoosh. `todo`
+   fly-by whoosh. `done` (sweep 150): the 100 / 50 m is GOG's line-up before the autopilot fly-by (sub_7A054,
+   sub_79DA0 with argument 0), now ported and held through the fly-by; the whoosh plays. Outside the autopilot the
+   original's STERN also flies 348 m abeam, as the PROG slot. Not checked: the slot's height and distance ahead
+   in steady level flight, and why the remake's STERN starts 444 m ahead of the player after take-off where the
+   original's trails 1.7 km (GOG_BUILD.md, "Autopilot fly-by and its whoosh").
 
 ## Medium impact
 
