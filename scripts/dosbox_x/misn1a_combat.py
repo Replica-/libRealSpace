@@ -24,13 +24,16 @@ STEPS = [  # (seconds after flight start, scan code, hold seconds, what)
 
 
 def frame():
-    sc.stop_v86()
     try:
+        sc.stop_v86()
         d = sc.data_delta()
         f = sc.frame_counter(d) if d is not None else 0
-    except Exception:
+    except Exception:  # DOSBox-X still connecting, or the game still loading
         f = 0
-    sc.ex("RUN")
+    try:
+        sc.ex("RUN")
+    except Exception:
+        pass
     return f
 
 

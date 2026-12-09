@@ -1189,6 +1189,17 @@ void DebugStrike::autotestTick() {
                         actor->object != nullptr ? (int) actor->object->speed : -1, p->on_ground ? 1 : 0,
                         p == this->player_plane ? " PLAYER" : "");
             }
+        } else if (cmd == "atrb" && log != nullptr) {
+            // atrb: every actor's pilot attributes, in file order (TH CN VB LY FL AG AA SM AR), as used and as in the file
+            for (auto actor : this->current_mission->actors) {
+                if (actor->profile == nullptr) {
+                    continue;
+                }
+                const AI_ATTR &a = actor->profile->ai.atrb, &f = actor->profile->ai.atrb_file;
+                fprintf(log, "frame %d: %s#%d atrb %d %d %d %d %d %d %d %d %d file %d %d %d %d %d %d %d %d %d\n",
+                        this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, a.TH, a.CN, a.VB, a.LY, a.FL,
+                        a.AG, a.AA, a.SM, a.AR, f.TH, f.CN, f.VB, f.LY, f.FL, f.AG, f.AA, f.SM, f.AR);
+            }
         } else if (cmd == "alive" && log != nullptr) {
             fprintf(log, "frame %d: player alive %d crashed %d blown_up %d\n", this->autotest_frame,
                     this->current_mission->player->object->alive ? 1 : 0, this->player_plane->crached ? 1 : 0,

@@ -66,6 +66,45 @@ by data references: in GOG this code was rewritten, merged or split, so it has t
 GOG's own code (start from 1724A) rather than mapped. `sub_73940` (the AI bank cap, old overlay
 228 → GOG overlay 0) and `sub_3314` (missile threat scoring) aren't found either.
 
+## AI weapon firing in GOG's build (read 2026-12-09)
+
+Decompiled with `scripts/decomp/ghidra/DecompileTree.java` and checked in the running game
+(`scripts/dosbox_x/attack_watch.py`, MISN-1A fight, about 180 s of game time).
+
+**Attack object** (method at Ghidra 1724A, reached from `sub_8D30` 17204 through a virtual call):
++0Dh plane, +14h weapon flags (800h = gun), +16h timer (24.8 s, starts at 4.0, minus dt each
+frame; at 0 or with no target the attack ends, 167c:0061), +12h missiles fired, +13h gun frames
+fired, +1Ah time of the last missile, +1Eh count, +20h target. In the fight each MiG runs one
+attack object after another, 4 s each, back to back.
+
+**Plane bytes** (matched against the MISN-1A pilot files): +B0h level 0..2 (MiG-21 0, Stern 2;
+indexes word table DS:4E5Eh), +B1h FL, +B2h TH, +B3h VB, +B4h CN, +B5h LY, +B6h AG, +B7h AA,
++B8h SM, +B9h AR, +BBh..BDh FL/AG/AA as in the file.
+
+**May it fire** (176FA), by TH (+B2h):
+
+| TH | gun: frames per attack | missile: time since last launch must exceed |
+|---|---|---|
+| below 5 | 3 | 30 |
+| 5 – 9 | 6 | 12 |
+| 10 – 13 | 12 | 4 |
+| 14 and up | 20 | 2 |
+
+**Gun**: each frame while the budget lasts, the trigger is held if the aim test passes, or a
+burst is already going (+13h > 0), or the pilot *fails* an AA roll (1521:08e3: three draws of
+0..5 plus 1, passes when AA > roll). So a weak pilot opens fire unaimed: MiG-21 (AA 6) fails
+84% of the time, so its 12 frames go out in the first second of every 4 s attack, aimed or not.
+Measured: MiG-21 12 gun frames per attack, used up before the timer reaches 2.84; Stern (TH 2)
+3 frames per attack.
+
+**Missile**: needs a weapon station (4922:28c4), a lock on this target, and the TH gap above.
+Measured: Stern fired 1 missile in each of 2 of its first 3 attacks, about 30 s apart.
+
+**Aim test** (`sub_6977`, 14EA7): target within ±700h (7°) in heading and pitch and inside gun
+range. Only if plane +B0h (level) is non-zero does it then turn the plane's nose onto the target
+(virtual +40h). MiG-21s (level 0) never get this; Stern (2) does. No skill roll, and no window
+scaling with bearing (strike.asm's version scales by cos(bearing/4) and rolls 3d6 against AA).
+
 ## Regenerating
 
 Needs Ghidra 12 (`C:\development\tools\ghidra`), Java, Python with capstone.
