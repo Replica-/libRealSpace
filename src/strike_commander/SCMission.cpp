@@ -635,21 +635,28 @@ void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, float
 
 // sub_59B10 -> slot 0Bh: nothing new starts while the slot is still sounding (sub_59AD7); one digitized take is
 // picked for the whole pass
-void SCMission::playPassBy(float distance) {
+// GOG 67d1:06b9 plays slot 0Bh with the "distance" code * 2EEh. The digitized player (6865:0139) uses it only to
+// choose the take: above 1000 one of the takes flagged far (clips 16, 17), else the near one (clip 18), at full
+// volume (table read from the running game, DS:D4F2). The sequenced player (sub_59902) turns it into a volume:
+// 100 - 750 / 10 = 25, or 5.
+void SCMission::playPassBy(bool close_pass) {
     if (!this->sound_applied) {
         return;
     }
+    float code_distance = close_pass ? 750.0f : 1500.0f;
     int fx = this->sound.fxEffect(SoundEffectIds::PLANE_PASS_BY_1);
-    MemSound *sound = this->sound.effect(SoundEffectIds::PLANE_PASS_BY_1);
+    SoundEffectIds take = close_pass ? SoundEffectIds::PLANE_PASS_BY_3
+                               : (std::rand() % 2 == 0 ? SoundEffectIds::PLANE_PASS_BY_1 : SoundEffectIds::PLANE_PASS_BY_2);
+    MemSound *sound = this->sound.clip(take);
     if (sound != nullptr && (this->digital_fx || fx < 0)) {
         if (this->Mixer.isEmitterPlaying(&this->pass_by_emitter)) {
             return;
         }
-        this->Mixer.playOrUpdateSoundVoc(sound->data, sound->size, &this->pass_by_emitter, distance);
+        this->Mixer.playOrUpdateSoundVoc(sound->data, sound->size, &this->pass_by_emitter, 0.0f);
         return;
     }
     if (fx >= 0) {
-        this->Mixer.playOrUpdateSoundFx(fx, &this->pass_by_emitter, distance);
+        this->Mixer.playOrUpdateSoundFx(fx, &this->pass_by_emitter, code_distance);
     }
 }
 

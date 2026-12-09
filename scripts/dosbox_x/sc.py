@@ -23,7 +23,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WORK = os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "dosbox_x")
+WORK = os.environ.get("DBX_WORK", os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "dosbox_x"))
 PORT = int(os.environ.get("DBX_CMD_PORT", "5576"))
 
 

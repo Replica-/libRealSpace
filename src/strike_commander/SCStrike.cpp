@@ -1343,9 +1343,40 @@ void SCStrike::keyAutopilot() {
         MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(landing_cam));
         return;
     }
+    // sub_7A054 shows the AUTOPILT camera sequence over the flight as it flies on, then jumps. Measured in GOG's
+    // build (MISN-1A): the camera starts about 70 m ahead of the jet and 5 m above, keeps its altitude and moves
+    // along the course at 2/3 of the jet's speed, so the flight (STERN 110 m abeam) overtakes it and the fly-by
+    // whoosh plays. Before, the remake jumped first and showed a frozen flight in the jump's wider formation, which
+    // left the wingman 215 m from the camera, out of the whoosh's 200 m.
+    if (this->autopilot_flyby_frames < 0 && m->camera_director != nullptr &&
+        m->camera_director->hasSequence("AUTOPILT")) {
+        this->setTimeCompression(1, false);
+        this->autopilot_flyby_frames = 0;
+        this->autopilot_flyby_shown = false;
+        this->camera_mode = View::CAM_DIRECTOR;
+        this->last_director_view = View::CAM_DIRECTOR;
+        CameraViewRequest flyby;
+        flyby.view = View::CAM_DIRECTOR;
+        flyby.sequence_name = "AUTOPILT";
+        flyby.subject = m->player;
+        MessageBus::getInstance().publish(std::make_unique<CameraViewRequest>(flyby));
+        return;
+    }
     this->autopilotCompute();
     // sub_7A054+0x740 -> sub_1CBCB: the nav point just flown to is done, the next one becomes current, unless the jump
     // was stopped short of its scene or by live enemies in it (var_4B = 0)
+    if (this->autopilot_reached) {
+        this->advanceNavPoint();
+    }
+}
+
+// End of the AUTOPILT fly-by: the jump, then about 1 s still (MISN-1A in GOG's build: 4.9 s and 4.2 s from the A
+// key to flying again, about 3.4 s of it fly-by).
+void SCStrike::endAutopilotFlyby() {
+    printf("AUTOPILOT fly-by ends after %d frames (view %d)\n", this->autopilot_flyby_frames, (int) this->camera_mode);
+    this->autopilot_flyby_frames = -1;
+    this->autopilotCompute();
+    this->autopilot_timeout = -AUTOPILOTE_TIMEOUT + 60 * AUTOPILOTE_SPEED;
     if (this->autopilot_reached) {
         this->advanceNavPoint();
     }
@@ -2875,10 +2906,11 @@ void SCStrike::setCameraLookat(Vector3D obj_pos) {
  * - Rendering the world, mission objects, and cockpit interface.
  * - Managing the display of cockpit elements like communication and weapons.
  */
-// sub_59B10 (every frame, from the sound manager sub_59CFA): the fly-by whoosh. Nothing on the frame the view changes.
-// Otherwise, for every aircraft but the one the view is on, within 200 m (0xC8) of the camera: when the line of sight
-// to it turns by more than 30 degrees (1Eh) over its next second of flight (position + velocity), it is crossing in
-// front of the camera, and slot 0Bh plays at its distance (one at a time). The pass-by sounds were never played before.
+// sub_59B10 (GOG 67d1:0429, every 4th frame from 67d1:06b9): the fly-by whoosh. Nothing on the frame the view
+// changes. Otherwise, for every aircraft but the one the view is on, within 200 m (0xC8) of the camera: when the line
+// of sight to it turns by more than 30 degrees (1Eh) over its next second of flight (position + velocity), it is
+// crossing in front of the camera, and slot 0Bh plays for the first such aircraft. Checked in GOG's build (MISN-1A):
+// STERN passing the AUTOPILT camera at about 85 m plays it.
 void SCStrike::updatePassBySound() {
     SCMission *m = this->current_mission;
     if (m == nullptr || this->camera == nullptr || this->player_plane == nullptr) {
@@ -2887,6 +2919,10 @@ void SCStrike::updatePassBySound() {
     int view = (int) this->camera_mode;
     if (view != this->pass_by_view) {
         this->pass_by_view = view;
+        return;
+    }
+    // GOG 67d1:06b9 runs the test only when the frame counter & 3 == 0, and plays for the first aircraft that passes
+    if ((this->pass_by_frame++ & 3) != 0) {
         return;
     }
     Vector3D cam = this->camera->getPosition();
@@ -2909,8 +2945,11 @@ void SCStrike::updatePassBySound() {
         }
         float cosine = (now.x * later.x + now.y * later.y + now.z * later.z) / (distance * later_length);
         cosine = (std::max)(-1.0f, (std::min)(1.0f, cosine));
-        if (radToDegree(acosf(cosine)) > 30.0f) {
-            m->playPassBy(distance);
+        float turn = radToDegree(acosf(cosine));
+        if (turn > 30.0f) {
+            // GOG returns code 1 above 80 deg (50h), code 2 from 30 to 80
+            m->playPassBy(turn > 80.0f);
+            return;
         }
     }
 }
@@ -2955,6 +2994,19 @@ void SCStrike::runFrame(void) {
             volume = volume * RSMixer::distanceVolume(distance) / 100;
         }
         Mixer.setVolume(volume, 5);
+    }
+    if (this->autopilot_flyby_frames >= 0) {
+        // the sequence hands the view back by itself (0FEh + "COCKPIT"); 3.4 s at most, as measured
+        // (the director takes the request a frame or two late: the fly-by ends once it has shown the sequence and
+        // left it)
+        this->autopilot_flyby_frames++;
+        bool showing = this->current_mission->camera_director->currentView() == View::CAM_DIRECTOR;
+        if (showing) {
+            this->autopilot_flyby_shown = true;
+        }
+        if ((this->autopilot_flyby_shown && !showing) || this->autopilot_flyby_frames >= 204) {
+            this->endAutopilotFlyby();
+        }
     }
     this->updatePassBySound();
     this->updateTouchdownSound();

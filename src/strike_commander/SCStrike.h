@@ -143,6 +143,7 @@ protected:
     Camera *camera{nullptr};
     // sub_59B10: the view of the last frame (word_7087D); no fly-by sound on the frame the view changes
     int pass_by_view{-1};
+    unsigned pass_by_frame{0};  // the original tests on every 4th frame (frame counter & 3 == 0)
     void updatePassBySound();
     // sub_9D910: the player's on-ground state of the last frame, for the touchdown sound
     bool touchdown_on_ground{true};
@@ -196,6 +197,10 @@ protected:
      */
     bool autopilot{false};
     int autopilot_timeout{0};
+    // the AUTOPILT fly-by before the jump: frames shown so far, -1 when none runs
+    int autopilot_flyby_frames{-1};
+    bool autopilot_flyby_shown{false};
+    void endAutopilotFlyby();
     float autopilot_target_azimuth{0};
     // the last autopilot jump got into the nav point's scene without live enemies there (sub_7A054 var_4B)
     bool autopilot_reached{false};

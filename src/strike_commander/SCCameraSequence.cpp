@@ -238,8 +238,11 @@ void SCCameraSequence::applyInstruction(const COMPInstr &instr) {
         break;
     }
     case OP_IA_VEL_DIV: {
+        // the original computes (v << 8) / d: d is a 24.8 divisor. AUTOPILT's 384 (1.5) makes the camera follow at
+        // 2/3 of the jet's speed, as measured in GOG's build (MISN-1A). Before, the shift was left out and the
+        // fly-by camera stood still, 256 times too slow.
         if (instr.args[0] != 0.0f) {
-            this->velocity = this->velocity * (1.0f / instr.args[0]);
+            this->velocity = this->velocity * (256.0f / instr.args[0]);
         }
         break;
     }

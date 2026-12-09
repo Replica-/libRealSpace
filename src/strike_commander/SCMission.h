@@ -138,7 +138,8 @@ public:
     void playEffect(SoundEffectIds id, Vector3D position);
     void stopEffect(SoundEffectIds id, const void *emitter);
     // sub_59B10: another aircraft passes the camera (one fly-by sound at a time)
-    void playPassBy(float distance);
+    // close_pass: the line of sight turned more than 80 deg (GOG code 1, "distance" 750), else 30..80 deg (code 2, 1500)
+    void playPassBy(bool close_pass);
     char pass_by_emitter{0};
     bool digital_fx{false};
     // AUDIO options (byte_7236B / 7236C): the last tune asked for, and the music / sound states last applied

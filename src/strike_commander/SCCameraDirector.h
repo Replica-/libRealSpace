@@ -60,6 +60,9 @@ public:
     // délégation polymorphe à la caméra active (jamais nullptr).
     void tick(float dt);
 
+    // the world has a COMP camera sequence of this name (STARTCAM, AUTOPILT, ...)
+    bool hasSequence(const std::string &name) const { return this->findCameraByName(name) != nullptr; }
+
     // Valides quand currentView() == View::CAM_DIRECTOR : appliquer via
     // camera->SetPosition(&pos) ; camera->lookAt(&aim, &up).
     const Vector3D       &position() const;

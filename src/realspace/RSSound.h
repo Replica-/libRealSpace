@@ -71,6 +71,8 @@ public:
     virtual ~RSSound() = default;
     void init();
     MemSound *effect(SoundEffectIds id);
+    // the n-th digitized clip itself (nul if the game has none)
+    MemSound *clip(SoundEffectIds id) { return (size_t) id < this->sounds.size() ? this->sounds[(size_t) id] : nullptr; }
     int fxEffect(SoundEffectIds id);
     static RSSound& getInstance() {
         if (!RSSound::hasInstance()) {

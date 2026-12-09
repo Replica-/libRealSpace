@@ -30,7 +30,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 EXE = r"D:\development\dosbox-x\app\bin\x64\Release\dosbox-x.exe"
 GAME_DIR = r"D:\Games\Strike Commander"
-WORK = os.path.join(REPO, "out", "dosbox_x")
+# DBX_WORK / DBX_PORT (and DBX_CMD_PORT for bridge.py and sc.py) let a second instance run alongside the first
+# (normpath: a mount path with forward slashes made the game fail with "Runtime overlay error")
+WORK = os.path.normpath(os.environ.get("DBX_WORK", os.path.join(REPO, "out", "dosbox_x")))
 GAME = os.path.join(WORK, "game")
 PORT = int(os.environ.get("DBX_PORT", "5575"))
 

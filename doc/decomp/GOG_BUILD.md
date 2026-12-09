@@ -148,6 +148,23 @@ over time). Stopping the game every second or so while it loads overlays makes i
 "Runtime overlay error": wait about a minute after `start.py`, or poll no faster than every 5 s.
 The remake debugger's autotest `objects` and `areas` commands print the remake's side.
 
+## Autopilot fly-by and its whoosh (read 2026-12-09)
+
+- The whoosh test is 67d1:0429 (strike.asm sub_59B10), called from 67d1:06b9 only when the frame counter & 3 is
+  0. It returns code 1 when the line of sight turns more than 80° (50h) over a second, code 2 for 30–80°.
+- 06b9 plays slot 0Bh with "distance" code × 2EEh (750 or 1500). The digitized player (6865:0139) only uses that to
+  choose a take; its table (DS:D4F2) flags clips 16 and 17 as far (above 1000) and clip 18 as near, all at full
+  volume. The AdLib player turns it into volume 25 or 5.
+- On A, the AUTOPILT camera sequence runs over the flight while it keeps flying, then the jump happens. The camera
+  starts 15 to the side, about 50 ahead and 5 above the jet, keeps its altitude, and moves at 256/384 = 2/3 of
+  the jet's speed (COMP opcode 17h computes `(v << 8) / d`).
+- MISN-1A after a 40 s hand-flown climb: STERN flies about 100 abeam and 50 ahead of the player, passes the
+  camera at about 85, and the whoosh plays (code 2).
+- The remake gives STERN the PROG slot (350, 350, 100), about 500 away, so its fly-by camera never comes within the
+  200 that the whoosh needs. Not fixed yet.
+- Tools: scripts/dosbox_x/whoosh_watch.py and flyby_track.py. A second instance runs alongside the first with
+  DBX_PORT, DBX_CMD_PORT and DBX_WORK.
+
 ## Regenerating
 
 Needs Ghidra 12 (`C:\development\tools\ghidra`), Java, Python with capstone.
