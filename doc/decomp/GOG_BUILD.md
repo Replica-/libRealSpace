@@ -280,6 +280,30 @@ The remake debugger's autotest `objects` and `areas` commands print the remake's
 - Tools: scripts/dosbox_x/whoosh_watch.py and flyby_track.py. A second instance runs alongside the first with
   DBX_PORT, DBX_CMD_PORT and DBX_WORK.
 
+## Who hits whom: the MISN-1A fight (measured 2026-12-09)
+
+- Every hit on an aircraft (gun round, missile, ram, terrain) goes through the aircraft hit handler, overlay ovr089
+  (listing sub_9D910; the listing's sub_6C2F0 is its stub entry, held in the aircraft vtable). Calls go far to the
+  stub in the main image (image 6B450, entry +20h: live load + 6B45h : 0020), which does not move, so a code
+  breakpoint there sees every hit, loaded or not. The kill handler ovr088 (sub_9D770) has its stub at 6B420.
+  Arguments at the stub: far object, then the hit object's DS pointer (the player is DS:A63E), the partner's DS
+  pointer, a dword. Checked by diving the player into the ground: the breakpoint fires with the player and the
+  terrain object.
+- `scripts/dosbox_x/hit_watch.py [--fly] SECONDS OUT.tsv` logs both. MISN-1A with the usual inputs
+  (`misn1a_combat.py`: full throttle, climb, two autopilots, then hands off): **no aircraft was hit in any of three
+  runs** (240, 240 and 150 s of the fight). Objects (DS): 9F24 STERN, 90C0 the C-130 (level at 5100 m), 87F4 /
+  8B50 / 8CBA the MiG-21Rs, A63E the player.
+- What happens instead (`track.py`, `out/dosbox_x/track_fight.log`): the MiGs come in from 8-11 km; one (87F4)
+  sits 1-4 km behind the player for the whole 100+ s and fires a 12-frame burst, never hitting. STERN leaves the
+  formation, closes to about 1 km on 87F4 for about 8 s, carries missiles armed (attack flags 0003) through one
+  4 s window without launching, fires two 3-frame gun bursts (`attack_watch.py`, `out/dosbox_x/attack2.tsv`), then
+  loses the MiGs and falls 30 km behind.
+- The remake, same inputs (debugger `leth3.txt`: `takeoff`, two `autopilot`, `throttle 100`): MiG#7 also sits about
+  1 km behind the player without a hit, but STERN closes to under 400 m, fires 24-33 gun frames, hits 3-4 times and
+  launches a Sidewinder: two or three MiGs dead within about 100 s in both runs.
+- The gun hit test itself is the original's (part test, `GunSimulatedObject::partTest`); the difference is how
+  close STERN gets and stays. That is GOG's steering by targets (GAPS item 3b), not the weapons.
+
 ## Regenerating
 
 Needs Ghidra 12 (`C:\development\tools\ghidra`), Java, Python with capstone.

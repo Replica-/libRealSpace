@@ -48,7 +48,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 2. **Enemy lethality never measured.** `campaign_check` keeps the player alive, never fires missiles and destroys
    enemies directly, so AI missile hit rates on the player, SAM / AAA kill rates, AI gun hits on the player and
    chaff / flare effect are unmeasured. Count them in the original with the DOSBox-X bridge (`misn1a_combat.py`,
-   `attack_watch.py`) and compare. `todo`
+   `attack_watch.py`) and compare. `in progress`
+   **MISN-1A measured (2026-12-09), `hit_watch.py`** (breakpoint on the hit handler's stub, checked with a terrain
+   crash): in the original nobody is hit in 150-240 s of the fight, three runs; STERN gets within about 1 km of one
+   MiG for 8 s, lets one missile window lapse, fires two 3-frame bursts and loses it. In the remake STERN closes to
+   under 400 m and kills two or three MiGs within 100 s (GOG_BUILD.md, "Who hits whom"). The hit test is the
+   original's; the gap is pursuit, so it belongs to 3b. Left: AI missiles and guns on the player, SAM / AAA, chaff
+   / flares, in missions where they happen (2A, a SAM mission).
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun
    bursts, Stern guns and two missiles). Counting hits needs a breakpoint in the aircraft hit handler sub_9D910,
@@ -109,6 +115,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      bands, hysteresis, level stick authority 4E55 / 4E58 / 4E5B; speed 13fc:0740) moves the stick; strike.asm's
      behaviours (ported in `SCPilot`) move the stick themselves. Porting it means porting GOG's behaviour layer
      (1499, 1521, 1632, 167c, ovr003) with it. Decoded so far: GOG_BUILD.md, "How GOG's AI steers". `todo`
+     Measured effect (item 2): in MISN-1A the remake's STERN catches and kills the MiGs, the original's never
+     closes under about 1 km and kills nothing.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `todo`
