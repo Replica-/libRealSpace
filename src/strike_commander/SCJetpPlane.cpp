@@ -541,14 +541,18 @@ void SCJetpPlane::processInput() {
 
     // ASM loc_48967..loc_48B42 (seg103 L1284-1518), retrace ligne par ligne.
     // var_1A NE part PAS de 0 : quand flags_75.bit4 est pose (defaut de A5620 = bit4|bit7) et
-    // que l'avion est en vol, var_1A = alpha courant (scale par un terme geometrique
-    // AI_ComputeGeometrySolution_57C67 si alpha<0 - non decode, approxime a 1 ici). C'est ca qui
+    // que l'avion est en vol, var_1A = alpha courant. C'est ca qui
     // rend le manche neutre STABLE : boundA==boundB en neutre -> le clamp laisse var_1A = alpha
     // -> err = alpha - alpha = 0 -> aucune action. (Avec var_1A=0 comme avant, err = -alpha ->
     // le servo poussait alpha vers 0 -> alpha_eff = calage_aile -> ~2.2G sans manche.)
+    // Negative alpha is held as alpha x |cos(bank)| (sub_48862 loc_48967; GOG 5401:0812): sub_57C67 is the bank angle
+    // read from the orientation matrix (mirrored past 90 deg inverted), sub_5483F its cosine.
     float pitchCommandDeg = 0.0f;
     if (!this->on_ground && !this->wing_stall) {
         pitchCommandDeg = this->alpha_deg;
+        if (pitchCommandDeg < 0.0f) {
+            pitchCommandDeg *= fabsf(cosf(tenthOfDegreeToRad(this->roll)));
+        }
     }
     // Clamp loc_48B42 : ramene var_1A vers boundA SAUF si var_1A est deja dans l'intervalle
     // [0..boundB] (borne = boundA sinon boundB selon les tests jle/jg/jge exacts).
@@ -638,13 +642,10 @@ void SCJetpPlane::processInput() {
 }
 
 void SCJetpPlane::updateSpeedOfSound() {
-    // Aucune correspondance ASM trouvee pour Mach/vitesse du son (PHYSICS.md §8) :
-    // approximation standard, decorrelee du modele de force decode.
-    float sos = 340.3f - 0.0038f * this->y;
-    if (sos < 295.0f) {
-        sos = 295.0f;
-    }
-    this->sos = sos;
+    // The original's HUD Mach (GOG 1fa9, cockpit state +58h; shown by 231c:0421 as "%sM", capped 9.9): speed over a
+    // speed of sound 343 - (343 - 296) x altitude / 11000 (DS:3268 = 343.0, read in the running game), with no floor
+    // above 11 km. It feeds only the HUD.
+    this->sos = 343.0f - (343.0f - 296.0f) * this->y / 11000.0f;
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
     this->mach = (this->sos > 0.0f) ? (V / this->sos) : 0.0f;
 }

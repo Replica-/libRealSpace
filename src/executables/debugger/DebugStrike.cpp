@@ -140,6 +140,14 @@ void DebugStrike::afterInput() {
             this->keyPitchUp();
         }
     }
+    if (this->roll_frames > 0 && this->player_plane != nullptr) {
+        this->roll_frames--;
+        if (this->roll_dir > 0) {
+            this->keyRollRight();
+        } else {
+            this->keyRollLeft();
+        }
+    }
 }
 
 void DebugStrike::keyShowNavMap() {
@@ -612,9 +620,9 @@ void DebugStrike::autotestTick() {
             // flog: the player's flight-model state
             SCPlane *p = this->player_plane;
             fprintf(log, "frame %d: flog pos (%.1f %.1f %.1f) v (%.3f %.3f %.3f) a (%.3f %.3f %.3f) az %.3f el %.3f "
-                         "twist %.3f airspeed %d ae %.3f Cl %.3f on_ground %d\n",
+                         "twist %.3f roll_rate %.2f airspeed %d ae %.3f Cl %.3f on_ground %d\n",
                     this->autotest_frame, p->x, p->y, p->z, p->vx, p->vy, p->vz, p->ax, p->ay, p->az, p->azimuthf,
-                    p->elevationf, p->twist, p->airspeed, p->ae, p->Cl, (int) p->on_ground);
+                    p->elevationf, p->twist, p->roll_speed, p->airspeed, p->ae, p->Cl, (int) p->on_ground);
         } else if (cmd == "k") {
             this->keySingleTargetMode();
         } else if (cmd == "kill" && this->target != nullptr && this->target->object != nullptr) {
@@ -1342,6 +1350,11 @@ void DebugStrike::autotestTick() {
             // pull N: Down arrow (stick back) held N frames; push N: Up arrow
             this->stick_frames = std::atoi(arg.c_str());
             this->stick_dir = cmd == "pull" ? 1 : -1;
+        } else if (cmd == "roll") {
+            // roll N: Left arrow (stick left) held N frames; roll -N: Right arrow
+            int n = std::atoi(arg.c_str());
+            this->roll_frames = n < 0 ? -n : n;
+            this->roll_dir = n < 0 ? 1 : -1;
         } else if (cmd == "trace") {
             // trace N: print a DECISION line each time actor N's decision path changes
             this->decisionSelect(std::atoi(arg.c_str()));

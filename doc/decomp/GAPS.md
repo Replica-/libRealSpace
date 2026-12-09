@@ -17,6 +17,21 @@ eject timing, 13B/14B, keyboard/mouse stick input) are left out.
 
 Status: `todo`, `in progress`, `done` (with commit).
 
+**Which code is the reference (decided 2026-12-09).** GOG's STRIKE.EXE is the source of truth: it is the game the
+user owns and the one every live check runs. `strike.asm` (IDA listing of another STRIKE.EXE, MD5 31D225FC…, origin
+unrecorded; added by remileonard in efb2ad9) is kept as an annotated guide, because its names, comments and the
+struct layouts in `DATA_MODEL.md` were built on it. Going forward:
+- Start from GOG's code (`out/ghidra/strike_gog.txt`, or `scripts/decomp/dis_gog.py SEG:OFF LEN` where Ghidra left
+  bytes undecoded). Look the routine up in `strike_gog_map.tsv` first.
+- Trust `strike.asm` for logic only where the map says identical or 0.9 and above. Between 0.7 and 0.9, diff the
+  two before porting; below 0.7, unmatched, or in the AI (the most rewritten module), read GOG's code alone.
+- Struct offsets can differ between builds (the flight block: listing +71h / +75h / +4Bh / +59h are GOG +92h / +96h
+  / +50h / +5Eh): take offsets from GOG's code, not the listing.
+- Cite both names in `src/` comments (`sub_48C30`, GOG 5401:0be2), so either listing can be searched.
+- Then validate in the running original as in the workflow above.
+
+Name the two builds "GOG's build" and "the listing's build" (not "the old build": which came first is not known).
+
 ## High impact
 
 1. **Pilot level (plane +B0h) and the tenth ATRB byte (+BAh).** `done` (committed; the sweep covered 24 of 42 missions,
@@ -34,10 +49,15 @@ Status: `todo`, `in progress`, `done` (with commit).
    enemies directly, so AI missile hit rates on the player, SAM / AAA kill rates, AI gun hits on the player and
    chaff / flare effect are unmeasured. Count them in the original with the DOSBox-X bridge (`misn1a_combat.py`,
    `attack_watch.py`) and compare. `todo`
+   First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
+   150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun
+   bursts, Stern guns and two missiles). Counting hits needs a breakpoint in the aircraft hit handler sub_9D910,
+   which is GOG overlay ovr089 (file A61B0): find its runtime segment first (VROOMM stub, `strike_gog_overlays.txt`).
 3. **The AI flies on the player's flight model** (`SCJetpPlane`, SCMission.cpp:280 / 462), so these apply to every
    AI jet: roll rate (`maxRollRate()` reuses `max_turn_rate_dps`, the near-stall slowdown looks invented), the pitch
    servo's negative-alpha geometry term from sub_57C67 (set to 1), speed of sound / Mach (standard approximation),
-   thrust curve and altitude lapse (never compared). Decides turning fights and whether escorts keep up. `todo`
+   thrust curve and altitude lapse (never compared). Decides turning fights and whether escorts keep up.
+   `in progress` (status at the end of this item)
    Units match (metres, m/s; GOG_BUILD.md "Units"). The "slow MiG" (remake MISN-1A, MiG-21R#6 down to 72 m/s) is
    not a bug by itself: at full throttle in a hard turn it bled 236 -> 139 kt in about 6 s, then regained about
    8 kt/s; the original's MiGs also fall to 96-144 m/s in the same fight (level_watch.tsv). Whether the bleed and
@@ -70,8 +90,25 @@ Status: `todo`, `in progress`, `done` (with commit).
    both hold the attitude (orig 26.3 -> 27.1 deg over 13 s, remake 14.6 -> 16.7), so the climb angle after a
    short tap only reflects how far the tap rotated the nose: keyboard ramp and hold length in frames (skipped
    gap), not the flight model. Held full pull near 240 m/s: both turn 23-24 deg/s (about 10 vs 11 G).
-   Left: roll rate, the pitch servo term, Mach. Also GOG's stick controller
-   (13fc:031c, level stick authority 8/12/16) and speed controller (13fc:0740) replace SCPilot's PID loops.
+   **Roll, read live** (`scripts/dosbox_x/roll_test.py`; GOG 5401:0be2 = sub_48C30, authority 5401:2e7d =
+   sub_4AF35, same code in both builds): the remake's law was already the original's, near-stall slowdown
+   included (max rate / (flow - (stall - 5) + 1), then x speed / control speed). F-16: max 270 deg/s, roll
+   acceleration limit 540 deg/s^2, gain 1.0, in both games (remake: debugger `roll N`, `flog` logs roll_rate);
+   the original's onset is slower only by the keyboard ramp (skipped gap). Not ported, player-only or ground-only:
+   a three-state field (+75h bits 7-8, cycled by a control bit, default 1) whose value 2 cuts authority to
+   0x99/256, and the ground branch (wings levelled at bank x frame rate; the stick still rolls above 40 m/s).
+   **Fixed: the pitch servo term.** sub_57C67 is not a "geometry solution": it is the bank angle read from the
+   orientation matrix, and sub_5483F its cosine; a negative alpha is held as alpha x |cos(bank)| (sub_48862
+   loc_48967, GOG 5401:0812 the same). Read in the code of both builds, not watched live.
+   **Fixed: Mach.** GOG 1fa9 stores speed / (343 - 47 x altitude / 11000) in the cockpit state (+58h; 343.0 at
+   DS:3268), no floor above 11 km; HUD only. Read live (`mach_watch.py`): 1.117 at 7150 m, 349.9 m/s (formula
+   1.120). `done` for the flight model (thrust, mass, drag, density, pitch, roll, Mach all compared); how the AI
+   flies it moved to item 3b.
+   - 3b. **GOG's AI steers by targets, not stick.** In GOG's build the behaviours write a wanted direction,
+     speed or bank / pitch target (DS:4E6B, 4E85, 4E89, 4E8D) and one controller per tick (13fc:031c: fuzzy
+     bands, hysteresis, level stick authority 4E55 / 4E58 / 4E5B; speed 13fc:0740) moves the stick; strike.asm's
+     behaviours (ported in `SCPilot`) move the stick themselves. Porting it means porting GOG's behaviour layer
+     (1499, 1521, 1632, 167c, ovr003) with it. Decoded so far: GOG_BUILD.md, "How GOG's AI steers". `todo`
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `todo`
@@ -95,3 +132,9 @@ Status: `todo`, `in progress`, `done` (with commit).
 10. **Empty jet after an ejection** may keep thrust in the remake; the original's has none. Mostly visual. `todo`
 11. **Wingman reactions to each order** (FOLLOW, DESTROY_T, DEF_T, AC) ported from the listing but not watched in
     the running original. `todo`
+
+## Audit (decides which other items exist)
+
+12. **Ports that may follow the listing's build.** Of the 271 routine names cited in `src/`, 38 match GOG at
+    0.7 - 0.9, 18 below and 12 not at all (GOG_BUILD.md, "Files"). Check each against GOG's code and list the ones
+    whose behaviour differs as new items (as item 3b was found). `todo`

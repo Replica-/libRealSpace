@@ -118,4 +118,6 @@ public:
     void afterInput() override;
     int stick_frames{0};
     int stick_dir{0};
+    int roll_frames{0};
+    int roll_dir{0};
 };

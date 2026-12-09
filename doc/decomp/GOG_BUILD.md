@@ -5,7 +5,7 @@ one GOG ships (MD5 `E0758932…`), which is the one `run_original.ps1` and the D
 None of GOG's EXEs (STRIKE, OPTTEST, TOPTTST1, MENU) is the listing's build. Most of the game is
 the same code, but the GOG build was recompiled and parts were rewritten: same-source routines
 can differ in register use, stack frame size and code generation, the linker placed segments in
-a different order, GOG has 133 overlays where the old build has 122, and some global variables
+a different order, GOG has 133 overlays where the listing's build has 122, and some global variables
 sit at different data offsets (the data delta found for a few variables is not safe for all).
 
 Note: `SCCD -g` (the normal way to play) starts OPTTEST.EXE, the campaign front end; our test
@@ -122,7 +122,7 @@ kept at +A1h..+A3h as the base for the difficulty shift.
 2, over 6 gives 1, else 0. MISN-1A: Stern FL 15 -> 2, MiG-21R FL 6 -> 0, as read in the RAM. Over
 the campaign's pilots: the "A" aces (FL 14-15) are 2, the plain enemy files (FL 10-12) 1, the "R"
 files (FL 5-8) 0 except TWPGOONR and GOGOONR (FL 8, 1); friendlies mostly 2, TEX, GWEN and the
-SURF pilots 1. The old build (strike.asm) kept FL itself at +B0h (tests against 0Ch / 0Dh).
+SURF pilots 1. The listing's build (strike.asm) kept FL itself at +B0h (tests against 0Ch / 0Dh).
 
 **+BAh, the tenth byte, is the ejection rule** in the AI kill handler (ovr088:c9f6): 1 always bails
 out, 2 never (the 30% roll is still drawn first), anything else bails out on the 30% roll. The
@@ -138,7 +138,7 @@ the ejection rule and the 3. Debugger `atrb` prints `ej` and `level`.
 
 **Not ported yet:** GOG indexes level tables at DS:4E55 / 4E58 (bytes) and 4E5E / 4E64 (words) in
 13fc, 1499, 1521, 167c, 1797 and 17cd, and branches on level 2 in 1521:00b1 / 0ccd, 1632:035e and
-167c:0d37. The remake's AI there follows the old build's FL tests (for example aces at FL > 13).
+167c:0d37. The remake's AI there follows the listing's build's FL tests (for example aces at FL > 13).
 
 ## The level tables (read 2026-12-09)
 
@@ -198,13 +198,33 @@ instead of beaming (1521:0ccd); considers air targets past 140 deg off the nose 
 missile window beyond 2800 ft (167c:0d37).
 
 **4E55 / 4E58: stick authority.** `13fc:031c` is a fuzzy stick controller with hysteresis (states 1..6
-kept at plane +F8h / +F9h / +FAh, `FUN_13fc_025f`): `13fc:055e` banks to an angle error (bands 15, 3,
-0, -4, -16) and, while flag DS:4EA1 is set, takes the roll stick as 4E55[level] in states 1-4 and 0
-in states 5-6 (with the flag clear, a jump table at 13fc:066c picks small fixed values; not yet
-decoded); `13fc:0674`
-(bands 30, 10, 0, -11, -31) takes the pitch stick as -/+4E58[level] (states 1 / 2, else -2, +2, 0).
-They write plane control +32h / +34h. So a rookie pulls at most 8 of 16, an ace the full 16. No
-counterpart found in strike.asm; the remake's `SCPilot` steers with PID loops instead.
+kept at plane +F8h / +F9h / +FAh, `FUN_13fc_025f`): `13fc:055e` works on the pitch error 4E89 - 4E87
+(bands 15, 3, 0, -4, -16) and, while flag DS:4EA1 is set, takes the pitch stick (+32h) as 4E55[level]
+in states 1-4 and 0 in states 5-6 (with the flag clear, a jump table at 13fc:066c picks small fixed
+values; not yet decoded); `13fc:0674` works on the bank error 4E8D - 4E8B (bands 30, 10, 0, -11, -31)
+and takes the roll stick (+34h) as -/+4E58[level] (states 1 / 2, else -2, +2, 0). Control +32h is the
+pitch stick (the alpha command 5401:0812 reads it, checked live) and +34h the roll stick (the roll
+command 5401:0be2 reads it). So a rookie pulls at most 8 of 16, an ace the full 16. No counterpart
+found in strike.asm; the remake's `SCPilot` steers with PID loops instead.
+
+**How GOG's AI steers (read 2026-12-09, code only).** GOG's per-plane AI tick (1499:0222, the routine the
+call stacks pair with sub_68D4) starts with `13fc:002b`, which resets the steering targets from the
+plane's state, runs the behaviours (1499:0371 onwards), and ends with `13fc:031c` when the plane flies
+on its forces (flight block +6Dh = FFh, old +68h). The behaviours do not move the stick themselves as
+strike.asm's do (sub_702A and friends, ported in `SCPilot`): they write a wanted direction DS:4E6B/6F/73
+against the current one 4E77/7B/7F (1499:0866, 1521:0b96, ...), a wanted speed 4E85 (167c), or set
+4E89 / 4E8D directly (ovr003). `13fc:031c` then: `13fc:0217` turns the two directions into an angle
+4E8F (0499:0019) and a target 4E89 (511e:045a) when no target is pending; with 4E8F set, `13fc:0373`
+classes it in bands (> 30, > 5, >= 0, > -6, > -31, else: states 2, 4, 6, 5, 3, 1), filters the state
+through the hysteresis table `13fc:025f` (state kept at plane +FAh), then states 1-2 (large angle) run
+`13fc:043e`, a banked turn: bank target 4E8D = 50 when the pitch error 4E89 - 4E87 > 30, 140 when it
+is under -30 and |bank| 4E8B > 90, else the level byte DS:4E5B[level], negated when 4E8F < 0; `0674`
+on it; then pitch stick (+32h) = 4E55[level] when DS:4EA1 is set or the remaining bank error is under
+15. States 3-4 run `055e` and, unless the state at +F9h is 1 or 2, `04eb` (bank target 25, signed,
+pitch stick 2); states 5-6 run `055e` (which sets the bank target to 0 or 180). With no 4E8F, `055e`
+holds the pitch 4E87 -> 4E89 and `0674` the bank 4E8B -> 4E8D; `0740` holds the speed 4E85. Hysteresis `13fc:025f(state, band)`: states 0, 5, 6 take the new band; 1 keeps
+itself for bands 0, 1, 3 and goes to 3 for band 5; 2 keeps itself for 2 and 4 and goes to 4 for 6; 3 keeps
+itself for 3 and 5; 4 keeps itself for 4 and 6.
 
 ## World objects, start positions and radar range (read 2026-12-09)
 
