@@ -86,12 +86,19 @@ bool SCAIBrain::interceptDispatcher(SCMissionActors *target) {
     // 150 / 175 / 250)
     Vector3D delta = target->plane->position - owner->plane->position;
     float bearing = owner->plane->forward.AngleBetween(delta);
+    float demand;
     if (bearing < 30.0f) {
         float target_speed = target->plane->worldVelocity().Length();
         bool close = delta.Length() < owner->mission->intel.range_gun / 2.0f;
-        this->speedThrottle(close && this->pilotLevel() != 0 ? target_speed : target_speed + 100.0f);
+        demand = close && this->pilotLevel() != 0 ? target_speed : target_speed + 100.0f;
     } else {
-        this->speedThrottle(this->levelTurnSpeed());
+        demand = this->levelTurnSpeed();
+    }
+    this->speedThrottle(demand);
+    if (debug_ticks % 25 == 0) {
+        printf("AI %s#%d pursuit level=%d bearing=%.0f d=%.0f demand=%.0f speed=%.0f target_speed=%.0f\n",
+               owner->actor_name.c_str(), owner->actor_id, this->pilotLevel(), bearing, delta.Length(), demand,
+               owner->plane->worldVelocity().Length(), target->plane->worldVelocity().Length());
     }
     if (this->gunSnap(target)) {
         return true;

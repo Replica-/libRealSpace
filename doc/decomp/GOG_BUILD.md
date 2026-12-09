@@ -172,6 +172,14 @@ and ranges (RAM); the behaviours from the listing only. **Not ported:** the jink
 attack refusal (167c:0987) and the 1797 behaviour weights (no matching remake behaviours), and the
 stick authority (needs GOG's 13fc stick controller in place of `SCPilot`'s PID loops).
 
+**Watched in the running original** (`scripts/dosbox_x/level_watch.py`, MISN-1A fight, 90 s,
+`out/dosbox_x/level_watch.tsv`): MiG-21R (level 0) pursuit demand = target speed + 100 both far
+(13 800 ft: 364 -> 464) and inside 700 ft (622 ft: 222 -> 322); Stern (level 2) inside 700 ft demands
+the target's speed (373 ft: 356, 356 ft: 352); Stern's missile window passes inside 2800 ft (747, 845
+ft). As ported. Not seen in that run: the refusal beyond 2800 ft, the off-nose speed (pursuit ran with
+the target within 15 deg), evasion (no missile fired). Speeds there are 350-480 (|velocity| >> 8);
+the remake's same fight logs 70-330 for the same planes: units or flight model, see GAPS.md item 3.
+
 Uses (decoded 2026-12-09): 4E5E is a minimum height above ground in feet
 (height = DS:4E91): missile evasion stays level under 3x it (1521:0bbe); jinks dive only above it
 (167c:01ae); no attack on a lower target under it (167c:0987); 1797 behaviour weights (019f, 029d,

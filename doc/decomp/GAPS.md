@@ -38,6 +38,9 @@ Status: `todo`, `in progress`, `done` (with commit).
    AI jet: roll rate (`maxRollRate()` reuses `max_turn_rate_dps`, the near-stall slowdown looks invented), the pitch
    servo's negative-alpha geometry term from sub_57C67 (set to 1), speed of sound / Mach (standard approximation),
    thrust curve and altitude lapse (never compared). Decides turning fights and whether escorts keep up. `todo`
+   Lead: in the MISN-1A fight the original's speeds (DS:4E83, |velocity| >> 8) are 350-480 while the remake logs
+   70-330 for the same planes - first settle whether the units match, then the speeds. Also GOG's stick controller
+   (13fc:031c, level stick authority 8/12/16) and speed controller (13fc:0740) replace SCPilot's PID loops.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `todo`
