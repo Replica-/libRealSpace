@@ -325,6 +325,7 @@ void SCAIBrain::gogAttackTick(const GogGeometry &g) {
         pilot->CmdGuidance(g.rel, nose);
     }
     pilot->CmdGogSpeed(g.target_speed);
+    station_request = false;  // 167c:0ab5
     uint16_t weapon = gog.weapon;
     if (weapon == 0 || !this->gogMayFire(weapon) || (this->loadedWeaponMask() & weapon) == 0) {
         return;
@@ -341,14 +342,20 @@ void SCAIBrain::gogAttackTick(const GogGeometry &g) {
         RSEntity *missile = this->loadedMissile(weapon);
         if (missile != nullptr) {
             if (station_tracked == g.target) {
-                trigger = this->testMissileLock(missile);
+                // 167c:0bfc: 4922:10fe(slot, target) != 0, the weapon's seeker choice (a decoy too)
+                SCSimulatedObject *decoy = nullptr;
+                SCMissionActors *seen = SCPlane::SeekerChoose(missile, g.target, nullptr, owner->mission,
+                                                              owner->plane->position, owner->plane->forward,
+                                                              owner->plane->worldVelocity(), &decoy);
+                trigger = seen != nullptr || decoy != nullptr;
                 if (trigger) {
                     attack.missiles++;
                     attack.last_missile = retarget.clock;
                     last_missile_launch = retarget.clock;
                 }
             } else {
-                station_tracked = g.target;
+                // 167c:0c47: ask the station for the next lock (controls +21h); the station tick steps it
+                station_request = true;
             }
         }
     }
@@ -551,4 +558,75 @@ bool SCAIBrain::gogCombat() {
     }
     this->decide("gog : %d contre %s (%s)", pick, target->actor_name.c_str(), gog.scores);
     return true;
+}
+
+// 4922:11f9, the weapon station's lock (doc/decomp/GOG_AI_BEHAVIOURS.md "AI missile lock"), run every frame. Air
+// mode: candidates are the aircraft within the station's INFO range and cone (80000 / 90 deg, read in the original),
+// the AI's own side included (option DS:510A off). A request (controls +21h) steps the lock two distance ranks
+// (2ec2:08a0 twice: next farther, wrapping to the nearest) and never keeps the old lock; without a request the lock
+// is dropped when it leaves the range or the cone (4f54:0002).
+void SCAIBrain::stationTick() {
+    const float range = 80000.0f;
+    const float cos_cone = 0.0f;  // cos(90 deg)
+    Vector3D own = owner->plane->position;
+    Vector3D nose = owner->plane->forward;
+    auto inside = [&](SCMissionActors *actor, float &distance) {
+        if (actor == nullptr || actor == owner || actor->is_destroyed || actor->plane == nullptr ||
+            actor->object == nullptr || !actor->object->alive || (!actor->is_active && actor != owner->mission->player)) {
+            return false;
+        }
+        Vector3D rel = actor->plane->position - own;
+        distance = rel.Length();
+        if (distance <= 0.0f || distance >= range) {
+            return false;
+        }
+        rel.Normalize();
+        return rel.DotProduct(&nose) >= cos_cone;
+    };
+    float d = 0.0f;
+    if (!station_request) {
+        if (station_tracked != nullptr && !inside(station_tracked, d)) {
+            station_tracked = nullptr;
+        }
+        return;
+    }
+    // 2ec2:08a0(current, dir 1): the nearest candidate farther than current, else the nearest, else current
+    auto step = [&](SCMissionActors *current) {
+        float current_d = 0.0f;
+        if (current != nullptr && current->plane != nullptr) {
+            current_d = (current->plane->position - own).Length();
+        }
+        SCMissionActors *next = nullptr;
+        SCMissionActors *nearest = nullptr;
+        float next_d = 0.0f;
+        float nearest_d = 0.0f;
+        for (auto actor : owner->mission->actors) {
+            float ad = 0.0f;
+            if (actor == current || !inside(actor, ad)) {
+                continue;
+            }
+            if (nearest == nullptr || ad < nearest_d) {
+                nearest = actor;
+                nearest_d = ad;
+            }
+            if (ad > current_d && (next == nullptr || ad < next_d)) {
+                next = actor;
+                next_d = ad;
+            }
+        }
+        return next != nullptr ? next : (nearest != nullptr ? nearest : current);
+    };
+    // 4922:1de5: the request search
+    SCMissionActors *old = station_tracked;
+    SCMissionActors *first = step(old);
+    SCMissionActors *lock = step(first);
+    bool accepted = false;
+    for (int guard = 0; guard < 64; guard++) {
+        accepted = lock != old;  // 510A off: any candidate, never the old lock
+        if (accepted || lock == first) {
+            break;
+        }
+        lock = step(lock);
+    }
+    station_tracked = accepted ? lock : old;
 }

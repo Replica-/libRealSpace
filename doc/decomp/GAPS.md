@@ -83,7 +83,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    - 2b. **AI missile lock time.** The original's STERN carries IR missiles armed through a 4 s attack window
      without launching (GOG_BUILD "Who hits whom"); the remake's launches on the tick after its lock request. GOG's
      attack only launches once the weapon station reports the lock (167c:0a8a); the station's tick (4922:1dd1 on,
-     state +13h: 0 / 1 / 2, request controls +21h / +22h) decides how long that takes. `todo`
+     state +13h: 0 / 1 / 2, request controls +21h / +22h) decides how long that takes.
+     `in progress` (2026-12-10): decoded (GOG_AI_BEHAVIOURS.md "AI missile lock"): a request steps the lock two
+     distance ranks through every aircraft in the station's range / cone (2ec2:08a0 twice), the old lock never kept;
+     no request: dropped outside range / cone. Read live in MISN-1A: options DS:510A = 0 (own side lockable), 510D =
+     0, 5113 = 0; station range 80000, cone 90 (INFO, player and STERN). Ported as `SCAIBrain::stationTick` with
+     the attack's request (167c:0ab5 / 0c47) and the launch on any seeker choice (4922:10fe != 0). MISN-2A
+     unchanged. MISN-1A: STERN's lock cycles over MiG-21R / C-130 / player and still reaches the MiG, two
+     Sidewinders launched (original none). Left: why the original's does not lock (frame order of the station tick
+     against the think, candidate set incl. missiles, flight +96h bit 5): trace station +0Dh live during STERN's
+     attack window.
    Left: a low-level AAA pass (1900 m hits the ground there).
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun

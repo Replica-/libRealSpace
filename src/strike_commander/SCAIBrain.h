@@ -286,6 +286,8 @@ protected:
     uint16_t last_fired_weapon{0};               // entite+0x10D
     int last_fire_second{-100};                  // entite+0x109, -100 at the pilot's reset like +156h
     SCMissionActors *station_tracked{nullptr};   // point d'emport engage +0x0D : objet suivi
+    bool station_request{false};                 // GOG controls +21h: the AI asks the station for the next lock
+    void stationTick();
     bool selector_ran{false};                    // bit 2 de +0x28B
     bool escort_leader_free{false};              // bit 1 de +0x28B : pose par l'ailier, leader non engage
     SCMissionActors *engage_target{nullptr};     // entite+0x285

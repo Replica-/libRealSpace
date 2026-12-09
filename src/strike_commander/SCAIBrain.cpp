@@ -74,6 +74,10 @@ void SCAIBrain::tick() {
         this->decide("pilote ejecte : abandon");
         this->abandonBehavior();
     }
+    // GOG 488d:0016 runs the station tick (4922:11f9) in every aircraft's update
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr && !owner->plane->ejected) {
+        this->stationTick();
+    }
     just_hit = false;
     escort_leader_free = false;
 }

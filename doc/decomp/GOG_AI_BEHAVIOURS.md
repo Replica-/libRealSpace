@@ -340,3 +340,105 @@ What this means in a fight (reading, not measured):
 - **13fc:0217** (how the wanted direction becomes 4E8F / 4E89) is GOG_BUILD's reading, not re-checked here; in
   particular whether a behaviour's 4E8F is kept when 4E6B also differs from 4E77.
 - Think rate: 1499:0222 is called per frame (GOG_BUILD); durations here are in game seconds via DS:322F.
+
+## AI missile lock (station tick)
+
+Read 2026-12-10 from the disassembly (`dis_gog.py`) and Ghidra's decompiler (FUN_4922_11f9, FUN_2ec2_08a0,
+FUN_4f54_0002); not checked in the running game. Far calls inside 4922 are image segments + 1000h (`lcall 0x1ec2,
+0x8a0` = 2ec2:08a0, `0x34df:0235` = 44df:0235 pointer store, `0x3f54` = 4f54).
+
+**Entry and caller.** The station tick is **4922:11f9(station far, controls far)** (ends 4922:231e). Its only
+caller is **488d:0016(aircraft)**, the aircraft object update: after 4772:0dbd it calls it with aircraft+5Ah
+(station) and aircraft+55h -> vtable +8 (the pilot's controls block, the same block as pilot+07h) (488d:002b-005b).
+So every plane with a station, AI or player, runs it once per object update (per frame; guess: the AI think and the
+object update run in the same frame, order not checked). Pilot+D4 is the same station object: the attack tick reads
++D4 -> +0Dh (167c:0bbd) and 11f9 writes [station]+0Dh.
+
+**Station fields used.** +06 current weapon index, +09 owner world object (near; its +50 = side, +12 = position),
++0B "seeker agrees with the lock" flag, **+0D lock (near object)**, +0F the other mode's lock, +13 lock mode,
++14 slot array (12h bytes each), +18 current slot (far; slot+0 = weapon model, model +4B mask, +4E lock mode,
++4F guidance type, +50 range dword, +54 cone word), **+3E lock range (dword, world units), +42 lock cone (word,
+degrees)**. +3E/+42 are 20000 / 60 by default (4be1:0e2x) and overwritten from an `INFO` chunk, dword then word
+(4be1:123e, 4be1:1262-127c; which file the chunk is in was not traced).
+
+**Mode +13 = model +4E, not "IR".** Weapon selection (4922:231f, 2540-25ef; called from the tick at 4922:1576 on controls +1D) sets +13 = 1 when the new weapon's
++4E is 1 and +13 = 2 when it is 2, swapping +0D with +0F (one lock kept per mode). Mode 1 = air (candidates whose
+info +11 == 1, range/cone from station +3E/+42); mode 2 = ground (info +11 == 2, range/cone from model +50/+54).
+An IR air-to-air missile is mode 1: **it locks with the station's radar range and cone, not the missile's.**
+Selecting a weapon whose +4E differs from the lock's info +11 drops the lock (4922:155x-1600).
+
+**Tick order (lock part).**
+1. controls +23 (unlock) -> lock = 0 (1aed-1b08).
+2. 1b0b-1d90: auto-lock, **player only** (owner == DS:5092, option DS:5113 set, no lock): same search as below with
+   step direction 1. Never runs for an AI.
+3. 1d93: if the current model is unguided (+4F == 0) and not the gun (+4B != 800h) -> 209a.
+4. 1dd1: if controls +21 == 0 and +22 == 0 -> 209a (hold). Else the **request search** (1de5-2097), then 22a4.
+   The hold check is skipped on every tick that has a request.
+5. 209a **hold**: if lock != 0 and not 4f54:0002(lock, owner pos, owner matrix +0Ch, +3E, +42) (and not the player
+   with DS:0818 set) -> lock = 0 (20a7-2104). 4f54:0002 is true when 0 < distance <= +3E and (option DS:510D set or
+   dot(unit(rel), owner forward) >= cos(+42)) (4f54:0002-00f0).
+6. 22a4: +0B = (4922:10fe(current slot, lock) == lock). 4922:10fe(slot, obj) runs the weapon's seeker choice
+   4f54:037d (signature 0D2h, decoys, player weight; the code the remake's `SeekerChoose` ports) and returns the
+   object it would take, or 0.
+
+**Candidate choice 2ec2:08a0(list DS:5713, owner, current, range dword, cone word, mode, dir)** (returns an object):
+- Iterates the whole list with 2ec2:05c3. Skips: no info (vtable +0 returns 0), the owner, `current`, info +11 !=
+  mode, distance >= range << 8 (5415:027a length of the int32 24.8 difference, 0a17-0a52), and unless cone == 180,
+  dot(unit(rel), owner matrix row at vtable+3C +0Ch) < cos(cone) (60b1:0055 on cone << 8, 511e:01d4; 0a55-0a90).
+  **No side, class, aspect or signature test here.**
+- Keeps: nearest (bp-4), "farthest" (bp-0E, updated only when the object was not a new nearest, 0a93-0ad8), and
+  the step candidate (bp-2). With dcur = distance of `current` (0 if none): dir != 0 -> the candidate with the
+  smallest d > dcur (0aef-0b0d); dir == 0 -> the largest d < dcur (0b0f-0b29).
+- Returns: the step candidate; else (wrap) dir != 0 -> the nearest, dir == 0 -> the "farthest"; else `current`
+  (0b4c-0b81). So it is **a cycle through candidates ordered by distance** (dir 1 = next farther, wrapping to the
+  nearest), not list order, and never returns 0 when `current` != 0.
+
+**Request search (1de5-2097).** dir = controls +21 (so +21 = next farther, +22 alone = next nearer).
+`old = lock; lock = 0; first = 0`; loop:
+- mode 0: lock = 0, accept (1e2d-1e45). Mode 1/2: `lock = 08a0(first ? lock : old)`; **if first == 0:
+  first = lock; lock = 08a0(lock)** (1e48-1eef / 1f65-202a). The first pass steps twice.
+- accept test (1ef2-1f52 mode 1, 202d-204d mode 2): accepted if lock == 0, or option **DS:510A == 0**, or lock's
+  side (+50) != owner's side and (mode 1 only) not [aircraft (vtable +34 == 6) whose flight block +96 bit 5 is set].
+- **lock == old -> not accepted** (1f56-1f62, 2051-205a).
+- repeat while not accepted and lock != first (205e-2070). Not accepted after a full cycle -> lock = old (207f-2094).
+
+Result for one request, candidates c1..cn by distance, old = ck (k = 0 for no lock): the new lock is the first
+acceptable candidate in the order c(k+2), c(k+3), ..., c(k+1) (mod n), skipping old. **Each request moves the
+lock two ranks**, the next-farther candidate c(k+1) is tried last. n = 1 or 2 work in one or two requests; for
+n >= 3 (all acceptable) the new lock is exactly c(k+2).
+
+DS:510A is a game option (it costs 2% of the score multiplier at 5c6a:3670, so it is one of the "easy" ones; name a
+guess: hostile-only targeting). **With it off, own-side planes are accepted too.** Flight +96 bit 5: meaning unknown.
+
+**Why STERN can go 4 s without a lock.** The AI never locks by itself: only the attack tick asks (+21 = 1 at
+167c:0c47, when may-fire, the station accepts the weapon, +1E > 0 and lock != target), and +21 is cleared only at
+the start of the attack tick (167c:0ab5) and by the pilot loader (1bbe). While +21 is 1 the station steps two
+ranks per frame through **every air object in 20000 units / 60 deg of the nose** (MiG-21 wingmen included when
+510A is off; missiles if their info +11 is 1, not checked). The lock reaches the target only if the target's
+distance rank has the right parity: from no lock it goes c2, c4, ...; with an even n >= 4 the odd ranks,
+**including the nearest (usually the attack's target), are never reached** until the distance order changes.
+With n odd the target is reached within n frames. Once lock == target the attack stops asking, the hold check runs
+and keeps it while the target stays within +3E / +42. So in a fight with several planes in front of STERN the lock
+lands on the player at moments set by how the distance order shuffles: within a frame or two, or not within the
+4 s window. (Inference from the code; not measured.) Also, while TH's launch gap (30 s for STERN, TH 2) is
+running, the attack makes no request and the lock stays where the last request left it, possibly on a wingman.
+Then if lock == target: **4922:10fe(slot, target) != 0** fires (167c:0bfc-0c07): any seeker choice, a decoy
+included (guess from the != 0 test), triggers the launch.
+
+**Remake today.** `SCAIGogCombat.cpp` (attack tick, ~l. 335): first tick `station_tracked = g.target` (the lock is
+taken at once), next tick `testMissileLock` -> `SCPlane::seekerSelect` -> `SCPlane::SeekerChoose(weapon, target)`
+with the missile's `target_range` / `tracking_cone` and launches only if it returns the target. That is GOG's
+4922:10fe step; the station lock search (08a0 cycle, radar range/cone, side test, double step) is missing, so the
+remake's STERN always has its lock one tick after asking.
+
+**Proposal.**
+1. Give `SCPlane` a station lock (`station_lock`, `station_lock_request`) and run a `stationTick()` once per plane
+   update after the AI think. With a request: build the candidate list (actors with target_type air, not self,
+   0 < d < radar range, angle to the nose <= radar cone; radar range/cone = the plane's INFO values, default
+   20000 / 60), sort by distance, and apply the request search above literally (two steps from the old lock, side
+   test only if the 510A option is on, reject the old lock, restore the old lock after a full cycle). Without a
+   request: drop the lock when it leaves range or cone (4f54:0002).
+2. Attack tick: set the request when `station_lock != target` (keep it set until the next attack tick clears it,
+   as GOG); fire when `station_lock == target` and `SeekerChoose(...)` returns non-null (decoy included), instead
+   of `station_tracked` + `testMissileLock` == target.
+3. Decide 510A for the remake (GOG's default option values were not read: check DS:510A in a live MISN-1A).
