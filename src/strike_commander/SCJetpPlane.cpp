@@ -271,9 +271,11 @@ void SCJetpPlane::computeDrag() {
         if (fabsf(forwardSpeed) < 1.0f) {
             groundTerm *= forwardSpeed;
         }
-        // sub_48400 adds the raw 24.8 fields jdyn+3Fh (+43h with the speed brake) to the 24.8 drag magnitude
-        // (<< 8, times the speed below 1 m/s, >> 8): the term is ground_moment newtons, not 256 times that
-        this->drag_force += groundTerm;
+        // sub_48400 adds the raw 24.8 fields jdyn+3Fh (+43h with the speed brake) to the drag magnitude, which the
+        // force sum keeps in units of 256 N: read in the running original (GOG 5401:078C, MISN-1A F-16 at full
+        // throttle on the runway) the drag vector is 34.1 units = 8.7 kN against a thrust of 544.7 units =
+        // 139.4 kN, so the rolling drag is ground_moment * 256 newtons
+        this->drag_force += groundTerm * 256.0f;
     }
 
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
