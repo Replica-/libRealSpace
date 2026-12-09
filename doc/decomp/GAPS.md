@@ -53,8 +53,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    crash): in the original nobody is hit in 150-240 s of the fight, three runs; STERN gets within about 1 km of one
    MiG for 8 s, lets one missile window lapse, fires two 3-frame bursts and loses it. In the remake STERN closes to
    under 400 m and kills two or three MiGs within 100 s (GOG_BUILD.md, "Who hits whom"). The hit test is the
-   original's; the gap is pursuit, so it belongs to 3b. Left: AI missiles and guns on the player, SAM / AAA, chaff
-   / flares, in missions where they happen (2A, a SAM mission).
+   original's; the gap is pursuit, so it belongs to 3b. **MISN-2A:** both games shoot the hands-off player down
+   about 46-60 s after the first autopilot, after four hits (original: three gun rounds and probably one missile;
+   remake: four gun rounds, its missile missed). Left: SAM / AAA and chaff / flares. MISN-8A (SA-2 sites) does not
+   fly in the debugger autotest: the player stays at its start position with `takeoff`.
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun
    bursts, Stern guns and two missiles). Counting hits needs a breakpoint in the aircraft hit handler sub_9D910,

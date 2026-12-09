@@ -303,6 +303,19 @@ The remake debugger's autotest `objects` and `areas` commands print the remake's
   launches a Sidewinder: two or three MiGs dead within about 100 s in both runs.
 - The gun hit test itself is the original's (part test, `GunSimulatedObject::partTest`); the difference is how
   close STERN gets and stays. That is GOG's steering by targets (GAPS item 3b), not the weapons.
+- `hit_watch.py` must run to the caller's return point after each stop: once the overlay is in, the manager runs
+  the stub entry again for the same call (a first version logged one hit 280 times and froze the game).
+
+**MISN-2A, same inputs** (`out/dosbox_x/hits_2a.log`; remake `sam2a.txt`, same as above with four autopilots):
+- Original: an aircraft (DS:9F06) flies into the ground at frame 2059. The player (DS:A68C) is hit at frames 2545,
+  2585 (partner vtable 2842, last argument 1), 2586 and 2638 (vtable 2E66, argument 0), and is killed at 2638,
+  about 46 s after the first autopilot. Later hits land on the wreck. 2E66 is the gun round (the listing's TRCR
+  vtable 31A6h, same layout); 2842, with argument 1 (a blast), is probably the enemy's missile.
+- Remake: TWPGOON#12 and TWPGOONR#13 attack. TWPGOONR fires one missile at the player, which misses, then
+  TWPGOON#12's 6-frame burst hits the left wing four times (19 each) and the player is down 50-60 s after the
+  first autopilot.
+- So the time to be shot down and the number of hits agree; one missile hit (original) against one miss (remake),
+  too few to compare missile hit rates.
 
 ## Regenerating
 
