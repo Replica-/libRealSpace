@@ -26,8 +26,10 @@ Status: `todo`, `in progress`, `done` (with commit).
    - 1b. **GOG's level-indexed tables** (DS:4E55 / 4E58 bytes, 4E5E / 4E64 words) used by AI routines 13fc, 1499,
      1521, 167c, 1797, 17cd, and the level-2 branches at 1521:00b1 / 0ccd, 1632:035e, 167c:0d37. The tables are
      zero in the EXE image (filled at run time): read them from the original's RAM. The remake still uses the old
-     build's FL tests there (for example aces at FL > 13). `in progress`: values read in the original's RAM and
-     every use decoded (GOG_BUILD.md, "The level tables"); code not ported yet.
+     build's FL tests there (for example aces at FL > 13). `done` for ranges, missile reaction / evasion,
+     target cutoff, ace missile range, formation floor and pursuit speed (GOG_BUILD.md, "The level tables"); MISN-1A
+     unchanged. Left: jink, attack refusal and 1797 weights (behaviours the remake lacks); the stick authority
+     (4E55 / 4E58), which needs GOG's 13fc stick controller - see item 3.
 2. **Enemy lethality never measured.** `campaign_check` keeps the player alive, never fires missiles and destroys
    enemies directly, so AI missile hit rates on the player, SAM / AAA kill rates, AI gun hits on the player and
    chaff / flare effect are unmeasured. Count them in the original with the DOSBox-X bridge (`misn1a_combat.py`,

@@ -161,7 +161,18 @@ INTEL ranges in `RSIntel`'s order (gun, medium, far, close, long, ground, unknow
 INTEL.IFF that the remake reads, two differ: gun 1400 (CD 1800) and the last, a height limit for two
 1797 behaviours, 8333 (CD 25000). 4E5B is written by the loader only, never read.
 
-Other uses (decoded 2026-12-09, not ported yet): 4E5E is a minimum height above ground in feet
+**Ported (2026-12-09):** the seven ranges as GOG's built-in values (`SCMission`, when INTEL is not
+VERS 6); `SCAIBrain::levelFloor` / `levelTurnSpeed`; missile reaction by level while busy (1521:0092);
+the evasion's low test, level-2 dive and speed 300, beam keeping the missile's height (1521:0b05,
+1499:011c); the 140 deg target cutoff below level 2 (1632:035e); no missile beyond 2800 ft for a
+level-2 shooter (167c:0d22, attack object +0Dh is the shooter: `attack_watch.py`); the formation
+slot floor (17cd:108f); the pursuit speed (167c:0791: target within 30 deg -> its speed + 100, the
+speed itself inside 700 ft unless level 0; else 4E64). Checked against the original: the table values
+and ranges (RAM); the behaviours from the listing only. **Not ported:** the jink (167c:01ae), the
+attack refusal (167c:0987) and the 1797 behaviour weights (no matching remake behaviours), and the
+stick authority (needs GOG's 13fc stick controller in place of `SCPilot`'s PID loops).
+
+Uses (decoded 2026-12-09): 4E5E is a minimum height above ground in feet
 (height = DS:4E91): missile evasion stays level under 3x it (1521:0bbe); jinks dive only above it
 (167c:01ae); no attack on a lower target under it (167c:0987); 1797 behaviour weights (019f, 029d,
 031d at 2x); formation slot height floor when leader + offset < 500 (17cd:108f). 4E64 is the speed

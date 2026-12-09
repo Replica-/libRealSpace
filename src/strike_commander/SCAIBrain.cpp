@@ -135,13 +135,17 @@ void SCAIBrain::topLevelThink() {
         }
     }
     // 4. reactions prioritaires : esquive de missile (+0x281 pose, aucun comportement, niveau 2), entree en combat contre un attaquant
+    // GOG 1521:0092: a pilot with no behaviour running evades; a level-2 pilot evades even while busy; a busy level-0
+    // pilot does nothing; the others only drop decoys (1521:0aa4)
     if (missile_threat != nullptr) {
-        if (!this->behaviorRunning() && reaction_level == REACT_MISSILE) {
+        bool busy = this->behaviorRunning();
+        int level = this->pilotLevel();
+        if ((!busy || level == 2) && reaction_level == REACT_MISSILE) {
             if (this->reactToMissile()) {
                 this->decide("esquive de missile");
                 return;
             }
-        } else {
+        } else if (!(busy && level == 0)) {
             this->missileCountermeasures();
         }
     }
@@ -1276,7 +1280,10 @@ bool SCAIBrain::acquireBestThreat(bool allow_new_target) {
         if (actor->object->entity->entity_type == EntityType::jet) {
             air_candidates++;
             // loc_3623 : avion candidat seulement si ma classe >= 6 et son pilote non ejecte
-            if (actor->plane != nullptr && this->canTargetAircraft() && !actor->plane->ejected) {
+            // GOG 1632:035e: a pilot below level 2 ignores an aircraft more than 140 deg off his nose (flag +161h, which
+            // lifts this, is clear in nearly every state and is not modelled)
+            bool out_of_view = this->pilotLevel() != 2 && owner->plane->forward.AngleBetween(delta) > 140.0f;
+            if (actor->plane != nullptr && this->canTargetAircraft() && !actor->plane->ejected && !out_of_view) {
                 ThreatScore score = this->scoreAirCandidate(actor, delta);
                 bool accepted = this->skillCheck(owner->profile->ai.atrb.FL, score.aptitude);
                 int total = weight_a * score.a + weight_b * score.b;
@@ -1380,6 +1387,18 @@ bool SCAIBrain::aaRoll() {
 int SCAIBrain::pilotLevel() {
     int flying = owner->profile->ai.atrb.FL;
     return flying > 12 ? 2 : (flying > 6 ? 1 : 0);
+}
+
+// GOG's INTL loader (FUN_a000_068f) keeps its built-in tables, as the CD's INTEL.IFF is not VERS 6; read in the
+// original's RAM (MISN-1A): DS:4E5E = 1000 / 660 / 400, DS:4E64 = 150 / 175 / 250 by pilot level
+float SCAIBrain::levelFloor() {
+    static const float floors[3] = {1000.0f, 660.0f, 400.0f};
+    return floors[this->pilotLevel()];
+}
+
+float SCAIBrain::levelTurnSpeed() {
+    static const float speeds[3] = {150.0f, 175.0f, 250.0f};
+    return speeds[this->pilotLevel()];
 }
 
 // GOG 176FA: may the attack window fire again? By TH (plane +B2h): the gun's thinks per window, or the time a
@@ -1905,7 +1924,9 @@ bool SCAIBrain::behaviorSelector() {
         }
     } else if (weapon_mask != 0) {
         this->selected_mask = weapon_mask;  // loc_8ECE: sub_6F3B selects the missile station
-        if (this->attackMayFire(false)) {
+        // GOG 167c:0d22: a level-2 pilot gets no missile window beyond twice the gun range (2800 ft)
+        bool ace_too_far = this->pilotLevel() == 2 && direction.Length() > 2.0f * owner->mission->intel.range_gun;
+        if (!ace_too_far && this->attackMayFire(false)) {
             // AI_FireWeaponTrigger : point d'emport compatible engage
             RSEntity *missile = this->loadedMissile(weapon_mask);
             if (missile != nullptr) {
@@ -2290,11 +2311,28 @@ bool SCAIBrain::reactToMissile() {
     if (band == 0) {
         return false;
     }
+    // GOG 1521:0b05. "Low" is a height above the ground under three times the pilot level's floor (1521:0bbe); a low
+    // pilot evades level. The escape is the missile's direction turned 90 deg in the horizontal plane (1499:011c,
+    // keeping its vertical part) and away from the tail, or straight away from it in the far band; speed demand 300.
     Vector3D own_position = owner->plane->position;
     Vector3D missile_position = {missile_threat->x, missile_threat->y, missile_threat->z};
     Vector3D to_missile = missile_position - own_position;
-    float floor = this->floorAltitude();
-    to_missile.y = own_position.y <= floor ? 2.0f * floor - own_position.y : floor - own_position.y;
+    bool low = own_position.y - owner->plane->groundlevel < 3.0f * this->levelFloor();
+    if (band == 1 && !low && this->pilotLevel() == 2) {
+        // 1521:0ccd: a level-2 pilot dives from a close missile: pitch demand -45 deg, speed demand 0, throttle cut
+        this->missileCountermeasures();
+        Vector3D dive = {owner->plane->forward.x, 0.0f, owner->plane->forward.z};
+        float horizontal = dive.Length();
+        dive = horizontal > 0.0f ? dive * (1.0f / horizontal) : Vector3D{0.0f, 0.0f, 1.0f};
+        dive.y = -1.0f;
+        owner->pilot->BeginManual();
+        owner->pilot->CmdGuidance(dive);
+        this->speedThrottle(0.0f);
+        if (debug_ticks % 25 == 0) {
+            printf("AI %s#%d evade dive missile_d=%.0f\n", owner->actor_name.c_str(), owner->actor_id, to_missile.Length());
+        }
+        return true;
+    }
     Vector3D escape = -to_missile;
     if (band != 3) {
         SCMissionActors *player = this->playerActor();
@@ -2303,17 +2341,19 @@ bool SCAIBrain::reactToMissile() {
             complained_missile = missile_threat;
         }
         this->missileCountermeasures();
-        escape = {to_missile.z, 0.0f, -to_missile.x};
+        escape = {to_missile.z, to_missile.y, -to_missile.x};
         Vector3D forward_horizontal = {owner->plane->forward.x, 0.0f, owner->plane->forward.z};
         if (escape.DotProduct(&forward_horizontal) < 0.0f) {
-            escape = -escape;
+            escape.x = -escape.x;
+            escape.z = -escape.z;
         }
-        escape.y = band == 1 ? 0.0f : to_missile.y;
+    }
+    if (low) {
+        escape.y = 0.0f;
     }
     owner->pilot->BeginManual();
-    bool aligned = owner->pilot->CmdGuidance(escape);
-    JDYN *jdyn = owner->object->entity->jdyn;
-    this->speedThrottle(aligned ? (float) jdyn->ai_speed_max : (float) jdyn->ai_speed_cruise);
+    owner->pilot->CmdGuidance(escape);
+    this->speedThrottle(300.0f);
     if (debug_ticks % 25 == 0) {
         printf("AI %s#%d evade band=%d missile_d=%.0f\n", owner->actor_name.c_str(), owner->actor_id, band, (missile_position - own_position).Length());
     }
@@ -2677,8 +2717,9 @@ Vector3D SCAIBrain::formationSlot(SCMissionActors *leader) {
     }
     Vector3D offset = side * lateral + nose * slot.y + up * slot.z;
     float leader_height = lead->y - owner->mission->aiGroundHeight(lead->position);
+    // GOG 17cd:108f: under 500 ft the slot height becomes the wingman's level floor (DS:4E5E: 1000 / 660 / 400)
     if (leader_height + offset.y < 500.0f) {
-        offset.y = 500.0f;
+        offset.y = this->levelFloor();
     }
     return offset;
 }

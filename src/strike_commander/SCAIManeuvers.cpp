@@ -81,7 +81,18 @@ bool SCAIBrain::gunSnap(SCMissionActors *target, bool *in_cone) {
 
 // AI_InterceptDispatcher_6F5C
 bool SCAIBrain::interceptDispatcher(SCMissionActors *target) {
-    this->interceptSpeed(target, owner->mission->intel.range_gun / 4.0f);
+    // GOG pursuit think (167c:0791): target within 30 deg of the nose -> its speed (DS:4E37) plus 100, except inside
+    // half the gun range (700 ft) where a pilot above level 0 matches it; otherwise the level's turn speed (DS:4E64:
+    // 150 / 175 / 250)
+    Vector3D delta = target->plane->position - owner->plane->position;
+    float bearing = owner->plane->forward.AngleBetween(delta);
+    if (bearing < 30.0f) {
+        float target_speed = target->plane->worldVelocity().Length();
+        bool close = delta.Length() < owner->mission->intel.range_gun / 2.0f;
+        this->speedThrottle(close && this->pilotLevel() != 0 ? target_speed : target_speed + 100.0f);
+    } else {
+        this->speedThrottle(this->levelTurnSpeed());
+    }
     if (this->gunSnap(target)) {
         return true;
     }

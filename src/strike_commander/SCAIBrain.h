@@ -310,6 +310,10 @@ protected:
     bool aaRoll();
     // plane +B0h (GOG): 0..2 from FL (over 12: 2, over 6: 1); gates the gun snap
     int pilotLevel();
+    // GOG DS:4E5E[level] (built-in, read in the original's RAM): the pilot's minimum height above ground, in feet
+    float levelFloor();
+    // GOG DS:4E64[level]: speed demand while jinking or with the target 30 deg or more off the nose
+    float levelTurnSpeed();
     bool attackMayFire(bool gun);
     uint16_t loadedWeaponMask();
     uint16_t selectWeaponMask();

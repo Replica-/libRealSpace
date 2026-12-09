@@ -365,6 +365,18 @@ void SCMission::loadMission() {
     if (intel_tre != nullptr) {
         this->intel.InitFromRAM(intel_tre->data, intel_tre->size);
     }
+    // GOG's INTL loader (FUN_a000_068f) reads NUMS only from a VERS 6 file; the CD's INTEL.IFF is VERS 2, so GOG
+    // always runs on its built-in ranges (DS:4E39..4E51, read in the original's RAM). Two differ from the CD file:
+    // the gun range (1400, file 1800) and the height limit of two behaviours (8333, file 25000).
+    if (this->intel.version != 6) {
+        this->intel.range_gun = 1400.0f;
+        this->intel.range_medium = 4000;
+        this->intel.range_far = 45000;
+        this->intel.range_close = 1800;
+        this->intel.range_long = 17700;
+        this->intel.range_ground = 5000;
+        this->intel.unknown_range = 8333;
+    }
 
 
     std::string area_filename = Assets.mission_root_path+this->mission->mission_data.world_filename + ".IFF";
