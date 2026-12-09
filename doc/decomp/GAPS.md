@@ -71,9 +71,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    down; the remake's launch ten from 8-10 km, eight of them with the player over 40 deg off the nose (lost at
    once), the rest close to 1704 m (with `SC_MISS_FLOAT` one hits and kills). The missiles of both games fly level
    near their launch height; the gap is where and when the AI fires (3b), rechecked with 3b's air combat: the remake's attackers now launch from 2.8-3.3 km behind and shoot the player down (item 3b).
-   Left: chaff / flares (needs missiles that reach the player: after 3b), a low-level AAA pass (1900 m hits the
-   ground there), and
-   how the port changes air-to-air missile hits (to check against the original).
+   **Chaff / flares (2026-12-10, code):** a missile fired at an AI aircraft is registered in its pilot's +1ECh at
+   launch (4fbb, 44df:0235), with no detection roll; the remake's AI only saw it through acquireBestThreat's FL roll,
+   and after 3b not at all (no MiG ever dropped a decoy). Now registered every tick from the actor's incoming
+   missile. The drop, 1521:0a02: fewer than 20 decoys out (DS:3249) and the FL roll 1521:0833 (1521:0922 always
+   passes; the listing's weapon-recovery delay is gone); chaff for a radar missile (700h), else flares. When: the
+   evade 1521:0b05 drops every think in band 1 and on the fast window in band 2 (1521:0c46); a busy pilot above level
+   0, or an idle one not evading, on the fast window (1521:00d5). Remake MISN-1A: STERN's two Sidewinders both go to
+   MiG#5's flares (13 dropped). The original's MISN-1A has no decoy decision at all (`scripts/dosbox_x/decoy_watch.py`
+   on 1521:0a86 / 0a95, 240 s): its STERN never launches. That is item 2b.
+   - 2b. **AI missile lock time.** The original's STERN carries IR missiles armed through a 4 s attack window
+     without launching (GOG_BUILD "Who hits whom"); the remake's launches on the tick after its lock request. GOG's
+     attack only launches once the weapon station reports the lock (167c:0a8a); the station's tick (4922:1dd1 on,
+     state +13h: 0 / 1 / 2, request controls +21h / +22h) decides how long that takes. `todo`
+   Left: a low-level AAA pass (1900 m hits the ground there).
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun
    bursts, Stern guns and two missiles). Counting hits needs a breakpoint in the aircraft hit handler sub_9D910,

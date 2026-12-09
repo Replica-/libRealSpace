@@ -50,6 +50,17 @@ void SCAIBrain::tick() {
     owner->pilot->ClearGuidance();
     selector_ran = false;
     this->updateTimers();
+    // GOG 4fbb (missile launch): a missile fired at an AI aircraft is stored at once in its pilot's +1ECh (44df:0235),
+    // with no detection roll; the listing's build let acquireBestThreat find it with an FL roll
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr && missile_threat == nullptr) {
+        SCSimulatedObject *missile = owner->weapon_shooted_at_me;
+        if (missile != nullptr && missile->alive && missile->target == owner && missile->obj != nullptr &&
+            missile->obj->entity_type == EntityType::missiles) {
+            missile_threat = missile;
+            reaction_level = REACT_MISSILE;
+            printf("AI %s#%d missile threat %s\n", owner->actor_name.c_str(), owner->actor_id, missile->obj->name.c_str());
+        }
+    }
     // (aircraft placed in flight once had a calibrated 4 s "pause" here: GOG's stick controller, SCPilot::gogSteer,
     // gives the measured roll to the level's bank, the held bank and the rising nose by itself)
     if (!owner->plane->ejected) {
@@ -136,7 +147,8 @@ void SCAIBrain::topLevelThink() {
                 this->decide("esquive de missile");
                 return;
             }
-        } else if (!(busy && level == 0)) {
+        } else if (!(busy && level == 0) && retarget.fastWindow()) {
+            // 1521:00d5: decoys (1521:0aa4) only when the fast window opens
             this->missileCountermeasures();
         }
     }
@@ -2361,7 +2373,10 @@ bool SCAIBrain::reactToMissile() {
             this->say(0x0E);
             complained_missile = missile_threat;
         }
-        this->missileCountermeasures();
+        // 1521:0c46: band 1 drops every think, band 2 only when the fast window opens (1521:10d8)
+        if (band == 1 || retarget.fastWindow()) {
+            this->missileCountermeasures();
+        }
         escape = {to_missile.z, to_missile.y, -to_missile.x};
         Vector3D forward_horizontal = {owner->plane->forward.x, 0.0f, owner->plane->forward.z};
         if (escape.DotProduct(&forward_horizontal) < 0.0f) {
@@ -2390,7 +2405,8 @@ void SCAIBrain::missileCountermeasures() {
         missile_threat = nullptr;
         return;
     }
-    last_fired_weapon = 0;
+    // GOG 1521:0a02: under 20 decoys out (DS:3249) and the FL roll 1521:0833; 1521:0922, which the listing's
+    // weapon-recovery delay stood in for, always passes. Chaff against a radar missile (mask 700h), else flares.
     int active_decoys = 0;
     for (auto actor : owner->mission->actors) {
         if (actor->plane == nullptr) {
@@ -2402,14 +2418,14 @@ void SCAIBrain::missileCountermeasures() {
             }
         }
     }
-    if (active_decoys < 20 && this->skillCheck(owner->profile->ai.atrb.FL, 0) && !this->weaponRecoveryBusy()) {
+    if (active_decoys < 20 && this->skillCheck(owner->profile->ai.atrb.FL, 0)) {
         int weapon_id = missile_threat->obj->wdat->weapon_id;
         int missile_mask = weapon_id >= 1 ? (1 << (weapon_id - 1)) : 0;
         bool chaff = (missile_mask & 0x700) != 0;
         owner->plane->DeployCountermeasure(chaff);
+        printf("AI %s#%d decoy %s t=%.2f\n", owner->actor_name.c_str(), owner->actor_id, chaff ? "chaff" : "flare", retarget.clock);
         this->decide(chaff ? "leurre : paillettes" : "leurre : fusees");
     }
-    last_fire_second = (int) floorf(retarget.clock);
 }
 
 void SCAIBrain::computeAttitudeError(Vector3D direction, float &heading_error, float &pitch_error) {
