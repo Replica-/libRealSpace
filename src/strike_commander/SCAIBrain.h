@@ -296,7 +296,21 @@ protected:
     bool escort_leader_free{false};              // bit 1 de +0x28B : pose par l'ailier, leader non engage
     SCMissionActors *engage_target{nullptr};     // entite+0x285
     SCMissionActors *announced_target{nullptr};
+    // GOG STRIKE.EXE attack object (method at Ghidra 1724A, doc/decomp/GOG_BUILD.md "AI weapon firing"): one 4 s
+    // window after another while there is an air target; the gun and missile budgets count per window
+    struct AttackWindow {
+        SCMissionActors *target{nullptr};
+        float timer{0.0f};          // +16h, 4 s, minus dt each think
+        int gun_frames{0};          // +13h, thinks with the gun trigger held
+        int missiles{0};            // +12h
+        float last_missile{0.0f};   // +1Ah, own clock at the last launch (0 at the window's start)
+    } attack;
     bool skillCheck(uint8_t stat, int modifier);
+    // 1521:08e3: three draws of 0..5 plus 1 against AA; true = the pilot holds fire when not aimed
+    bool aaRoll();
+    // plane +B0h (GOG): 0..2; gates the gun snap. MISN-1A: wingman STERN 2, enemy MiG-21s 0
+    int pilotLevel();
+    bool attackMayFire(bool gun);
     uint16_t loadedWeaponMask();
     uint16_t selectWeaponMask();
     int computeFireSolutionQuality();
@@ -342,7 +356,9 @@ protected:
     // the weapon system's selected station (+104h), as the last sub_6F3B call left it: the gun (mask 800h) or a
     // missile mask. Only the gun's predict gives a line; a missile model's (loc_42E80) returns zero, so W = the nose.
     int selected_mask{0x800};
-    bool gunSnap(SCMissionActors *target);
+    // GOG sub_6977 (14EA7): in_cone = the target within 7 deg of the gun line in heading and pitch and inside gun
+    // range; the nose is turned onto it only when pilotLevel() != 0. Returns whether it snapped.
+    bool gunSnap(SCMissionActors *target, bool *in_cone = nullptr);
     bool interceptDispatcher(SCMissionActors *target);
     void incomingThreatWarning();
     int computeMorale();

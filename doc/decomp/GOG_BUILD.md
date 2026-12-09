@@ -105,6 +105,12 @@ range. Only if plane +B0h (level) is non-zero does it then turn the plane's nose
 (virtual +40h). MiG-21s (level 0) never get this; Stern (2) does. No skill roll, and no window
 scaling with bearing (strike.asm's version scales by cos(bearing/4) and rolls 3d6 against AA).
 
+**Ported** (SCAIBrain::behaviorSelector, attackMayFire, aaRoll, gunSnap): the remake's AI thinks at
+25 Hz, so a 12-frame burst lasts 0.48 s instead of about 0.57 s at the original's ~21 fps. The
+source of +B0h is not found; the remake takes it from the side (enemy 0, others 2), which matches
+MISN-1A only. The ATRB chunk has a tenth byte (Stern 1, MiG-21 2) that lands at plane +BAh; the
+remake doesn't read it yet.
+
 ## Regenerating
 
 Needs Ghidra 12 (`C:\development\tools\ghidra`), Java, Python with capstone.

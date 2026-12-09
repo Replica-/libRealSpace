@@ -39,23 +39,26 @@ Vector3D SCAIBrain::gunAim(SCMissionActors *target) {
 }
 
 // AI_ManeuverSolution_Major (sub_6977): recalage de visee au canon ; W = ligne de tir predite (gunAim)
-bool SCAIBrain::gunSnap(SCMissionActors *target) {
+// GOG's build (14EA7): a fixed 7 deg window and no skill roll (strike.asm scaled the window by cos(bearing / 4) and
+// rolled 3d6 against AA); the nose is set onto the target only for a plane whose +B0h is non-zero (pilotLevel).
+bool SCAIBrain::gunSnap(SCMissionActors *target, bool *in_cone) {
     SCPilot *pilot = owner->pilot;
     Vector3D nose = owner->plane->forward;
     Vector3D aim = this->gunAim(target);
     Vector3D direction = target->plane->position - owner->plane->position;
     float distance = direction.Length();
     direction.Normalize();
-    // e / h : D against W (var_12 - var_16 from sub_552E1 / sub_553CF on D and W)
+    // e / h : D against W (sub_552E1 / sub_553CF on D and W)
     float e = direction.Elevation() - aim.Elevation();
     float h = aim.Azimuth() - direction.Azimuth();
-    float error = sqrtf(e * e + h * h);
-    int roll_draw = 1 + std::rand() % 6 + std::rand() % 6 + std::rand() % 6;
-    bool skilled = owner->profile->ai.atrb.AA >= roll_draw;
     float bearing = pilot->BearingToRef(direction);
-    float window = (std::max)(7.0f * cosf(degreeToRad(std::fabs(bearing) / 4.0f)), 1.0f);
-    if (!(std::fabs(h) < window && std::fabs(e) < window && distance < owner->mission->intel.range_gun && skilled)) {
-        return error == 0.0f;
+    const float window = 7.0f;  // 700h, degrees * 256
+    bool inside = std::fabs(h) < window && std::fabs(e) < window && distance < owner->mission->intel.range_gun;
+    if (in_cone != nullptr) {
+        *in_cone = inside;
+    }
+    if (!inside || this->pilotLevel() == 0) {
+        return false;
     }
     // nez <- normalise(D + nez - W), Matrix_OrthonormalizeKeepRow1_57660
     Vector3D snapped = direction + nose - aim;

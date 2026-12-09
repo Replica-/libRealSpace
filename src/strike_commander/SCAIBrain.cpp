@@ -1368,6 +1368,31 @@ bool SCAIBrain::skillCheck(uint8_t stat, int modifier) {
     return roll <= stat + modifier;
 }
 
+// GOG 1521:08e3: random(6) three times (rand * 6 / 8000h, 0..5) plus 1, against AA (plane +B7h); true when AA is higher
+bool SCAIBrain::aaRoll() {
+    int roll = std::rand() % 6 + std::rand() % 6 + std::rand() % 6 + 1;
+    return (int) owner->profile->ai.atrb.AA > roll;
+}
+
+// GOG plane +B0h. Its source isn't found yet (not in the pilot file); in MISN-1A it read 2 for the wingman STERN and
+// 0 for the enemy MiG-21s, so it is taken from the side here.
+int SCAIBrain::pilotLevel() {
+    return owner->team_id == 255 ? 0 : 2;
+}
+
+// GOG 176FA: may the attack window fire again? By TH (plane +B2h): the gun's thinks per window, or the time a
+// missile needs since the last launch (own clock, from 0 at the window's start)
+bool SCAIBrain::attackMayFire(bool gun) {
+    int th = owner->profile->ai.atrb.TH;
+    int band = th < 5 ? 0 : (th < 10 ? 1 : (th < 14 ? 2 : 3));
+    static const int gun_frames[4] = {3, 6, 12, 20};
+    static const float missile_gap[4] = {30.0f, 12.0f, 4.0f, 2.0f};
+    if (gun) {
+        return attack.gun_frames < gun_frames[band];
+    }
+    return retarget.clock - attack.last_missile > missile_gap[band];
+}
+
 uint16_t SCAIBrain::loadedWeaponMask() {
     uint16_t mask = 0;
     for (auto weap : owner->plane->weaps_load) {
@@ -1848,47 +1873,46 @@ bool SCAIBrain::behaviorSelector() {
     Vector3D direction = air_target->plane->position - owner->plane->position;
     selector_ran = true;
     pilot->BeginManual();
-    bool busy = this->weaponRecoveryBusy();
+    bool busy = false;
     bool trigger = false;
     bool snapped = false;
-    // registre si non calcule pendant le delai apres tir : pointeur vers l'avion de la cible, positif en pratique
-    int quality = 1;
-    if (burst_remaining > 0 && last_fired_weapon == 0x800) {
-        // rafale en cours : gachette sans remettre +0x109 a l'heure
-        burst_remaining--;
-        pilot->Fire(0x800, air_target);
-        pilot->CmdGuidance(direction, this->gunAim(air_target));
-        return true;
+    bool in_cone = false;
+    // GOG attack object (1724A): a new 4 s window when the target changes or the last one ran out
+    if (attack.target != air_target || attack.timer <= 0.0f) {
+        attack = AttackWindow();
+        attack.target = air_target;
+        attack.timer = 4.0f;
     }
-    if (!busy) {
-        weapon_mask = this->selectWeaponMask();
-        if (weapon_mask != last_weapon_mask) {
-            printf("AI %s#%d weapon_mask=0x%X\n", owner->actor_name.c_str(), owner->actor_id, weapon_mask);
-            last_weapon_mask = weapon_mask;
+    attack.timer -= tick_dt;
+    weapon_mask = this->selectWeaponMask();
+    if (weapon_mask != last_weapon_mask) {
+        printf("AI %s#%d weapon_mask=0x%X\n", owner->actor_name.c_str(), owner->actor_id, weapon_mask);
+        last_weapon_mask = weapon_mask;
+    }
+    // the aim test runs every think, whatever the weapon (sub_6977 is called before the weapon branches)
+    snapped = this->gunSnap(air_target, &in_cone);
+    // quality only decides whether the selector keeps the plane (pursuit); GOG's trigger does not use it
+    int quality = this->computeFireSolutionQuality();
+    fire_solution_quality = quality;
+    if (weapon_mask == 0x800) {
+        this->selected_mask = 0x800;  // loc_8E48: sub_6F3B selects the gun before the trigger test
+        // gun: within the window's budget, held when aimed, during a burst, or when the AA roll fails (unaimed fire)
+        if (this->attackMayFire(true) && (in_cone || attack.gun_frames > 0 || !this->aaRoll())) {
+            trigger = true;
+            attack.gun_frames++;
         }
-        snapped = this->gunSnap(air_target);
-        quality = this->computeFireSolutionQuality();
-        fire_solution_quality = quality;
-        if (weapon_mask == 0x800) {
-            this->selected_mask = 0x800;  // loc_8E48: sub_6F3B selects the gun before the trigger test
-            if (snapped && quality > 5) {
-                quality = 10;
-            }
-            if (quality >= 2 && this->reactionThreshold(quality)) {
-                burst_remaining = (uint8_t) (((std::rand() & 3) + 4) * quality) / 10;
-                if (burst_remaining > 1) {
-                    trigger = true;
-                } else {
-                    burst_remaining = 0;
-                }
-            }
-        } else if (quality > 0) {
-            this->selected_mask = weapon_mask;  // loc_8ECE: sub_6F3B selects the missile station
+    } else if (weapon_mask != 0) {
+        this->selected_mask = weapon_mask;  // loc_8ECE: sub_6F3B selects the missile station
+        if (this->attackMayFire(false)) {
             // AI_FireWeaponTrigger : point d'emport compatible engage
             RSEntity *missile = this->loadedMissile(weapon_mask);
             if (missile != nullptr) {
                 if (station_tracked == air_target) {
                     trigger = this->testMissileLock(missile);
+                    if (trigger) {
+                        attack.missiles++;
+                        attack.last_missile = retarget.clock;
+                    }
                 } else {
                     // bit 6 de +0x1B : demande de suivi, pas de tir ce tick
                     station_tracked = air_target;
@@ -1909,7 +1933,8 @@ bool SCAIBrain::behaviorSelector() {
         last_fired_weapon = weapon_mask;
         last_fire_second = (int) floorf(retarget.clock);
         pilot->Fire(weapon_mask, air_target);
-        printf("AI %s#%d fire weapon=0x%X quality=%d burst=%d\n", owner->actor_name.c_str(), owner->actor_id, weapon_mask, quality, burst_remaining);
+        printf("AI %s#%d fire weapon=0x%X quality=%d aimed=%d window_gun=%d window_missiles=%d\n", owner->actor_name.c_str(),
+               owner->actor_id, weapon_mask, quality, in_cone ? 1 : 0, attack.gun_frames, attack.missiles);
     }
     if (!trigger && quality <= 0) {
         return false;
