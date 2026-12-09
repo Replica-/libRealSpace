@@ -142,7 +142,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `todo`
 8. **Aim test differs between builds.** GOG: no skill roll, no bearing scaling. strike.asm: scales by
-   cos(bearing/4) and rolls 3d6 against AA. The remake follows GOG; decide which is the reference. `todo`
+   cos(bearing/4) and rolls 3d6 against AA. The remake follows GOG; decide which is the reference. `done`: GOG's build is the reference (decided 2026-12-09, "Which code is the reference"), so the remake's GOG aim test stays.
 
 ## Low impact
 
