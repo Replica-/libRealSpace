@@ -111,6 +111,43 @@ source of +B0h is not found; the remake takes it from the side (enemy 0, others 
 MISN-1A only. The ATRB chunk has a tenth byte (Stern 1, MiG-21 2) that lands at plane +BAh; the
 remake doesn't read it yet.
 
+## World objects, start positions and radar range (read 2026-12-09)
+
+**Where they live.** One data segment, DS = load segment + 6C4Ch (Ghidra 7C4C; Ghidra's 812D is the
+same memory 4E10h higher). Objects are DS near pointers: +0 vtable word, +2 next object in a list,
+position int32 24.8 at +12h (x east), +16h (y north), +1Ah (z up); the remake shows them as
+(x, z, -y), in the same units. The player object is DS:[5092h] (Ghidra DAT_812d_0282). In MISN-1A
+the vtables are 25F6h aircraft, 23C6h ground objects, 2A3Ch the Strike base, 2B54h the runway.
+The game links objects in lists (header +0Bh first, +0Dh last, appended by sub_22C23) that it
+rebuilds every frame, so a debugger stop often lands mid-rebuild; `scripts/dosbox_x/objects.py`
+scans DS by vtable instead. Only objects near the player are loaded: at the start of MISN-1A the
+base's 8 objects, the player and Stern; the MiGs exist only once their scene activates.
+
+**Start positions match.** MISN-1A, 2A and 8A at mission start: every object the original has
+(player, wingman, base, runway, base buildings) is where the remake puts it, to the unit. The
+MiG-21s of MISN-1A (placement 1, relative to the player) spawn at player + c0 x right + c1 x
+forward + c2 x up from the player's matrix (sub_51EDC, 0.995 similar in GOG): read in the running
+game after the second autopilot, the three MiGs sat at the remake's spawn offsets to within the
+few seconds they had flown ((2696, 7354) predicted, (2361, 6969) read 6 s later, and so on). The
+remake's placeRelativeToPlayer gives the same offsets after the same autopilot jump.
+(campaign_check teleports the player with yaw 0, and the debugger's `takeoff` leaves the AI
+flying the player unless `noai` follows: both give other headings, so other spawn points.)
+
+**One difference, not ported:** ground parts placed relative to an area keep the area's altitude in
+the original (MISN-1A runway 2580, MISN-2A base buildings 1845); sub_51EDC does not snap them to
+the terrain. The remake raises a part to its terrain height when below it, which there is 5
+higher (2585, 1850). Lowering them would put them 5 under the remake's terrain, so this needs a
+look at the remake's terrain height at the bases first.
+
+**Air radar range matches.** The radar object is DS:C68Eh in MISN-1A (+1Dh maximum nm, +1Fh
+current nm, +21h working range, sub_1CF64, identical in both builds): 80, 80 and 296320 = 80 x
+1852 x 2 before any range key, what SCCockpit::radarRange() gives.
+
+Tools: `objects.py` (list objects live or from a `dump_ds.py` dump), `track.py` (follow objects
+over time). Stopping the game every second or so while it loads overlays makes it fail with
+"Runtime overlay error": wait about a minute after `start.py`, or poll no faster than every 5 s.
+The remake debugger's autotest `objects` and `areas` commands print the remake's side.
+
 ## Regenerating
 
 Needs Ghidra 12 (`C:\development\tools\ghidra`), Java, Python with capstone.

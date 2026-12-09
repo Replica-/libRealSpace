@@ -1189,6 +1189,32 @@ void DebugStrike::autotestTick() {
                         actor->object != nullptr ? (int) actor->object->speed : -1, p->on_ground ? 1 : 0,
                         p == this->player_plane ? " PLAYER" : "");
             }
+        } else if (cmd == "objects" && log != nullptr) {
+            // objects: every actor with a world object (aircraft and ground), its position and whether it is alive
+            for (auto actor : this->current_mission->actors) {
+                if (actor->object == nullptr) {
+                    continue;
+                }
+                Vector3D o = actor->object->position;
+                fprintf(log, "frame %d: object %s#%d team %d entity %s pos %.1f %.1f %.1f alive %d%s\n",
+                        this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, actor->team_id,
+                        actor->object->entity != nullptr ? actor->object->entity->name.c_str() : "-", o.x, o.y, o.z,
+                        actor->object->alive ? 1 : 0, actor->plane != nullptr ? " plane" : "");
+            }
+        } else if (cmd == "areas" && log != nullptr) {
+            // areas: the mission's AREA records and every PART's file position, area and placement flag
+            auto &md = this->current_mission->mission->mission_data;
+            for (size_t i = 0; i < md.areas.size(); i++) {
+                AREA *a = md.areas[i];
+                fprintf(log, "area %zu type %c '%s' pos %.1f %.1f %.1f radius %.1f\n", i, a->AreaType, a->AreaName,
+                        a->position.x, a->position.y, a->position.z, a->radius);
+            }
+            for (auto part : md.parts) {
+                fprintf(log, "part %d %s area %d placement %d file %.1f %.1f %.1f now %.1f %.1f %.1f azimuth %d\n",
+                        part->id, part->member_name.c_str(), part->area_id, part->placement,
+                        part->relative_position.x, part->relative_position.y, part->relative_position.z,
+                        part->position.x, part->position.y, part->position.z, part->azymuth);
+            }
         } else if (cmd == "atrb" && log != nullptr) {
             // atrb: every actor's pilot attributes, in file order (TH CN VB LY FL AG AA SM AR), as used and as in the file
             for (auto actor : this->current_mission->actors) {
