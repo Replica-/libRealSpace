@@ -776,6 +776,15 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
         this->object->entity->indestructible) {
         return;
     }
+    // a pilot whose tenth ATRB byte is 3 (pilot +BAh) takes no damage: GOG's aircraft damage routine (ovr089:ca11
+    // 032D) jumps over the system damage and the kill test straight to the debris throw of a survived hit
+    if (this->plane != nullptr && this->profile != nullptr && this->profile->ai.atrb.EJ == 3) {
+        if (this->object->entity->debris_count > 1) {
+            int pieces = std::rand() % (this->object->entity->debris_count / 2);
+            this->mission->spawnDebris(this->object->entity, this->plane->position, this->plane->worldVelocity(), pieces);
+        }
+        return;
+    }
     int damage = this->weaponDamage(weapon);
     if (damage <= 0) {
         return;
@@ -815,10 +824,14 @@ void SCMissionActors::destroyedBy(SCMissionActors *attacker, SCSimulatedObject *
         // kill handler (raw 0xa5ff0, sub_9D770): first the JINF explode-at-once roll; an aircraft that blows up has
         // no time to eject and its pilot says nothing
         bool exploded = this->plane != nullptr && std::rand() % 100 < (int) this->object->entity->explode_chance;
-        // then, with an ejection seat (EJEC), the AI pilot bails out on a 30% roll (sub_54E4F(1Eh)) and says 09,
-        // else it says 0Ah; both through the talk gate (flag 0), which sub_CB45 turns into the enemy cries
+        // then, with an ejection seat (EJEC), the AI pilot bails out and says 09, else it says 0Ah; both through the
+        // talk gate (flag 0), which sub_CB45 turns into the enemy cries. Whether he bails out is the pilot file's
+        // tenth ATRB byte (GOG kill handler ovr088:c9f6, pilot +BAh): 1 always, 2 never, else the 30% roll
+        // (sub_54E4F(1Eh)). Its two free-memory tests (C800h, FFFFh) only pick the low-memory seat.
+        int eject_rule = this->profile != nullptr ? this->profile->ai.atrb.EJ : 0;
+        // (rule 2 still draws the roll first, as the original does)
         bool bails_out = this->plane != nullptr && !exploded && this->object->entity->can_eject &&
-                         std::rand() % 100 < 30;
+                         (eject_rule == 1 || (std::rand() % 100 < 30 && eject_rule != 2));
         if (bails_out) {
             this->pilot_ejected = true;
             printf("AI %s#%d bails out\n", this->actor_name.c_str(), this->actor_id);

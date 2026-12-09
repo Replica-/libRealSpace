@@ -308,7 +308,7 @@ protected:
     bool skillCheck(uint8_t stat, int modifier);
     // 1521:08e3: three draws of 0..5 plus 1 against AA; true = the pilot holds fire when not aimed
     bool aaRoll();
-    // plane +B0h (GOG): 0..2; gates the gun snap. MISN-1A: wingman STERN 2, enemy MiG-21s 0
+    // plane +B0h (GOG): 0..2 from FL (over 12: 2, over 6: 1); gates the gun snap
     int pilotLevel();
     bool attackMayFire(bool gun);
     uint16_t loadedWeaponMask();

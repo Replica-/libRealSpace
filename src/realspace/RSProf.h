@@ -32,6 +32,9 @@ struct AI_ATTR {
     uint8_t AA{0};
     uint8_t SM{0};
     uint8_t AR{0};
+    // tenth ATRB byte (GOG pilot record +A0h, capped at 3): the AI's ejection when shot down, 1 always, 2 never,
+    // anything else the 30% roll (GOG kill handler ovr088:c9f6)
+    uint8_t EJ{0};
 };
 struct AI_STATE {
     uint8_t node_id;

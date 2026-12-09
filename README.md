@@ -66,7 +66,7 @@ success (13B and 14B never do; the campaign never tests them), and a search of t
   damaged RADIO shows and plays nothing; wingman reactions and the comm menu filter follow the original. Wingmen now
   call out hits, ground fire and threats on the player's six, and shot-down enemies cry out, as in the original.
 - Ground vehicles (tanks, trucks, jeeps) now move: they had no AI brain before. AI ground attacks have the 2 s lifetime.
-- AI pilots bail out on the original's 30% roll, on an ejection seat and a parachute.
+- AI pilots bail out as the original decides (the 30% roll, or always / never by the pilot file), on an ejection seat and a parachute; the pilot level (which AI aims its gun) comes from the pilot's FL.
 
 **Weapons**
 - Guns: damage times the TRCR damage factor (2 or 5), falling to 50% over the round's life (guns were 2-5 times too weak);
@@ -129,7 +129,7 @@ success (13B and 14B never do; the campaign never tests them), and a search of t
 16. FOLLOW, DESTROY_T and DEF_T end when their object is gone.
 17. Radio "attack my target" and "go home" obey the discipline test (LY + morale).
 18. Morale (sub_CD4A) uses the original camp counters.
-19. AI pilots bail out on a 30% roll, with a seat and a parachute.
+19. AI pilots bail out on a 30% roll (or always / never, by the pilot file), with a seat and a parachute.
 20. Radio queue (8 slots) and the cockpit text slot, with the original durations.
 21. Damaged RADIO shows and plays nothing.
 22. Wingman reactions (0Fh, 0Ch, 0Bh, 0Dh) and the comm menu filter; hit calls (06 / 07, 13h ground fire),
@@ -198,6 +198,10 @@ success (13B and 14B never do; the campaign never tests them), and a search of t
 71. Each cockpit view uses its own projection centre from the cockpit data, so the side and rear views put the horizon where the original does.
 72. The chase view (F2) sits at the original's distance (twice the jet's collision radius), lifts above the runway and looks ahead of the jet as the original does.
 73. Outside views show the view label ("CHASE PLANE"...) as a small plaque at the bottom, as the original does.
+74. Pilot level (GOG plane +B0h) from the pilot's FL (over 12: 2, over 6: 1, else 0) instead of the side; it decides
+    whether an AI turns its nose onto the target when it fires its gun, so ordinary enemies and aces now aim.
+75. The tenth ATRB byte is read: the AI's ejection (1 always, 2 never, else the 30% roll); 3 makes the aircraft
+    impossible to shoot down (VIXEN in 14A). An ATRB chunk that is not 10 bytes gives the default pilot.
 
 Remake extras (not in the original):
 - A top-right box shows a wireframe outline of the selected target and its name.

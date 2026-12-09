@@ -106,10 +106,79 @@ range. Only if plane +B0h (level) is non-zero does it then turn the plane's nose
 scaling with bearing (strike.asm's version scales by cos(bearing/4) and rolls 3d6 against AA).
 
 **Ported** (SCAIBrain::behaviorSelector, attackMayFire, aaRoll, gunSnap): the remake's AI thinks at
-25 Hz, so a 12-frame burst lasts 0.48 s instead of about 0.57 s at the original's ~21 fps. The
-source of +B0h is not found; the remake takes it from the side (enemy 0, others 2), which matches
-MISN-1A only. The ATRB chunk has a tenth byte (Stern 1, MiG-21 2) that lands at plane +BAh; the
-remake doesn't read it yet.
+25 Hz, so a 12-frame burst lasts 0.48 s instead of about 0.57 s at the original's ~21 fps.
+
+## Pilot level (+B0h) and the tenth ATRB byte (+BAh) (read 2026-12-09)
+
+The pilot file loader `FUN_1bbe_051b` (CODE_13) reads the ATRB chunk only when it is exactly 10
+bytes (`[SI+72h] == 0Ah`); any other size gives the defaults TH/CN/VB/LY 8, FL/AG/AA 10, SM/AR 8 and
+0, and a profile with no `AI_` form gives all zeros. The pilot record it fills is the attack
+watch's plane frame minus 1Ah: byte 0 TH -> +98h (+B2h), CN +9Ah, VB +99h, LY +9Bh, FL +97h,
+AG +9Ch, AA +9Dh (+B7h), SM +9Eh, AR +9Fh, byte 9 -> +A0h (+BAh), capped at 3. FL/AG/AA are also
+kept at +A1h..+A3h as the base for the difficulty shift.
+
+**+B0h (record +96h) is the pilot level, set from FL** at the end of the loader and again by
+`FUN_1bbe_06cc` after the difficulty shift (FL/AG/AA = base >> byte DS:510Fh): FL over 12 gives
+2, over 6 gives 1, else 0. MISN-1A: Stern FL 15 -> 2, MiG-21R FL 6 -> 0, as read in the RAM. Over
+the campaign's pilots: the "A" aces (FL 14-15) are 2, the plain enemy files (FL 10-12) 1, the "R"
+files (FL 5-8) 0 except TWPGOONR and GOGOONR (FL 8, 1); friendlies mostly 2, TEX, GWEN and the
+SURF pilots 1. The old build (strike.asm) kept FL itself at +B0h (tests against 0Ch / 0Dh).
+
+**+BAh, the tenth byte, is the ejection rule** in the AI kill handler (ovr088:c9f6): 1 always bails
+out, 2 never (the 30% roll is still drawn first), anything else bails out on the 30% roll. The
+handler's two allocator queries (sub_48B4 against C800h and FFFFh) only choose the low-memory seat.
+In the damage routine (ovr089:ca11 032D) a 3 skips the system damage and the kill test: the hit
+only throws debris. Data: 1 for Stern, Billy, Gwen, Janet, Lyle, Miguel, Prideaux and Tex; 2 for
+the "R" files (but PUNKR and GOGOONR), the A-10s, TU-20s, THE747 and Mendez; 3 for VIXEN only
+(MISN-14A), who cannot be shot down.
+
+**Ported**: `RSProf` reads the tenth byte (`AI_ATTR::EJ`) and uses the defaults for any size but
+10; `SCAIBrain::pilotLevel` is the FL rule; `SCMissionActors::destroyedBy` and `hasBeenHit` apply
+the ejection rule and the 3. Debugger `atrb` prints `ej` and `level`.
+
+**Not ported yet:** GOG indexes level tables at DS:4E55 / 4E58 (bytes) and 4E5E / 4E64 (words) in
+13fc, 1499, 1521, 167c, 1797 and 17cd, and branches on level 2 in 1521:00b1 / 0ccd, 1632:035e and
+167c:0d37. The remake's AI there follows the old build's FL tests (for example aces at FL > 13).
+
+## The level tables (read 2026-12-09)
+
+**Where they come from.** `FUN_a000_068f` (ovr000) opens an `INTL` file and reads its `NUMS` chunk only
+when `VERS` is 6; otherwise (and if the file is missing) it stores built-in defaults. The CD's
+`INTEL.IFF` is `VERS 2` (a 65-byte NUMS the remake reads as `RSIntel`), so GOG always runs on the
+defaults. Confirmed in the original's RAM (MISN-1A fight, DS = load + 6C4Ch, `fight_6c4c.bin`):
+
+| DS | type | level 0 / 1 / 2 |
+|---|---|---|
+| 4E55 | byte | 8 / 12 / 16 |
+| 4E58 | byte | 8 / 10 / 16 |
+| 4E5B | byte | 50 / 60 / 70 |
+| 4E5E | word | 1000 / 660 / 400 |
+| 4E64 | word | 150 / 175 / 250 |
+
+and seven dwords 4E39, 4E3D, 4E41, 4E45, 4E49, 4E4D, 4E51 = 1400, 4000, 45000, 1800, 17700, 5000, 8333
+(not indexed by level); the loader also sets byte +1F6 of its argument to 1. The dwords are the
+INTEL ranges in `RSIntel`'s order (gun, medium, far, close, long, ground, unknown). Against the CD's
+INTEL.IFF that the remake reads, two differ: gun 1400 (CD 1800) and the last, a height limit for two
+1797 behaviours, 8333 (CD 25000). 4E5B is written by the loader only, never read.
+
+Other uses (decoded 2026-12-09, not ported yet): 4E5E is a minimum height above ground in feet
+(height = DS:4E91): missile evasion stays level under 3x it (1521:0bbe); jinks dive only above it
+(167c:01ae); no attack on a lower target under it (167c:0987); 1797 behaviour weights (019f, 029d,
+031d at 2x); formation slot height floor when leader + offset < 500 (17cd:108f). 4E64 is the speed
+demand while jinking or with the target 30 deg or more off the nose (167c:0200, 06b9, 07e4; inside
+30 deg: target speed, +100 for level 0 or inside 700 ft). Level 2: still evades a missile while busy
+(level 1 only drops decoys, level 0 nothing; 1521:00b1); dives -45 deg at idle from a close missile
+instead of beaming (1521:0ccd); considers air targets past 140 deg off the nose (1632:035e); gets no
+missile window beyond 2800 ft (167c:0d37).
+
+**4E55 / 4E58: stick authority.** `13fc:031c` is a fuzzy stick controller with hysteresis (states 1..6
+kept at plane +F8h / +F9h / +FAh, `FUN_13fc_025f`): `13fc:055e` banks to an angle error (bands 15, 3,
+0, -4, -16) and, while flag DS:4EA1 is set, takes the roll stick as 4E55[level] in states 1-4 and 0
+in states 5-6 (with the flag clear, a jump table at 13fc:066c picks small fixed values; not yet
+decoded); `13fc:0674`
+(bands 30, 10, 0, -11, -31) takes the pitch stick as -/+4E58[level] (states 1 / 2, else -2, +2, 0).
+They write plane control +32h / +34h. So a rookie pulls at most 8 of 16, an ace the full 16. No
+counterpart found in strike.asm; the remake's `SCPilot` steers with PID loops instead.
 
 ## World objects, start positions and radar range (read 2026-12-09)
 

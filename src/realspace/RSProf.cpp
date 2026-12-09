@@ -1,5 +1,7 @@
 
 #include "RSProf.h"
+#include <algorithm>
+#include <cstdio>
 
 RSProf::RSProf() {
 
@@ -135,7 +137,9 @@ void RSProf::parsePROF__AI_ATRB(uint8_t *data, size_t size) {
     if (data == nullptr) {
         return;
     }
-    if (size == 1) {
+    // GOG FUN_1bbe_051b reads the chunk only when it is exactly 10 bytes; any other size gives the defaults
+    if (size != 10) {
+        this->ai.atrb.EJ = 0;
         this->ai.atrb.TH = 8;
         this->ai.atrb.CN = 8;
         this->ai.atrb.VB = 8;
@@ -158,5 +162,6 @@ void RSProf::parsePROF__AI_ATRB(uint8_t *data, size_t size) {
     this->ai.atrb.AA = stream.ReadByte();
     this->ai.atrb.SM = stream.ReadByte();
     this->ai.atrb.AR = stream.ReadByte();
+    this->ai.atrb.EJ = (std::min)(stream.ReadByte(), (uint8_t) 3);
     this->ai.atrb_file = this->ai.atrb;
 }

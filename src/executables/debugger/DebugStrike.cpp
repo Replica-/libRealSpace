@@ -1222,9 +1222,10 @@ void DebugStrike::autotestTick() {
                     continue;
                 }
                 const AI_ATTR &a = actor->profile->ai.atrb, &f = actor->profile->ai.atrb_file;
-                fprintf(log, "frame %d: %s#%d atrb %d %d %d %d %d %d %d %d %d file %d %d %d %d %d %d %d %d %d\n",
+                fprintf(log, "frame %d: %s#%d atrb %d %d %d %d %d %d %d %d %d ej %d file %d %d %d %d %d %d %d %d %d level %d\n",
                         this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, a.TH, a.CN, a.VB, a.LY, a.FL,
-                        a.AG, a.AA, a.SM, a.AR, f.TH, f.CN, f.VB, f.LY, f.FL, f.AG, f.AA, f.SM, f.AR);
+                        a.AG, a.AA, a.SM, a.AR, a.EJ, f.TH, f.CN, f.VB, f.LY, f.FL, f.AG, f.AA, f.SM, f.AR,
+                        actor->brain != nullptr ? actor->brain->pilotLevel() : -1);
             }
         } else if (cmd == "alive" && log != nullptr) {
             fprintf(log, "frame %d: player alive %d crashed %d blown_up %d\n", this->autotest_frame,

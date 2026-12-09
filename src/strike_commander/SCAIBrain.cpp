@@ -1374,10 +1374,12 @@ bool SCAIBrain::aaRoll() {
     return (int) owner->profile->ai.atrb.AA > roll;
 }
 
-// GOG plane +B0h. Its source isn't found yet (not in the pilot file); in MISN-1A it read 2 for the wingman STERN and
-// 0 for the enemy MiG-21s, so it is taken from the side here.
+// GOG plane +B0h (pilot record +96h): set from FL by the ATRB loader (FUN_1bbe_051b) and again after the difficulty
+// shift (FUN_1bbe_06cc): FL over 12 gives 2, over 6 gives 1, else 0. MISN-1A: STERN FL 15 -> 2, MiG-21R FL 6 -> 0, as
+// read in the original's RAM.
 int SCAIBrain::pilotLevel() {
-    return owner->team_id == 255 ? 0 : 2;
+    int flying = owner->profile->ai.atrb.FL;
+    return flying > 12 ? 2 : (flying > 6 ? 1 : 0);
 }
 
 // GOG 176FA: may the attack window fire again? By TH (plane +B2h): the gun's thinks per window, or the time a
