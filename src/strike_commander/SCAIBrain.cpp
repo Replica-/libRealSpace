@@ -50,17 +50,8 @@ void SCAIBrain::tick() {
     owner->pilot->ClearGuidance();
     selector_ran = false;
     this->updateTimers();
-    if (spawn_age >= 0.0f) {
-        spawn_age += tick_dt;
-        if (spawn_age > SPAWN_PAUSE_END) {
-            spawn_age = -1.0f;
-        } else if (spawn_age > SPAWN_STEER_TIME && !owner->plane->on_ground) {
-            this->decide("pause apres apparition en vol (%.1f s)", spawn_age);
-            owner->pilot->BeginManual();
-            just_hit = false;
-            return;
-        }
-    }
+    // (aircraft placed in flight once had a calibrated 4 s "pause" here: GOG's stick controller, SCPilot::gogSteer,
+    // gives the measured roll to the level's bank, the held bank and the rising nose by itself)
     if (!owner->plane->ejected) {
         this->topLevelThink();
     } else if (formation.active) {

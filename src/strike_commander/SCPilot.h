@@ -112,6 +112,17 @@ private:
     // sub_702A: steer so that the reference direction (the nose, or the AI's predicted gun line W) meets direction
     bool guidanceSolution(Vector3D direction, float dt, const Vector3D *reference_dir = nullptr);
     bool combatDecision(float h, float v, float r, float dt);
+    // GOG's stick controller (13fc:031c and the routines it calls): fuzzy bands with hysteresis, per plane
+    // (+F8h bank, +F9h pitch, +FAh turn angle, +FBh speed)
+    uint8_t gog_bank_state{0};
+    uint8_t gog_pitch_state{0};
+    uint8_t gog_angle_state{0};
+    uint8_t gog_speed_state{0};
+    int pilotLevel();
+    bool gogSteer(Vector3D direction, const Vector3D &reference);
+    void gogPitchHold(int pitch, int pitch_target, int &bank_target, int bank, int level);
+    void gogBankHold(int bank, int bank_target, int level);
+    void gogSpeedHold(float speed, float target);
     bool bankError(float error, float deadzone, float dt);
     bool rollToAngle(float bank, float deadzone, float dt);
     bool pitchToAngle(float pitch, float deadzone, float dt);

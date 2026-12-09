@@ -226,6 +226,35 @@ holds the pitch 4E87 -> 4E89 and `0674` the bank 4E8B -> 4E8D; `0740` holds the 
 itself for bands 0, 1, 3 and goes to 3 for band 5; 2 keeps itself for 2 and 4 and goes to 4 for 6; 3 keeps
 itself for 3 and 5; 4 keeps itself for 4 and 6.
 
+**The controller, ported (2026-12-09).** Read in full with `dis_gog.py` (Ghidra left the jump tables
+undecoded; `out/ghidra/ctrl13fc.c` is the decompiler's partial view). Besides the above:
+- 13fc:0432 (0373's table): states 1-2 -> 043e, 3-4 -> 055e then 04eb unless the pitch state (+F9h) is 1 or 2,
+  5-6 -> 055e.
+- 055e, the pitch hold: bands 15 / 3 / -4 / -16 on 4E89 - 4E87; bank target 180 in state 1, else 0; pitch stick
+  (table 13fc:066c) 4E55[level] in states 1-2, -6 in 3, +6 in 4, 0 in 5-6; written once |bank error| < 15
+  (or with 4EA1 set, which then also gives 4E55 in states 1-4).
+- 0674, the bank hold: bands 30 / 10 / -11 / -31 on wrap(4E8D - 4E8B); roll stick (+34h) -4E58 / +4E58 / -2 /
+  +2 in states 1-4, 0 in 5-6.
+- 04eb: bank target 25 signed to the turn; once within 15: rudder (+36h) +-16 and pitch stick 2.
+- 0740, the speed hold: bands 200 / 20 / -21 / -70 on 4E85 - 4E83 (m/s); throttle byte +31h (table 13fc:07f7)
+  10 in states 2 and 4, 1 in 3, 1 plus the speed brake (+28h) in 1, 5 in 5-6.
+- 1499:0019: the turn angle is the difference of the two vectors' horizontal headings, whole degrees.
+- 002b resets the stick, the targets (to the current state) and 4EA1 every tick.
+`SCPilot::gogSteer` replaces the listing's sub_702A decision (`combatDecision`, kept) for every direction the
+behaviours steer to; `gogSpeedHold` replaces the bang-bang throttle when a behaviour asks for a speed (notch x
+10 %). Not ported: the rudder (the remake's AI has none), the speed brake, 4EA1 (set by behaviours not ported yet).
+The behaviours themselves are still the listing's (`SCAIBrain`, `SCAIManeuvers`): 3b's other half.
+
+Measured (debugger `blog MIG-21R`, MISN-1A, MiGs placed in flight after the autopilot): MiG#5 and #6 (level 0)
+roll to 52 / -58 deg by 0.8 s, hold 55-62 / -58 deg while the nose rises to 16 / 28 deg (the controller's pull
+4E55 = 8 once the 50 deg bank is reached), then roll into the pursuit at about 3.6 s. The original: 54 / -52 deg
+in 0.6 s, the bank held, the nose rising 4-10 deg, pursuit at 4.0 / 4.7 s. So the "pause after appearing" the
+remake had calibrated (0.6 s of steering, then neutral controls until 4 s) was this controller's banked turn; the
+pause is removed. MiG#7 differs (the original's held -14 deg; the remake's rolls past 90 toward the 140 bank of a
+target well below). In the MISN-1A fight nobody is hit now, as in the original (before: STERN killed two or three
+MiGs); MISN-2A: the hands-off player is shot down after a missile hit about 95 s after the autopilot (original
+46 s, one missile and three gun hits; one run each).
+
 ## World objects, start positions and radar range (read 2026-12-09)
 
 **Where they live.** One data segment, DS = load segment + 6C4Ch (Ghidra 7C4C; Ghidra's 812D is the

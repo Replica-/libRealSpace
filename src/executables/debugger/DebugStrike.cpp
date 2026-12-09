@@ -446,6 +446,18 @@ void DebugStrike::autotestTick() {
                 }
                 break;
             }
+        } else if (cmd == "blog" && log != nullptr) {
+            // blog NAME: bank (+ right wing down) and nose pitch of every live aircraft named NAME, in degrees
+            for (auto actor : this->current_mission->actors) {
+                if (actor->actor_name != arg || actor->plane == nullptr || actor->object == nullptr ||
+                    !actor->object->alive) {
+                    continue;
+                }
+                SCPlane *p = actor->plane;
+                fprintf(log, "frame %d: %s#%d bank %.1f pitch %.1f\n", this->autotest_frame, arg.c_str(),
+                        actor->actor_id, -signedRoll(p->roll) / 10.0f,
+                        radToDegree(asinf((std::max)(-1.0f, (std::min)(1.0f, p->forward.y)))));
+            }
         } else if (cmd == "where" && log != nullptr) {
             // where NAME: positions of every actor named NAME (aircraft: also the previous step's position)
             for (auto actor : this->current_mission->actors) {

@@ -9,6 +9,7 @@
 #include "precomp.h"
 #include "../engine/gametimer.h"
 #include "SCMissionEvent.h"
+#include "SCAIBrain.h"
 
 SCPilot::SCPilot() {
     target_speed = 0;
@@ -143,11 +144,8 @@ float SCPilot::maxBankForG(float maxG) {
  */
 void SCPilot::controlThrottle() {
     if (this->target_speed_ms > 0.0f) {
-        if (this->plane->worldVelocity().Length() < this->target_speed_ms) {
-            this->throttle = 100;
-        } else {
-            this->throttle = (std::max)(0.0f, this->throttle - 10.0f);
-        }
+        // GOG 13fc:0740 (the behaviours' speed demand 4E85)
+        this->gogSpeedHold(this->plane->worldVelocity().Length(), this->target_speed_ms);
         return;
     }
     if (this->plane->forwardSpeedPerTick() > this->target_speed) {
@@ -597,7 +595,225 @@ bool SCPilot::guidanceSolution(Vector3D direction, float dt, const Vector3D *ref
     this->guidance_log_h = h;
     this->guidance_log_v = v;
     this->guidance_log_r = r;
-    return this->combatDecision(h, v, r, dt);
+    // GOG's build steers through its stick controller (13fc:031c) where the listing's build ran sub_702A's decision
+    // (combatDecision, kept for reference)
+    return this->gogSteer(direction, reference);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// GOG's AI stick controller (read 2026-12-09 in GOG's code, ovr-free segment 13fc). Each AI tick 13fc:002b zeroes
+// the stick (+32h pitch, +34h roll, +36h rudder) and sets every target to the current state; the behaviours write a
+// wanted direction (4E6B) against the current one (4E77), a pitch / bank target or a speed; 13fc:031c then moves
+// the stick in fixed steps chosen by bands of the error, each band filtered by a hysteresis (13fc:025f). Angles are
+// whole degrees, speeds m/s. Level tables (pilot +B0h): 4E55 pitch stick 8 / 12 / 16, 4E58 roll stick 8 / 10 / 16,
+// 4E5B turn bank 50 / 60 / 70.
+namespace {
+const int GOG_PITCH_STICK[3] = {8, 12, 16};
+const int GOG_ROLL_STICK[3] = {8, 10, 16};
+const int GOG_TURN_BANK[3] = {50, 60, 70};
+
+// 13fc:000b
+int gogWrap180(int a) {
+    if (a < -180) {
+        return a + 360;
+    }
+    if (a > 180) {
+        return a - 360;
+    }
+    return a;
+}
+
+// the bands every hold uses: > hi -> 2, > mid -> 4, >= 0 -> 6, > -mid2 -> 5, > -hi2 -> 3, else 1
+uint8_t gogBand(int error, int hi, int mid, int low_mid, int low_hi) {
+    if (error > hi) {
+        return 2;
+    }
+    if (error > mid) {
+        return 4;
+    }
+    if (error >= 0) {
+        return 6;
+    }
+    if (error > low_mid) {
+        return 5;
+    }
+    if (error > low_hi) {
+        return 3;
+    }
+    return 1;
+}
+
+// 13fc:025f: the state kept against the new band. 0, 5, 6 take the band; 1 stays for bands 1 and 3 and goes to 3 on
+// band 5; 2 stays for 2 and 4 and goes to 4 on 6; 3 stays for 3 and 5; 4 stays for 4 and 6
+uint8_t gogHysteresis(uint8_t state, uint8_t band) {
+    switch (state) {
+    case 1:
+        if (band == 1 || band == 3) {
+            return 1;
+        }
+        return band == 5 ? 3 : band;
+    case 2:
+        if (band == 2 || band == 4) {
+            return 2;
+        }
+        return band == 6 ? 4 : band;
+    case 3:
+        return (band == 3 || band == 5) ? 3 : band;
+    case 4:
+        return (band == 4 || band == 6) ? 4 : band;
+    default:
+        return band;
+    }
+}
+} // namespace
+
+int SCPilot::pilotLevel() {
+    if (this->actor == nullptr || this->actor->brain == nullptr) {
+        return 0;
+    }
+    return (std::clamp)(this->actor->brain->pilotLevel(), 0, 2);
+}
+
+// 13fc:0674: bank hold. Error = bank target - bank, bands 30 / 10 / -11 / -31; roll stick -4E58 / +4E58 / -2 / +2 in
+// states 1-4, 0 in 5-6.
+void SCPilot::gogBankHold(int bank, int bank_target, int level) {
+    int error = gogWrap180(bank_target - bank);
+    this->gog_bank_state = gogHysteresis(this->gog_bank_state, gogBand(error, 30, 10, -11, -31));
+    switch (this->gog_bank_state) {
+    case 1:
+        this->roll_stick = (float) -GOG_ROLL_STICK[level];
+        break;
+    case 2:
+        this->roll_stick = (float) GOG_ROLL_STICK[level];
+        break;
+    case 3:
+        this->roll_stick = -2.0f;
+        break;
+    case 4:
+        this->roll_stick = 2.0f;
+        break;
+    default:
+        this->roll_stick = 0.0f;
+        break;
+    }
+}
+
+// 13fc:055e: pitch hold. Error = pitch target - pitch, bands 15 / 3 / -4 / -16. State 1 (well below) rolls inverted
+// (bank target 180) to pull the nose down, every other state levels the wings (0). Pitch stick: 4E55 in states 1-2,
+// -6 in 3, +6 in 4, 0 in 5-6, written once the bank is within 15 deg of its target (or with DS:4EA1 set, which only
+// the behaviours set; not ported).
+void SCPilot::gogPitchHold(int pitch, int pitch_target, int &bank_target, int bank, int level) {
+    int error = pitch_target - pitch;
+    this->gog_pitch_state = gogHysteresis(this->gog_pitch_state, gogBand(error, 15, 3, -4, -16));
+    bank_target = this->gog_pitch_state == 1 ? 180 : 0;
+    int stick = 0;
+    switch (this->gog_pitch_state) {
+    case 1:
+    case 2:
+        stick = GOG_PITCH_STICK[level];
+        break;
+    case 3:
+        stick = -6;
+        break;
+    case 4:
+        stick = 6;
+        break;
+    default:
+        stick = 0;
+        break;
+    }
+    this->gogBankHold(bank, bank_target, level);
+    if (std::abs(gogWrap180(bank_target - bank)) < 15) {
+        this->pitch_stick = (float) stick;
+    }
+}
+
+// 13fc:0740: speed hold. Error = wanted - current speed (m/s), bands 200 / 20 / -21 / -70; throttle byte +31h:
+// 10 in states 2 and 4, 5 in 5-6 (on speed), 1 in 3, 1 with the speed brake in 1 (brake not ported). Notch x 10 %.
+void SCPilot::gogSpeedHold(float speed, float target) {
+    int error = (int) floorf(target) - (int) floorf(speed);
+    this->gog_speed_state = gogHysteresis(this->gog_speed_state, gogBand(error, 200, 20, -21, -70));
+    switch (this->gog_speed_state) {
+    case 2:
+    case 4:
+        this->throttle = 100.0f;
+        break;
+    case 1:
+    case 3:
+        this->throttle = 10.0f;
+        break;
+    default:
+        this->throttle = 50.0f;
+        break;
+    }
+}
+
+// 13fc:0217 / 031c: the turn angle 4E8F between the wanted and the current direction (1499:0019, horizontal headings,
+// whole degrees, positive toward the right here) and the wanted pitch 4E89. A turn angle runs 13fc:0373: bands 30 / 5
+// / -6 / -31 with hysteresis (+FAh), then
+//  - states 1-2 (over 30 deg off), 043e: bank target 50 when the pitch error is over 30, 140 when it is under -30 or
+//    under 0 with the bank past 90, else 4E5B[level]; signed to the turn; held by 0674; full pitch stick 4E55 once
+//    within 15 deg of that bank;
+//  - states 3-4 (5 to 30 deg), the pitch hold 055e, then, unless the pitch state is 1 or 2, 04eb: bank 25 to the turn,
+//    and within 15 deg of it rudder 16 (not ported: no AI rudder here) and pitch stick 2;
+//  - states 5-6 (under 5 deg), the pitch hold alone.
+// No turn angle: the pitch hold when the pitch is off, else the bank hold when the bank is off. Returns whether the
+// direction is met (no turn angle, pitch on target).
+bool SCPilot::gogSteer(Vector3D direction, const Vector3D &reference) {
+    int level = this->pilotLevel();
+    int bank = (int) floorf(this->bankAngle());
+    int pitch = (int) floorf(this->nosePitch());
+    int angle = (int) floorf(signed180(reference.Azimuth() - direction.Azimuth()));
+    int pitch_target = (int) floorf(direction.Elevation());
+    this->roll_stick = 0.0f;
+    this->pitch_stick = 0.0f;
+    if (angle != 0) {
+        uint8_t band = gogBand(angle, 30, 5, -6, -31);
+        this->gog_angle_state = gogHysteresis(this->gog_angle_state, band);
+        int bank_target = 0;
+        switch (this->gog_angle_state) {
+        case 1:
+        case 2: {
+            int pitch_error = pitch_target - pitch;
+            if (pitch_error > 30) {
+                bank_target = 50;
+            } else if (pitch_error < -30 || (std::abs(bank) > 90 && pitch_error < 0)) {
+                bank_target = 140;
+            } else {
+                bank_target = GOG_TURN_BANK[level];
+            }
+            if (angle < 0) {
+                bank_target = -bank_target;
+            }
+            this->gogBankHold(bank, bank_target, level);
+            if (std::abs(gogWrap180(bank_target - bank)) < 15) {
+                this->pitch_stick = (float) GOG_PITCH_STICK[level];
+            }
+            break;
+        }
+        case 3:
+        case 4:
+            this->gogPitchHold(pitch, pitch_target, bank_target, bank, level);
+            if (this->gog_pitch_state != 1 && this->gog_pitch_state != 2) {
+                bank_target = angle < 0 ? -25 : 25;
+                this->gogBankHold(bank, bank_target, level);
+                if (std::abs(gogWrap180(bank_target - bank)) < 15) {
+                    this->pitch_stick = 2.0f;
+                }
+            }
+            break;
+        default:
+            this->gogPitchHold(pitch, pitch_target, bank_target, bank, level);
+            break;
+        }
+        return false;
+    }
+    if (pitch_target != pitch) {
+        int bank_target = 0;
+        this->gogPitchHold(pitch, pitch_target, bank_target, bank, level);
+        return false;
+    }
+    return true;
 }
 
 bool SCPilot::combatDecision(float h, float v, float r, float dt) {

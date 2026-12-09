@@ -105,9 +105,6 @@ void SCMissionScene::spawnCast() {
                                     if (actor->pilot != nullptr) {
                                         actor->pilot->CmdGearUp();
                                     }
-                                    if (actor->brain != nullptr) {
-                                        actor->brain->beginSpawnPause();
-                                    }
                                     if (actor->plane->GetWheel() != 0) {
                                         actor->plane->SetWheel();
                                     }

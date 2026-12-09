@@ -119,6 +119,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      (1499, 1521, 1632, 167c, ovr003) with it. Decoded so far: GOG_BUILD.md, "How GOG's AI steers". `todo`
      Measured effect (item 2): in MISN-1A the remake's STERN catches and kills the MiGs, the original's never
      closes under about 1 km and kills nothing.
+     `in progress`: the controller (13fc:031c, 0373, 043e, 04eb, 055e, 0674, 0740) is ported as
+     `SCPilot::gogSteer` / `gogSpeedHold` (GOG_BUILD.md, "The controller, ported"); MISN-1A now has no kills, as
+     the original. Left: the behaviour layer (1499, 1521, 1632, 167c, ovr003) still steers as the listing's build,
+     the rudder, the speed brake and the 4EA1 flag.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `done` (sweep 150): the 100 / 50 m is GOG's line-up before the autopilot fly-by (sub_7A054,
@@ -131,7 +135,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 
 5. **Pause of AI spawned in flight is hand-timed.** The remake reaches about 36 deg of bank in 0.6 s, the original
    54 deg; the remake's nose sinks where the original's rises; the pause ends at a fixed 4 s (the original's MiGs
-   pursue at 4.0, 4.7 and over 5.7 s). `todo`
+   pursue at 4.0, 4.7 and over 5.7 s). `done` with 3b's controller: the "pause" was GOG's banked turn (bank to
+   4E5B[level], hold, pull 4E55); the calibrated pause is removed, two of the three MiGs now match (GOG_BUILD.md).
 6. **RAM comparisons cover MISN-1A only.** Fire budgets, aim tests, spawn placement, morale / flee: compare 2A
    (ground attack), 1C (C-130 route must end by minute 26.7), a SAM-heavy mission, an ace mission such as 15A. `todo`
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
