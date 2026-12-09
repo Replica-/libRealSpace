@@ -1,0 +1,342 @@
+# GOG's AI behaviours: what a plane does in an air fight (read 2026-12-10, code only)
+
+Decoded from GOG's STRIKE.EXE with `dis_gog.py` and Ghidra's decompiler (`DecompileTree.java` over every function
+Ghidra knows in 1521, 1632, 167c, 1797, 17cd, 1b55; Ghidra's output is wrong for the jump-table functions 167c:01e3,
+02e4, 10c2, so those are read from the disassembly). Nothing here was checked in the running game. Read with
+`GOG_BUILD.md` ("How GOG's AI steers", "The controller, ported", "The level tables"), which this continues.
+
+Conventions. "pilot" is the AI object passed to 1499:0222 / 1521:0006 (far pointer; GOG_BUILD calls it the plane
+object). DS offsets are in Ghidra's 7C4C data segment (Ghidra labels `DAT_812d_00xx` are DS:4E10+xx). Angles from
+`1499:0019` are whole degrees (horizontal heading difference); 8.8 values are degrees x 256 (0x700 = 7.0 deg). Times
+are 24.8 seconds (0x200 = 2.0 s). Distances are world units (|v| >> 8; metres per GOG_BUILD's units note).
+"Guess" marks anything not proven by the code.
+
+## 0. Data used by every behaviour
+
+**Per-tick globals** (reset by `13fc:002b` at the start of each AI tick, then read/written by the behaviours):
+
+| DS | what | set by |
+|---|---|---|
+| 4E6B/6F/73 | wanted direction (int32 x3) | behaviours; reset = current direction 4E77 (13fc:00b3) |
+| 4E77/7B/7F | current direction (forward row) | 13fc:009f |
+| 4E83 | current speed | 13fc:0112 |
+| 4E85 | wanted speed (0 = no speed hold) | behaviours; reset = current speed (13fc:010f) |
+| 4E87 / 4E89 | current pitch / pitch target | 13fc:0185 / 0182 (target reset = current) |
+| 4E8B / 4E8D | current bank / bank target | 13fc:016c / 0169 |
+| 4E8F | turn angle; non-zero = direct turn order to the controller | reset 0 (13fc:0188) |
+| 4E91 | height above ground | 13fc:01b4 - terrain (13fc:020a) |
+| 4E95/99/9D | own position | 13fc:019c.. |
+| 4EA1 | "pull hard" flag (controller uses 4E55[level] pitch stick) | reset 0 (13fc:020f) |
+
+The controller `13fc:031c` touches the stick only when 4E8F != 0, 4E89 != 4E87 or 4E8D != 4E8B (13fc:0323-0350),
+and holds speed only when 4E85 != 0 (13fc:035e). So a behaviour that writes the pitch stick (+32h of the controls
+block, pilot+07h) directly and leaves the targets alone keeps its stick (167c:0357, 1141).
+
+**Target geometry `13fc:0803(pilot, target)`** (called before every maneuver choice and by the pursuit tick):
+
+| DS | meaning |
+|---|---|
+| 4E1A | target object |
+| 4E1C | target class (vtable +34h; 6 = aircraft, 8 = missile, 13h = ground site, 17h = none) |
+| 4E1D/21/25 | target position - own position (int32 24.8) |
+| 4E29 | target height above its ground |
+| 4E2D | bearing: heading of the line of sight minus own heading (1499:0019(4E77, rel), signed deg) |
+| 4E2F | heading difference own forward vs target forward (13fc:090b, signed deg) |
+| 4E31 | \|angle between target's forward and target->me\| (13fc:09b4); 0 = target points at me |
+| 4E33 | distance (13fc:0935) |
+| 4E37 | target speed, word (13fc:0971) |
+
+**Level tables** (GOG_BUILD): 4E55 pull 8/12/16, 4E58 roll 8/10/16, 4E5B bank 50/60/70, 4E5E floor 1000/660/400,
+4E64 turn speed 150/175/250; ranges 4E39 gun 1400, 4E3D medium 4000, 4E41 far 45000, 4E45 close 1800, 4E49 long
+17700, 4E4D ground 5000, 4E51 height limit 8333. Level = pilot+B0h (FL > 12 -> 2, > 6 -> 1, else 0).
+
+**Pilot fields used** (GOG offsets): +07 controls block (far; +1C trigger, +21 lock request, +24 chaff, +25 flare,
++31 throttle notch, +32 pitch stick, +34 roll stick, +1A nav done), +0B flight block (near; +6D = FFh: flown by the
+13fc controller, +96 flags), +0D current maneuver (far, 0 = none), +19 type of the last maneuver that ended,
++B0 level, +B1..B9 ATRB (+B1 FL, +B2 TH, +B7 AA, +B8 SM, +B9 AR), +BE/+C2/+C6/+CA/+CE the five built-in maneuver
+objects (below), +D2 world object (near; +50 side: FFh enemy of the player, 1 player's side, 0 neutral), +D4 weapon
+system, +DC..+E4 retarget windows (+E0 clock, +E4 mask = 7 if FL < 6 else 3, ovr000 a000:09ac), +10A order code,
++124 assigned target, +132 order target, +166 goal list, +1B6/+1B8 maneuver list, +1EA reaction state
+(0 none, 1 engaged, 3 collision), +1EC missile threat, +1EE ground target, +1F0 designated target (guess),
++1F2 air target, +1F4 last shooter (1521:0ed2), +1F6 missiles allowed (set by the INTL loader), +1F7 GOAL contains 1,
++1F8 "was hit/shot at" this tick.
+
+## 1. Call tree
+
+```
+1499:0222  AI tick (per plane)
+  13fc:002b          reset stick and steering targets
+  [flight+96 bit5 && +162]  1911:21e3   else  1499:0371
+  1499:0371: flight+96 bit 5 clear -> 1521:0006; set -> end maneuver (167c:00ab), flight block +20 = 0
+  13fc:031c          controller, when flight+6D = FFh
+1521:0006  per-plane think
+  1911:0cfd, 1911:0617             (bookkeeping, not decoded)
+  1b55:026e  collision avoidance   if order != A1/A2, flight+20 == 0, DS:323D > 3, no maneuver, +1EA <= 3
+  missile threat (+1EC):           1521:0b05 evade  if (no maneuver and no reaction yet) or level 2
+                                   else 1521:0aa4 decoys  if (no maneuver or level != 0) and fast window 1521:10d8
+  1b55:0341  engage reaction       if nothing reacted yet and +1EA <= 1
+  if nothing reacted:
+     maneuver running and +1EA != 0  -> maneuver vtable +0Ch (tick)
+     else flight block (+0B)->[0]+20 != 0 -> 17cd:05e8 (order)
+     else goal list +166: call each until one returns non-zero
+```
+
+**Goal list** (pilot+166, 8-byte entries, built by ovr000 a000:05e6 from the profile's `GOAL` chunk; table DS:01C4):
+
+| GOAL byte | handler | remake |
+|---|---|---|
+| 1 | no entry; sets +1F7 = 1 (a000:0634), which enables the engage reaction | (not modelled) |
+| 2 | 17cd:05e8 order handler | `executeGoalAction` |
+| 3 | 17cd:0936 wander (random point +-10000 x 30000 units, 30 s, through the nav maneuver) | `tryWanderRandom` |
+| 4 | 1521:0d8a air combat (maneuver selector) | `combatStep` |
+| 5 | 1521:03c6 morale / wingman reaction (every 5 s, +153) | `moraleReaction` |
+
+Almost every profile has GOAL 2,1,4,3 (some 5,2,1,4,3). 17cd:05e8 dispatches on the order (+10A, table cs:090A):
+FFFF/BF -> 1521:01ae (fly to waypoint) else wander; A7/AC -> 1521:0d8a; A8/A9 -> 1521:01ae then 1521:0d8a; A4/A5 ->
+17cd:0e0c; A1 takeoff / A2 landing objects; AA -> 1911:0005. An order that is "done" (17cd:03c2) returns 0 and the
+next goal runs, so planes with a finished or no order fight through GOAL 4.
+
+**Maneuver objects.** Each is a C++ object: +0 vtable (DS word), +2 previous maneuver (far), +6 pilot (far), +0A own
+world object (near, guess), +0C type byte, +0D pilot (far), +11.. class data. Vtable (16 bytes, far pointers):
++4 evaluate(info) -> score byte, +8 start(info), +0C tick. Start `167c:00e9` pushes: saves pilot+0D at +2, sets
+pilot+0D = self. End `167c:0061` pops: pilot+0D = saved, pilot+19 = own type, and when nothing was saved calls the
+pilot's vtable +1Ch(1). Cancel `167c:00ab` clears pilot+0D, pilot+19 = type, vtable +1Ch(0). `info` is the 10-byte
+block 1521:0d8a builds: +0 target, +6 duration 2.0 s (1521:0dcc / 0ded).
+
+Built by the profile loader (ovr000 a000:014e-050f) for every AI pilot, list order and weight 0:
+
+| list | type | vtable | stored at | evaluate | start | tick | what |
+|---|---|---|---|---|---|---|---|
+| - | 15h (21) | 02CC | +BE | 167c:011a (0) | 167c:04c6 | 167c:0512 | navigate (autopilot), never scored |
+| - | 14h (20) | 02AC | +C6 | 167c:011a (0) | 167c:03c8 | 167c:045c | fly a given direction, full throttle; used by collision avoidance |
+| 0 | 13h (19) | 029C | +C2 | 167c:05a7 | 79c9:0039 | 79c9:0034 | ground attack (not decoded) |
+| 1 | 16h (22) | 028C | +CE | 167c:0965 | 167c:0a44 | 167c:0a8a | **attack: aim and fire** |
+| 2 | 0Eh (14) | 027C | - | 1797:0161 | 167c:080f | 167c:0846 | low-height climb-out |
+| 3 | 0Fh (15) | 026C | - | 1797:01bb | 167c:08ba | 167c:08f1 | slow-speed recovery |
+| 4 | 07h (7) | 025C | +CA | 1797:014f | 167c:05f8 | 167c:06c4 | **pursuit** |
+
+Then the profile's `MVRS` chunk (pairs code, signed weight; ovr000 a000:0548, list capped at 10 entries) adds, via
+a000:0a51, **only codes 3 to 6**; every other code (1, 2, 7..13, all present in the CD's profiles) creates nothing
+and is skipped (a000:057f):
+
+| MVRS code | type | vtable | evaluate | start | tick | what |
+|---|---|---|---|---|---|---|
+| 3 | 3 | 022C | 1797:0005 | 167c:015b | 167c:01e3 | jink |
+| 4 | 4 | 023C | 1797:020e | 167c:1003 | 167c:103f | zoom climb |
+| 5 | 5 | 021C | 1797:0086 | 167c:02a7 | 167c:02e4 | Immelmann |
+| 6 | 6 | 024C | 1797:02ca | 167c:1086 | 167c:10c2 | split-S |
+
+Profiles on the CD (SC.dat, scanned): the "R" files (FL 5-10) have MVRS 1+2, 2-1, 4 0, 5-1, 6-2, 7 0, 13-2, so GOG
+gives them 4 (0), 5 (-1), 6 (-2); the aces (FL 14-16) mostly 3,4,5,6 at 0; some files only 3 or 3,4.
+
+## 2. The air-combat selector, 1521:0d8a
+
+```
+if pilot+0D != 0: tick it (vtable +0C), return 1                      (1521:0d95)
+target = 1632:011e(pilot, allowGround = 1)                            (1521:0de2)
+if none: return 0  (next goal, normally the wander)
+13fc:0803(pilot, target)                                              (1521:0e12)
+best = -1000
+for each entry i of +1B8 (count +1B6):
+    skip if entry.type == 16h and pilot+19 == 16h                     (1521:0e3b)  // no attack right after an attack
+    s = entry.evaluate(info); skip if s == 0
+    total = s + entry.weight + (rand & 1 ? +1 : -1)                    (1521:0e6c)
+    if total > best: best = total, pick entry                          (strict: earlier entry wins a tie)
+pick.start(info); return 1                                            (1521:0ec3)
+```
+
+So a new target is chosen **every time a maneuver ends** (every 2-8 s), and nothing interrupts a running maneuver
+except the reactions of 1521:0006 (collision, missile, engage).
+
+### 2.1 Target selection, 1632:011e(pilot, allowGround)
+
+Walks the object list DS:5713 (1ec2:05c3). Initial best score -100 (1632:01c4). For each object `c`:
+- kind = vtable +34h; ground = c's info (vtable +0) +11h == 2. Skip unless kind == 6 or ground (1632:0239).
+- Skip ground if !allowGround (0255); skip same side or side 0 (0264, 026c); skip ground if the pilot has no
+  air-to-ground weapon (3922:287e(+D4, FCh) == 0, 0275).
+- 13fc:0803(c) for the geometry.
+- Ground: +5; class 13h with c+53h set and its range (+3Eh of info) > distance +20; distance < 4E4D (5000) +5;
+  +1EE == c +10; +1F0 == c +20; +124 == c +40 (02a1-02fd).
+- Air: skip if c's flight block (+51h, vtable +44h) has +96 bit 5 set (and forget it as +1F2) (030b-0358; meaning of
+  the bit unknown). **Skip if level != 2 and +161 == 0 and |4E2D| > 140** (035e-0381). Then:
+  c's info +52h > 6: +25, and if distance < 4E39 (1400) +10 more, and if 4E31 < 30 (it points at me) +50 more
+  (038e-03ad); distance < 4E3D (4000) +2; distance < 4E41 (45000) +2; +1F4 == c (last shooter) +10; +1F2 == c
+  (current target) +15; +1F0 == c +10; +124 == c (assigned) +25 (03b0-03fd).
+- Keep the highest (strictly greater).
+- None found and own side FFh: the player (1632:0427). (A special case at 1632:0126: with DS:140D & 140E set and 50
+  frames in a row with DS:322F x DS:323D > 12C00h, return the player at once; meaning unknown.)
+- Result stored: ground -> +1EE (and +1F2 = 0), air -> +1F2 (and +1EE = 0) (0451-04a2).
+
+No skill roll, no randomness, no distance limit other than membership of the list. Info +52h is a per-type byte of
+the object (guess: the remake's `combat_class`, JINF +52h; fighters >= 9 by 1b55:0341's test).
+
+### 2.2 Attack (type 16h): the only maneuver that fires
+
+**Evaluate 167c:0965.** Needs (pitch 4E87 >= 0 or height 4E91 >= 4E5E[level]) and 4E1C == 6. Sets +11 = 1,
++12 = +13 = 0 (missiles / gun frames fired), +16 = 4.0 s, +20 = target, +14 = weapon 167c:0e19, +1E = quality
+167c:0cf6. Score **9** if may-fire 167c:0f3a, the station 3922:28c4(+D4, +14) accepts the weapon, and +1E > 7;
+else 0.
+
+**Weapon choice 167c:0e19** (only if |4E2D| < 90; the missile flags only if pilot+1F6):
+- distance < 4E39 (1400) and a gun (mask 800h) -> 800h
+- else distance > 1400 and a radar missile (700h) -> 700h
+- else an IR missile (3) and distance < 4E49 (17700) -> 1 if beam (40 < |4E2F| < 140) and an all-aspect one (mask 1),
+  else 3
+- else 0.
+
+**Quality 167c:0cf6** returns 10 or 0. 10 when all of: may-fire 0f3a; (distance <= 2 x 4E39 = 2800 or level != 2)
+(0d22); |4E2D| <= 25 (0d4d); |elevation of the line of sight| <= 12.0 deg (511e:045a on 4E1D, compared with 0C00h);
+distance within the weapon's range: gun 4E39 1400, 700h 4E41 45000, 3 or 1 4E49 17700 (none: no check); and not a beam
+shot (40 < |4E2F| < 140) unless the weapon is mask 1 or the gun. **No minimum range** for any missile.
+
+**May fire 167c:0f3a** (by TH +B2): gun while frames +13 < 3/6/12/20 (TH < 5 / < 10 / < 14 / else); missile when
+seconds since the last launch (+E0 clock - +1A) > 30/12/4/2. (As GOG_BUILD.)
+
+**Start 167c:0a44:** evaluate if +11 == 0, push, +11 = 0, tick at once.
+
+**Tick 167c:0a8a** (every think while it runs):
+- +16 -= dt; trigger and lock request cleared.
+- `1499:0517` aim test (0ae0). Writes **4E6B = 256 x unit(rel) + 256 x (nose - W)**, where W = 1499:03c0 = the current
+  weapon station's direction (station object vtable +18h, body -> world 6415:082e; own forward 4E77 if none). That is:
+  **pure pursuit of the target's present position**, corrected so that W (not the nose) points at it. **No lead.**
+  In window when |pitch(rel) - pitch(W)| < 7.0 deg and |heading(rel) - heading(W)| < 7.0 deg (8.8, 1499:06bd-07f1)
+  and distance < 4E39 (07fe). In window and level != 0: the plane's matrix is set at once to the aim direction
+  (orthonormalise 611e:2795, world object vtable +40h, 1499:0839-0858).
+- **Wanted speed 4E85 = the target's speed** (|target velocity| >> 8, 0b27). No closure margin.
+- If may-fire and the station accepts the weapon:
+  - gun (+14 & 800h): trigger (+1C = 1) and +13++ when in window, or a burst is going (+13 > 0), or the AA roll
+    1521:08e3 fails (0b60-0b98);
+  - missile: if +1E > 0: if the weapon system's lock (+D4 -> +0Dh) is this target, launch 3922:10fe; on success
+    trigger, +1A = clock, +12++ (0bfc-0c18); else request a lock (+21 = 1, 0c47).
+- Ends (167c:0061) when +16 < 0 (4.0 s) or the target is gone. 4EA1 is not set.
+
+### 2.3 Pursuit (type 7)
+
+**Evaluate 1797:014f:** 5 when 4E1C == 6, else 0. So with the default list, pursuit (5 +- 1) runs whenever the
+attack does not qualify, and between two attacks (the attack cannot follow itself).
+
+**Start 167c:05f8:** push; +13 = info duration (2.0 s); +11 = target; flight+6D = FFh; 4E6B = rel (4E1D..) and the
+speed rule. **Tick 167c:06c4:** +13 -= dt; 13fc:0803(target) again; same steering and speed; ends at 2.0 s or no
+target. Side effects (own side FFh, target the player): distance < 4E39 and |4E2D| < 30 and |4E2F| < 30 -> DS:5096
+= own object ("on your six"); distance < 4E39 and 4E31 < 30 -> DS:164D = 1.
+
+**Steering: 4E6B = target position - own position.** Pure pursuit, no lead, no offset, no gun-line correction.
+
+**Speed (05f8 at 0666-06bd, 06c4 at 0791-07e8):**
+- |4E2D| < 30: if distance < 4E39 / 2 (700) and level != 0 -> 4E37 (target speed), else 4E37 + 100;
+- else 4E64[level] (150 / 175 / 250).
+
+### 2.4 The other combat maneuvers (MVRS 3-6)
+
+All need 4E1C == 6 in their evaluate. Durations count down at +13 (+12 for type 6) by DS:322F.
+
+**Type 3 jink.** Evaluate 1797:0005: 4E31 <= 30 (it points at me), |4E2D| >= 150 (it is behind me), distance <=
+4E39 (1400). Level 2: 0 if the last maneuver was a jink; 4 if distance < 700, else 0. Level 0-1: 5 if distance <
+700, else 4. Start 167c:015b: duration info (2.0 s); +17 = target is the player; state +11 = random(5) if height
+< 4E5E[level], else random(8) (167c:01ae-01cb). Tick 167c:01e3: 4E85 = 4E64[level]; jump table 167c:0297:
+
+| state | 4E89 pitch | 4E8F turn |
+|---|---|---|
+| 0 | +30 | -30 |
+| 1 | +30 | - |
+| 2 | +30 | +30 |
+| 3, 4 | 0 | -30 |
+| 5 | -30 | -30 |
+| 6 | -30 | - |
+| 7 | -30 | +30 |
+
+(4E8F = +-30 puts the controller in its states 3-4: 25 deg bank turn with pitch hold, 13fc:04eb / 055e.) So low
+pilots (under the floor) only climb or turn level. Ends at 2.0 s.
+
+**Type 4 zoom climb.** Evaluate 1797:020e: height <= 4E51 (8333); last maneuver a split-S (type 6) -> 9. Else needs
+|4E2D| > 89 and (4E31 > 89 or distance >= 4E39); if the last was type 4: 9 when distance < 1000, else base 3;
+4E31 < 155 +1, else +3; distance < 4E5E[level] +4, else distance < 1000 +2; capped at 8. Start 167c:1003: duration
+2.0 s. Tick 167c:103f: 4E89 = 30 (0 when speed 4E83 < 100), 4E85 = 400; bank and heading left alone.
+
+**Type 5 Immelmann.** Evaluate 1797:0086: height <= 8333, speed >= 200, pitch -10..20, 504e:002e(+D8) == 0 (guess:
+gear up). Head-on (distance < 2 x 4E39, |4E2D| < 20, |4E2F| > 160) -> 7. Else (distance < 1000 ? 3 : 0) plus
+|4E2D| >= 151 -> +3, >= 91 -> +1. Start 167c:02a7: 8.0 s, state 0. Tick 167c:02e4 (table 03c0), 4E85 = 400:
+state 0 bank target 0 until |bank| < 20; 1: bank 0 and pitch stick = 4E55[level] until pitch > 35; 2: stick
+4E55[level] until pitch < 30 (over the top); 3: pitch target 0 until pitch < 15, then end.
+
+**Type 6 split-S.** Evaluate 1797:02ca: 4E31 < 31, distance <= 4E45 (1800), pitch -12..20, **last maneuver was the
+pursuit (type 7)**, height >= 2 x 4E5E[level]. Score: speed < 130 -> 2; |4E2D| > 135 +2; distance < 2 x 4E39 +5;
+cap 8 (0 = not chosen). Start 167c:1086: 8.0 s, state 0. Tick 167c:10c2 (table 11ad): 0 speed 300, bank 180 until
+|bank| > 160; 1 bank 180, speed 150, stick 4E55[level] until pitch < -35; 2 speed 150, stick 4E55[level] until pitch
+> -35; 3 speed 300, pitch 0 until the 8 s run out.
+
+### 2.5 Safety maneuvers in the same list
+
+**Type 0Eh climb-out.** Evaluate 1797:0161: 10 when pilot+19 != 13h, flight+6D == FFh, height <= 4E5E[level] and
+pitch < 0. Start 167c:080f: 4.0 s. Tick 167c:0846: below height 200 with 504e:002e(+D8) set, 1499:0188 (guess: gear
+up); 4E89 = 20, 4E8D = 0, 4E85 = 300, **4EA1 = 1** (0898).
+
+**Type 0Fh slow recovery.** Evaluate 1797:01bb: 10 when flight+6D == FFh and (flight+96 bit 6, or speed 4E83 < 80
+and pitch > 0). Start 167c:08ba: 8.0 s. Tick 167c:08f1: as 0Eh but 4E89 = 5, **4EA1 = 1** (0943).
+
+Scores 10 beat the attack's 9 except on a tie of 10 - 1 vs 9 + 1 where the attack, earlier in the list, wins.
+
+### 2.6 Reactions in 1521:0006 (around the selector)
+
+- **Engage 1b55:0341.** Runs a retarget 1632:011e(pilot, 0) (air only) when +1F8 (hit / shot at) or the **slow**
+  window 1521:10a7 opens (once per (mask+1) s of +E0: 8 s for FL < 6, 4 s otherwise). Then, with an air target,
+  +1EA == 0 and GOAL containing 1 (+1F7): unless hit, needs |bearing to it| >= 151, |heading difference| <= 29 and
+  distance < 4E39 (it sits on my six in gun range). Then +1EA = 1 and: if own info +52h >= 9, cancel a nav maneuver
+  and run 1521:0d8a (fight, returns 1); else if idle and order FFFF/A5/A4, break off into the wander (17cd:0936);
+  order AA (wingman of the player) has its own branch. 50% radio call 6 when the order target is the player.
+- **Missile 1521:0b05** (as ported, GOG_BUILD): band 1521:0929 by weapon class (700h: < 4000 / < 45000 / else;
+  3: < 1800 / < 17700 / else); decoys in bands 1-2 (fast window); band 1 level 2 above 3 x floor: pitch -45, speed
+  0, throttle 0; bands 1-2 otherwise speed 300 and beam (1499:011c, flip when > 90); band 3 speed 300 away from it;
+  4EA1 = 1; under 3 x floor the wanted direction is flattened.
+- **Collision 1b55:026e / 0000.** For each type-6 object of list DS:5713 near in x/y (squared distance < F4241h in
+  raw units; scale not settled), tests closing geometry and starts the type-14h maneuver on the cross product
+  direction (1632:000e), +1EA = 3; while +1EA = 3 the maneuver is ticked.
+
+## 3. GOG vs the remake
+
+| GOG | remake | differences that change who reaches gun / missile range |
+|---|---|---|
+| 1499:0222 / 1521:0006 | `tick`, `topLevelThink` | GOG runs the maneuver to its timer; the remake's `behaviorSelector` pre-empts every think (below). Order of reactions is the same (collision, missile, engage, goals). |
+| 1521:0d8a selector | `combatStep` + `runTournament` | GOG: no per-tick fire/pursue override; retarget at every selection; attack cannot repeat; list = 19, 22, 14, 15, 7 + MVRS 3-6 only. Remake: fixed {20,14,15,16,21,7,19,4} + every MVRS id (1, 2, 13, 16 ... do not exist in GOG). |
+| 1632:011e target score | `acquireBestThreat`, `scoreAirCandidate` | GOG: additive integers (+25 armed, +10 in gun range, +50 if it points at me, +2/+2 range bands, +15 current, +10 last shooter, +25 assigned), no FL roll. Remake: A/B weighted by AR/FL and an FL skill roll per candidate, range and missile terms. The 140 deg cutoff below level 2 is common. |
+| 1b55:0341 engage | `engageAttackerReaction` | Same test (>= 151 / <= 29 / gun range). GOG retargets on the **slow** window (4 or 8 s), the remake on the fast one (2 or 4 s). |
+| 167c:0965/0a8a attack (22) | `behaviorSelector`, `gunSnap`, `attackMayFire` | GOG: chosen only when quality 0cf6 passes (bearing <= 25, LOS elevation <= 12 deg, in weapon range, no beam shot unless all-aspect, level 2 within 2800), then **4 s committed**. Steering = pure pursuit of the present position with the station-direction correction, **no lead**; **speed = target speed**. Remake: fires and steers every think whenever its own quality > 0, with `gunPredict` lead, no speed demand, and its own quality formula with minimum ranges. |
+| 167c:0e19 weapon | `selectWeaponMask` | Same order (gun < 1400, radar > 1400, IR < 17700, mask 1 on a beam). Same. |
+| 167c:0cf6 quality (10/0) | `computeFireSolutionQuality` (0-10 graded) | GOG has no minimum missile range and a hard 25 deg bearing / 12 deg elevation gate; remake lowers quality inside `range_close` / `range_medium` and with crossing. |
+| 1499:0517 aim | `gunSnap`, `gunAim` | 7 deg window, snap for level != 0: as ported. GOG's W is the station direction (03c0), not a predicted gun line; GOG writes the aim direction as the wanted direction for the controller. |
+| 167c:05f8/06c4 pursuit (7) | maneuver 7, `interceptDispatcher`, `interceptSpeed` | GOG: 2 s, pure pursuit of the present position, speed rule only (target + 100 inside 30 deg). Remake ID7: bits, lead points (`future_rel`, +4 s), 1/2/4 s timers, gun-line steering; speed rule ported. |
+| 167c:015b/01e3 jink (3) | maneuver 3 | GOG: only with a bandit on my six inside 1400 pointing at me; 2 s of one of 8 random pitch/turn pairs at 4E64 speed. Remake ID3: random segments / split-S / climbs, 4 s, scored on nose/aspect. |
+| 167c:1003/103f zoom (4) | maneuver 4 | GOG: 2 s at pitch 30, speed 400, target behind or after a split-S. Remake ID4: 90 deg bank break until 90 deg of turn. Opposite behaviour. |
+| 167c:02a7/02e4 Immelmann (5) | maneuver 5 | GOG: wings level, full pull over the top, level; 8 s max, speed 400; head-on or target behind. Remake ID5: dive/climb phases toward the target, 10 s per phase. |
+| 167c:1086/10c2 split-S (6) | maneuver 6 | GOG: inverted pull-through, only right after a pursuit with the target pointing at me within 1800. Remake ID6: climb then reversal. |
+| 1797:0161 / 167c:0846 (14) | maneuver 14 | GOG: under the level floor and nose down -> 4 s at pitch 20, 4EA1. Remake: load-factor pull-out test. |
+| 1797:01bb / 167c:08f1 (15) | maneuver 15 | GOG: speed < 80 nose up (or flight bit 6) -> 8 s at pitch 5. Remake: stall or IAS <= minimum with pitch > 30. |
+| 1521:0b05 / 0aa4 | `reactToMissile`, `missileCountermeasures` | Ported. |
+| 1b55:026e | `scanCollisionThreats` | Not compared in detail. |
+| 17cd:05e8 / 0936, 1521:03c6, 01ae | `executeGoalAction`, `wander`, `moraleReaction`, `flyToWaypointOrder` | Not compared in detail. |
+| (none in GOG) | maneuvers 1, 2, 13, 16, 20/21 in the tournament | Do not exist in GOG's tournament (20 and 21 evaluate to 0). |
+
+What this means in a fight (reading, not measured):
+- A GOG MiG-21R (level 0, MVRS 4/5-1/6-2) cycles **pursuit 2 s (target speed + 100) -> attack 4 s (target speed,
+  firing its 12 gun frames unaimed in the first second, no snap) -> pursuit ...**, with the zoom climb when the
+  target is behind it and the Immelmann on a close head-on pass. It closes only during the pursuit seconds; during
+  the attack it holds the range. The remake's MiGs pursue with lead and fire every think instead.
+- An ace (level 2, MVRS 3-6) gets the attack only within 2800 and 25 deg, snaps the nose in the 7 deg window, and
+  jinks (2 s) when someone sits on its six inside 1400.
+- No GOG pilot leads its shots; the only "lead" in GOG is the boresight correction of the station direction.
+
+## 4. Not decoded
+
+- **Station direction (1499:03c0):** the station object's vtable +18h method was not read, so whether W is a fixed
+  boresight or a computed gun line is open. It takes no target argument, which suggests a fixed direction (guess).
+- **Ground attack (type 13h):** its start/tick (79c9:0039 / 0034) are outside the image Ghidra loaded (overlay
+  stub segment); evaluate 167c:05a7 only (5 with a ground target and an air-to-ground weapon).
+- **Info +52h / flight +96 bits 5 and 6 / pilot +161, +162, +1F0:** used as described, meaning guessed or unknown.
+- **DS:140D/140E/321C/323D special case** in 1632:0126 and 0a8a (forces the player as target / radio 20h after 50
+  frames): meaning unknown.
+- **Collision avoidance 1b55:0000:** the distance scale of its F4241h test and the closing-geometry math were not
+  worked through.
+- **Orders (17cd:05e8 handlers 0e0c, 0bd6, 1911:0005, 1521:01ae, 03c6):** dispatch read, bodies not.
+- **13fc:0217** (how the wanted direction becomes 4E8F / 4E89) is GOG_BUILD's reading, not re-checked here; in
+  particular whether a behaviour's 4E8F is kept when 4E6B also differs from 4E77.
+- Think rate: 1499:0222 is called per frame (GOG_BUILD); durations here are in game seconds via DS:322F.

@@ -299,6 +299,42 @@ protected:
         int missiles{0};            // +12h
         float last_missile{0.0f};   // +1Ah, own clock at the last launch (0 at the window's start)
     } attack;
+    // GOG's air combat (doc/decomp/GOG_AI_BEHAVIOURS.md): maneuver objects scored by 1521:0d8a when none runs, each
+    // run to its own timer. Off with SC_LISTING_COMBAT (the listing's behaviorSelector and tournament).
+    struct GogGeometry {           // 13fc:0803
+        SCMissionActors *target{nullptr};
+        Vector3D rel{0.0f, 0.0f, 0.0f};   // 4E1D
+        float distance{0.0f};             // 4E33
+        int bearing{0};                   // 4E2D: heading of the line of sight minus own heading
+        int heading_diff{0};              // 4E2F: own forward against the target's forward
+        int aspect{0};                    // 4E31: target's forward against target -> me (0: it points at me)
+        float target_speed{0.0f};         // 4E37
+        bool aircraft{false};             // 4E1C == 6
+    };
+    struct GogManeuver {
+        int type{-1};              // pilot +0D's type, -1 none
+        int last_type{-1};         // pilot +19
+        float timer{0.0f};
+        int state{0};
+        SCMissionActors *target{nullptr};
+        uint16_t weapon{0};        // attack +14
+        int quality{0};            // attack +1E
+        char scores[96]{};
+    } gog;
+    float last_missile_launch{0.0f};   // attack +1Ah: kept across attacks (the object is built once per pilot)
+    bool gogCombat();
+    SCMissionActors *gogPickTarget();
+    GogGeometry gogGeometry(SCMissionActors *target);
+    int gogEvaluate(int type, const GogGeometry &g);
+    void gogStart(int type, const GogGeometry &g);
+    bool gogTick();
+    void gogEnd();
+    void gogCancel();
+    uint16_t gogWeapon(const GogGeometry &g);
+    int gogQuality(const GogGeometry &g, uint16_t weapon);
+    bool gogMayFire(uint16_t weapon);
+    void gogAttackTick(const GogGeometry &g);
+    float gogHeight();
     bool skillCheck(uint8_t stat, int modifier);
     // 1521:08e3: three draws of 0..5 plus 1 against AA; true = the pilot holds fire when not aimed
     bool aaRoll();

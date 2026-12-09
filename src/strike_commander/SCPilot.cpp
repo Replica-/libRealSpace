@@ -723,9 +723,43 @@ void SCPilot::gogPitchHold(int pitch, int pitch_target, int &bank_target, int ba
         break;
     }
     this->gogBankHold(bank, bank_target, level);
-    if (std::abs(gogWrap180(bank_target - bank)) < 15) {
+    if (this->gog_pull) {
+        // DS:4EA1 (set by the climb-out, the slow recovery and the missile evasion): the stick is written whatever the
+        // bank, and states 1-4 all take 4E55
+        this->pitch_stick = this->gog_pitch_state >= 1 && this->gog_pitch_state <= 4 ? (float) GOG_PITCH_STICK[level] : 0.0f;
+    } else if (std::abs(gogWrap180(bank_target - bank)) < 15) {
         this->pitch_stick = (float) stick;
     }
+}
+
+// 13fc:031c with targets a behaviour wrote itself: the turn angle 4E8F (non-zero: 0373 with the pitch target), else
+// the pitch hold 055e when the pitch is off its target, else the bank hold 0674 when the bank is off its target.
+// Whole degrees; pull = DS:4EA1.
+void SCPilot::CmdGogTargets(int turn_angle, int pitch_target, int bank_target, bool pull) {
+    int level = this->pilotLevel();
+    int bank = (int) floorf(this->bankAngle());
+    int pitch = (int) floorf(this->nosePitch());
+    this->gog_pull = pull;
+    if (turn_angle != 0) {
+        // gogSteer's angle branch, with a direction of that heading and pitch
+        float heading = degreeToRad(this->plane->forward.Azimuth() - (float) turn_angle);
+        float elevation = degreeToRad((float) pitch_target + 0.25f);  // floored back to pitch_target by gogSteer
+        // Azimuth() = atan2(x, z), Elevation() = atan2(y, horizontal)
+        Vector3D direction(cosf(elevation) * sinf(heading), sinf(elevation), cosf(elevation) * cosf(heading));
+        this->gogSteer(direction, this->plane->forward);
+    } else if (pitch_target != pitch) {
+        int ignored = 0;
+        this->gogPitchHold(pitch, pitch_target, ignored, bank, level);
+    } else if (bank_target != bank) {
+        this->gogBankHold(bank, bank_target, level);
+    }
+    this->gog_pull = false;
+}
+
+// 13fc:0740 for a behaviour's wanted speed 4E85 (the reset value is the current speed, which gives notch 5)
+void SCPilot::CmdGogSpeed(float wanted) {
+    this->gogSpeedHold(this->plane->worldVelocity().Length(), wanted);
+    this->manual_throttle = (int) this->throttle;
 }
 
 // 13fc:0740: speed hold. Error = wanted - current speed (m/s), bands 200 / 20 / -21 / -70; throttle byte +31h:
@@ -786,7 +820,7 @@ bool SCPilot::gogSteer(Vector3D direction, const Vector3D &reference) {
                 bank_target = -bank_target;
             }
             this->gogBankHold(bank, bank_target, level);
-            if (std::abs(gogWrap180(bank_target - bank)) < 15) {
+            if (this->gog_pull || std::abs(gogWrap180(bank_target - bank)) < 15) {
                 this->pitch_stick = (float) GOG_PITCH_STICK[level];
             }
             break;

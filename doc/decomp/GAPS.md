@@ -70,7 +70,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    attackers launch about eight missiles from 3-4 km behind the player, passing 27-550 m, and the player is shot
    down; the remake's launch ten from 8-10 km, eight of them with the player over 40 deg off the nose (lost at
    once), the rest close to 1704 m (with `SC_MISS_FLOAT` one hits and kills). The missiles of both games fly level
-   near their launch height; the gap is where and when the AI fires (3b), to recheck once 3b is done.
+   near their launch height; the gap is where and when the AI fires (3b), rechecked with 3b's air combat: the remake's attackers now launch from 2.8-3.3 km behind and shoot the player down (item 3b).
    Left: chaff / flares (needs missiles that reach the player: after 3b), a low-level AAA pass (1900 m hits the
    ground there), and
    how the port changes air-to-air missile hits (to check against the original).
@@ -140,6 +140,21 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      `SCPilot::gogSteer` / `gogSpeedHold` (GOG_BUILD.md, "The controller, ported"); MISN-1A now has no kills, as
      the original. Left: the behaviour layer (1499, 1521, 1632, 167c, ovr003) still steers as the listing's build,
      the rudder, the speed brake and the 4EA1 flag.
+     **Air combat ported (2026-12-10):** GOG_AI_BEHAVIOURS.md (decoded from GOG's code) gives the selector
+     1521:0d8a, its target scores 1632:011e and the maneuver objects; `SCAIGogCombat.cpp` ports them (attack 22
+     with the 25 deg / 12 deg / range gates and 4 s commitment, pursuit 7 straight at the present position, climb-out
+     14 and slow recovery 15 with 4EA1, MVRS 3-6 jink / zoom / Immelmann / split-S), the engage retarget on the slow
+     window, and `SCPilot::CmdGogTargets` / `CmdGogSpeed` for behaviours that write pitch / bank / turn / speed.
+     `SC_LISTING_COMBAT` restores the listing's selector and tournament. The original's live targets
+     (`scripts/dosbox_x/ai_targets.py`, MISN-1A) show the pursuit's wanted direction equal to the relative position
+     (km, shrinking to 0): no lead, as the code says. Compared (one run each): **MISN-2A** original: missiles from
+     3-4 km behind, player shot down (one missile, three gun hits); remake: five Sidewinders from 2.8-3.3 km behind,
+     player shot down (two missile and two gun hits). **MISN-1A** original: STERN fires two missiles, no aircraft hit;
+     remake: STERN fires one Sidewinder (head-on, 2.5 km) and gun bursts, no aircraft hit (a stray burst hits an
+     unnamed ground object). Not ported: ground attack 19 (the listing's stays), the order handlers, the collision
+     reaction, flight +96h bits 5 / 6, the station direction (taken as the boresight). Remaining 3b: the other goals
+     (wander, orders, morale) and the top-level order of reactions are still the listing's. Sweep 153 stopped after
+     4 of 15 missions (1A, 1C, 2A, 7C): all as sweep 152; the other 11 not rerun.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `done` (sweep 150): the 100 / 50 m is GOG's line-up before the autopilot fly-by (sub_7A054,

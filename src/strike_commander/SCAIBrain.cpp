@@ -161,7 +161,15 @@ void SCAIBrain::topLevelThink() {
 
 bool SCAIBrain::engageAttackerReaction() {
     // AI_EngageAttackerReaction_E246 (1) : touche, ou fenetre rapide
-    if (just_hit || retarget.fastWindow()) {
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        // GOG 1b55:0341: hit, or the slow window (8 s for FL < 6, else 4 s), retargets with 1632:011e (air only)
+        if (just_hit || retarget.slowWindow()) {
+            SCMissionActors *picked = this->gogPickTarget();
+            if (picked != nullptr) {
+                air_target = picked;
+            }
+        }
+    } else if (just_hit || retarget.fastWindow()) {
         this->acquireBestThreat(false);
     }
     bool was_engaged = reaction_level == REACT_ENGAGED;
@@ -833,8 +841,30 @@ bool SCAIBrain::moraleReaction() {
 bool SCAIBrain::combatStep(bool ground_allowed) {
     // AI_BehaviorStateMachine_WeightedOptionSelector_9D05 (1) : esquive de missile
     if (this->reactToMissile()) {
+        this->gogCancel();
         this->decide("esquive de missile");
         return true;
+    }
+    // GOG 1521:0d8a: the maneuver selector replaces the listing's selector and tournament for air targets
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        if (this->gogCombat()) {
+            return true;
+        }
+        air_target = nullptr;
+        if (!ground_allowed) {
+            this->decide("pas de cible aerienne");
+            return false;
+        }
+        if (ground_target == nullptr && !this->acquireBestThreat(true)) {
+            return false;
+        }
+        if (ground_target != nullptr) {
+            air_target = nullptr;
+            this->decide("attaque au sol de %s", ground_target->actor_name.c_str());
+            this->updateGroundAttack(ground_target);
+            return ground_attack_active;
+        }
+        return false;
     }
     // (2) ciblage
     if (air_target != nullptr) {
