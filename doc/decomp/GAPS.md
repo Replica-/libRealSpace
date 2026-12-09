@@ -43,7 +43,16 @@ Status: `todo`, `in progress`, `done` (with commit).
    8 kt/s; the original's MiGs also fall to 96-144 m/s in the same fight (level_watch.tsv). Whether the bleed and
    recovery rates match needs the same manoeuvre in both games: drive stick and throttle through RAM in the
    original and the remake and compare rolls, sustained turns, climbs and top speed (the original's free fight is
-   a tail chase most of the time, `out/dosbox_x/track_migs.txt`). Also GOG's stick controller
+   a tail chase most of the time, `out/dosbox_x/track_migs.txt`).
+   **Measured (2026-12-09), MISN-1A F-16, full throttle (key 0) from rest, a short pull at 125 m/s, gear up, hands
+   off** (original: `scripts/dosbox_x/flight_test.py`, player velocity at DS:CAA0 found by `find_velocity.py`,
+   `out/dosbox_x/flight_test_orig.tsv`; remake: debugger `throttle 100`, `pull 37`, `flog`):
+   - take-off roll: speed at 1087 m 125.0 (original) vs 129.6 m/s (remake): the remake accelerates ~7% harder;
+   - hands-off climb after the pull: original steady 25 deg, remake 15 -> 17.5 deg (pitch response / trim; the
+     original's key ramps the stick, the remake's pull is full deflection, so partly the input);
+   - energy: 4900 -> 8400 m the original goes 214 -> 278 m/s (1530 W/kg), the remake 280 -> 362 m/s (1700 W/kg),
+     so ~11% more excess power at higher speed: thrust too high or drag too low. Next: the thrust (throttle curve,
+     afterburner, altitude lapse) and drag routines against GOG's build. Also GOG's stick controller
    (13fc:031c, level stick authority 8/12/16) and speed controller (13fc:0740) replace SCPilot's PID loops.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
