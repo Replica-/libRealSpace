@@ -119,6 +119,12 @@ private:
     uint8_t gog_angle_state{0};
     uint8_t gog_speed_state{0};
     bool gog_pull{false};   // DS:4EA1 for the current controller call
+    float rudder_stick{0.0f};  // controls +36h, GOG units (+-16 full); 0 at every steering call (13fc:0045)
+    // the speed brake: 13fc:0740 state 1 writes controls +28h = !(flight +96h bit 0), a toggle the flight model
+    // applies (5401:2a3b), and 13fc:002b writes +28h = bit 0 every tick: so the brake is out exactly while the speed
+    // hold is in state 1 and comes in the tick it is not
+    bool gog_brake{false};
+    bool gog_speed_ran{false};
     int pilotLevel();
     bool gogSteer(Vector3D direction, const Vector3D &reference);
     void gogPitchHold(int pitch, int pitch_target, int &bank_target, int bank, int level);

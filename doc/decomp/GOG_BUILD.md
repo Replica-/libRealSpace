@@ -242,7 +242,11 @@ undecoded; `out/ghidra/ctrl13fc.c` is the decompiler's partial view). Besides th
 - 002b resets the stick, the targets (to the current state) and 4EA1 every tick.
 `SCPilot::gogSteer` replaces the listing's sub_702A decision (`combatDecision`, kept) for every direction the
 behaviours steer to; `gogSpeedHold` replaces the bang-bang throttle when a behaviour asks for a speed (notch x
-10 %). Not ported: the rudder (the remake's AI has none), the speed brake, 4EA1 (set by behaviours not ported yet).
+10 %). 4EA1 is `gog_pull` (set by the ported climb-out, slow recovery and missile evasion). Ported 2026-12-11: the rudder
+(04eb: +36h = -16 / +16 into the turn once the bank is within 15 of 25, zeroed by 002b every tick; the AI's control
+event now carries it, +-10 full) and the speed brake (0740 state 1 writes +28h = !(flight +96h bit 0); +28h is a
+toggle the flight model applies, 5401:2a3b, and 002b writes it = bit 0 every tick, so the brake is out exactly while
+the speed hold is in state 1; `SCPilot::gog_brake`, the plane's spoilers).
 The behaviours themselves are still the listing's (`SCAIBrain`, `SCAIManeuvers`): 3b's other half.
 
 Measured (debugger `blog MIG-21R`, MISN-1A, MiGs placed in flight after the autopilot): MiG#5 and #6 (level 0)

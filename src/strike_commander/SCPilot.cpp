@@ -362,7 +362,15 @@ void SCPilot::publishControls(bool normalized) {
     planeControlEvent.control_stick_y = this->control_stick_y;
     planeControlEvent.throttle = this->throttle;
     planeControlEvent.flaps = this->flap;
+    // GOG's speed brake comes in the tick the speed hold does not run (13fc:002b's toggle, see gog_brake)
+    if (this->gog_brake && !this->gog_speed_ran) {
+        this->gog_brake = false;
+        this->spoilers = 0;
+    }
+    this->gog_speed_ran = false;
     planeControlEvent.spoilers = this->spoilers;
+    planeControlEvent.rudder = this->rudder_stick / 16.0f * 10.0f;  // the plane's rudder is +-10 full
+    this->rudder_stick = 0.0f;  // 13fc:002b zeroes it every tick; only 04eb sets it again
     planeControlEvent.wheel = this->gear;
     MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(planeControlEvent));
 }
@@ -766,10 +774,13 @@ void SCPilot::CmdGogSpeed(float wanted) {
 }
 
 // 13fc:0740: speed hold. Error = wanted - current speed (m/s), bands 200 / 20 / -21 / -70; throttle byte +31h:
-// 10 in states 2 and 4, 5 in 5-6 (on speed), 1 in 3, 1 with the speed brake in 1 (brake not ported). Notch x 10 %.
+// 10 in states 2 and 4, 5 in 5-6 (on speed), 1 in 3, 1 with the speed brake in 1 (see gog_brake). Notch x 10 %.
 void SCPilot::gogSpeedHold(float speed, float target) {
     int error = (int) floorf(target) - (int) floorf(speed);
     this->gog_speed_state = gogHysteresis(this->gog_speed_state, gogBand(error, 200, 20, -21, -70));
+    this->gog_speed_ran = true;
+    this->gog_brake = this->gog_speed_state == 1;
+    this->spoilers = this->gog_brake ? 1 : 0;
     switch (this->gog_speed_state) {
     case 2:
     case 4:
@@ -792,7 +803,7 @@ void SCPilot::gogSpeedHold(float speed, float target) {
 //    under 0 with the bank past 90, else 4E5B[level]; signed to the turn; held by 0674; full pitch stick 4E55 once
 //    within 15 deg of that bank;
 //  - states 3-4 (5 to 30 deg), the pitch hold 055e, then, unless the pitch state is 1 or 2, 04eb: bank 25 to the turn,
-//    and within 15 deg of it rudder 16 (not ported: no AI rudder here) and pitch stick 2;
+//    and within 15 deg of it full rudder (16) into the turn and pitch stick 2;
 //  - states 5-6 (under 5 deg), the pitch hold alone.
 // No turn angle: the pitch hold when the pitch is off, else the bank hold when the bank is off. Returns whether the
 // direction is met (no turn angle, pitch on target).
@@ -804,6 +815,7 @@ bool SCPilot::gogSteer(Vector3D direction, const Vector3D &reference) {
     int pitch_target = (int) floorf(direction.Elevation());
     this->roll_stick = 0.0f;
     this->pitch_stick = 0.0f;
+    this->rudder_stick = 0.0f;  // 13fc:0045
     if (angle != 0) {
         uint8_t band = gogBand(angle, 30, 5, -6, -31);
         this->gog_angle_state = gogHysteresis(this->gog_angle_state, band);
@@ -835,6 +847,8 @@ bool SCPilot::gogSteer(Vector3D direction, const Vector3D &reference) {
                 bank_target = angle < 0 ? -25 : 25;
                 this->gogBankHold(bank, bank_target, level);
                 if (std::abs(gogWrap180(bank_target - bank)) < 15) {
+                    // 13fc:052c..0556: full rudder (+36h = -16 / +16) into the turn, then pitch stick 2
+                    this->rudder_stick = angle < 0 ? -16.0f : 16.0f;
                     this->pitch_stick = 2.0f;
                 }
             }
