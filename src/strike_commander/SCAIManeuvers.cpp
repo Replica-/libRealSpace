@@ -1213,7 +1213,12 @@ bool SCAIBrain::collisionCourse(SCMissionActors *other) {
     // AI_ProximityGeometricWarning_315B : ecart perpendiculaire a la visee et a sa trajectoire a 4 s,
     // score ID20 nul (< 5) -> vecteur inverse ; quasi nul -> Utility_Helper_55DB4 (5, 5, 1000) en axes asm
     Vector3D side = -Vector3D::Cross(away, other_velocity * 4.0f);
-    if (side.Length() < 1.0f) {
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        // GOG 1632:000e: (own - other) x (other's position in 4 s (526f:0265) - other), 611e:0230, a right-handed
+        // cross product in the original's axes; the remake's (x, up, -y) is a rotation of them, so no sign change.
+        // No near-zero fallback in GOG.
+        side = Vector3D::Cross(away, other_velocity * 4.0f);
+    } else if (side.Length() < 1.0f) {
         side = Vector3D(5.0f, 1000.0f, -5.0f);
     }
     this->abandonBehavior();

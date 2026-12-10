@@ -314,6 +314,9 @@ Scores 10 beat the attack's 9 except on a tie of 10 - 1 vs 9 + 1 where the attac
   result**); A8 / A9 -> 068f (1521:01ae, else 1521:0d8a, else 08f8); AA -> 0659 (1911:0005, not decoded: Ghidra
   has no function there). The remake's A7 returned 1 whatever the selector did (a plane with no target coasted);
   now it returns the selector's result, so the next goal (the wander) runs, as GOG.
+  Same for A8 / A9 and AC (2026-12-11, `defendExec` / `attackAreaOrder`, GOG path): with nothing to fly to or fight
+  they return 0 and the next goal runs; the remake wandered itself (A8 / A9) or flew the listing's patrol back to the
+  area centre (AC, sub_8548; GOG's handler has no patrol). No AC in the 15-mission sweep (6X, C3 use it).
 - **Fly to waypoint 1521:01ae**: the point (+FC object or +FE/+102, height +12A above ground); farther than +126
   (radius) -> 2 s navigation at speed +12E, returns 1; else 0 (17cd:05e8 then wanders). As the remake.
 - **Engage 1b55:0341** (ported as `gogEngageReaction`): the test runs only when hit (+1F8), when the slow window
@@ -460,18 +463,21 @@ What this means in a fight (reading, not measured):
 
 ## 4. Not decoded
 
-- **Station direction (1499:03c0):** the station object's vtable +18h method was not read, so whether W is a fixed
-  boresight or a computed gun line is open. It takes no target argument, which suggests a fixed direction (guess).
-- **Ground attack (type 13h):** its start/tick (79c9:0039 / 0034) are outside the image Ghidra loaded (overlay
-  stub segment); evaluate 167c:05a7 only (5 with a ground target and an air-to-ground weapon).
+- **Station direction (1499:03c0)** and **ground attack (type 13h)**: decoded since (the station's weapon model +18h:
+  the gun's predict, zero for a missile; the ground attack in overlay 3), see their entries above; both ported.
 - **Info +52h / pilot +161, +162, +1F0:** used as described, meaning guessed or unknown.
-- **DS:140D/140E/321C/323D special case** in 1632:0126 and 0a8a (forces the player as target / radio 20h after 50
-  frames): meaning unknown.
-- **Collision avoidance 1b55:0000:** the distance scale of its F4241h test and the closing-geometry math were not
-  worked through.
+- **DS:140D/140E/321C/323D special case** in 1632:0126 and 0a8a: the copy-protection trap (2.8, line "GOG reads
+  DS:140D & 140E"); a legitimate copy never sets it. Not ported, nothing open.
+- **Collision avoidance 1b55:0000** (worked through 2026-12-11; raw far-call segments are Ghidra - 1000h): the test is
+  2.6's (24.8: 80 m = 5000h, 90 deg = 5A00h, 4.0 s = 400h). The reaction 1632:000e(pilot, P, other): P = the other
+  plane's position + its velocity x 4 s (526f:0265), direction = (own - other) x (P - other), a right-handed cross
+  product (611e:0230), type-14h maneuver for 2.0 s, no near-zero fallback. The remake negated the cross product (the
+  listing's sign; (x, up, -y) is a rotation of GOG's axes, so no flip is needed): it now swerves the way GOG does.
 - **Orders (17cd:05e8 handlers):** 0e0c, 0bd6, 1911:0005 and 1521:01ae read (2026-12-10): as the remake except the
   AA air-engaged state (2.8, ported); 03c6 is the morale reaction (2.7).
-- **13fc:0217** (how the wanted direction becomes 4E8F / 4E89) is GOG_BUILD's reading, not re-checked here; in
+- **13fc:0217** (checked 2026-12-11): the direction 4E6B is turned into 4E8F / 4E89 only when 4E8F = 0, 4E89 = 4E87 and
+  4E8D = 4E8B, so any target a behaviour wrote overrides the direction; 031c then runs 0373 (4E8F), else 055e (pitch
+  off), else 0674 (bank off), and 0740 only when 4E85 != 0. `CmdGogTargets` and `target_speed_ms > 0` match. Was: in
   particular whether a behaviour's 4E8F is kept when 4E6B also differs from 4E77.
 - Think rate: 1499:0222 is called per frame (GOG_BUILD); durations here are in game seconds via DS:322F.
 
