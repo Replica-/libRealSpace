@@ -229,6 +229,12 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    `track.py`): the original holds the mission while the player is on the ground (one friendly, DS:9F32, circles the
    field at 3585 m for 26 game minutes; the C-130 never appears); the remake also holds its C-130 parked. Timing the
    route needs the player flying the escort in both games. The remake's headless debugger runs only about 2x real time.
+   Flown (2026-12-10, take-off then autopilot): in both games the player reaches the "Way Area" intercept, Stern
+   fights the MiGs there and the autopilot stays off while they fly; the C-130 (cast 0, PROG 1: take off WP 1, area 6,
+   WP 7, WP 2, land WP 2) is still parked, as it only starts when the player reaches nav point 3 (remake minute 2.3 in
+   campaign_check, whose kill weapon clears the MiGs). Success (STAT[0] = flag 3) comes from the C-130's landing; the
+   remake's 26.7 = take-off at 2.3 + about 24.4 min of route. Timing it in the original needs the MiGs shot down
+   first (by hand, or a RAM kill); not done.
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
    predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no
