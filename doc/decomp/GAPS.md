@@ -225,6 +225,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    4E5B[level], hold, pull 4E55); the calibrated pause is removed, two of the three MiGs now match (GOG_BUILD.md).
 6. **RAM comparisons cover MISN-1A only.** Fire budgets, aim tests, spawn placement, morale / flee: compare 2A
    (ground attack), 1C (C-130 route must end by minute 26.7), a SAM-heavy mission, an ace mission such as 15A. `todo`
+   1C first look (2026-12-10, player left on the runway, original at its own 4x time compression, Shift+Tab twice,
+   `track.py`): the original holds the mission while the player is on the ground (one friendly, DS:9F32, circles the
+   field at 3585 m for 26 game minutes; the C-130 never appears); the remake also holds its C-130 parked. Timing the
+   route needs the player flying the escort in both games. The remake's headless debugger runs only about 2x real time.
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
    predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no
