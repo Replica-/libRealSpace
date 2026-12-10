@@ -98,7 +98,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      taken from the aircraft's WEAP INFO (already parsed as `air_target_range` / `air_target_cone`; 20000 / 60
      without one). After it: MISN-1A STERN fires two Sidewinders (2.5 / 1.5 km), no kill; MISN-2A unchanged (five
      from 2.8-3.3 km behind, player shot down).
-   Left: a low-level AAA pass (1900 m hits the ground there).
+   **Low 40 mm AAA passes (2026-12-10):** the four guns (#43 / #44 / #47 / #48) stand in a 75 m basin between
+   ~2000 m ridges (`ground X Z` in the debugger autotest; the 1900 m crash was the ridge at x 36-40 km). Both games:
+   player put at (34000, 2200, -35500) to get flying, then dropped to (42500, 400) or (41000, 1100) heading east
+   (remake `aaalow.txt` / `aaa1100.txt`, original `place.py` twice then `hit_watch.py`). 400 m: original no gun hit,
+   the player flies into the 845 m hill at x 52 km (terrain crash, vtable 1990); remake 94 rounds, one hit (9, left
+   wing, two missiles lost), then the same hill. 1100 m: no hit in either (remake 172 rounds); both climb out over
+   all four guns to about 65-67 km, 2200-2300 m. No gap found at this sample size.
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun
    bursts, Stern guns and two missiles). Counting hits needs a breakpoint in the aircraft hit handler sub_9D910,

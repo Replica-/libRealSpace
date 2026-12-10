@@ -1336,6 +1336,13 @@ void DebugStrike::autotestTick() {
             }
         } else if (cmd == "ground" && log != nullptr) {
             // ground: each aircraft's altitude, its groundlevel field and the terrain height under it
+            // ground X Z: the terrain height at that point (engine axes)
+            if (!arg.empty() && (isdigit((unsigned char) arg[0]) || arg[0] == '-')) {
+                float gx = (float) std::atof(arg.c_str()), gz = 0.0f;
+                is >> gz;
+                fprintf(log, "frame %d: terrain at %.0f %.0f: %.1f\n", this->autotest_frame, gx, gz,
+                        this->current_mission->area->getY(gx, gz));
+            }
             for (auto actor : this->current_mission->actors) {
                 if (actor->plane != nullptr && actor->is_active) {
                     int centre = BLOCK_WIDTH * BLOCK_PER_MAP_SIDE_DIV_2;
@@ -1347,6 +1354,13 @@ void DebugStrike::autotestTick() {
                             this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, actor->plane->y,
                             actor->plane->groundlevel, this->current_mission->area->getY(actor->plane->x, actor->plane->z),
                             block, avg);
+                }
+                // ground NAME: also every object named NAME (ground weapons, buildings) against the terrain under it
+                if (!arg.empty() && actor->actor_name == arg && actor->object != nullptr) {
+                    Vector3D o = actor->object->position;
+                    fprintf(log, "frame %d: %s#%d object %.0f %.1f %.0f terrain %.1f active %d\n", this->autotest_frame,
+                            arg.c_str(), actor->actor_id, o.x, o.y, o.z, this->current_mission->area->getY(o.x, o.z),
+                            actor->is_active ? 1 : 0);
                 }
             }
         } else if (cmd == "forces" && log != nullptr) {
