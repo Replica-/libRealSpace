@@ -595,6 +595,10 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 bool scoring_target = g_strike_neutral && e->team_id == 0 && e->plane == nullptr &&
                                       !e->on_is_destroyed.empty();
                 if (e->team_id != 255 && !scoring_target) continue;
+                // SC_SPARE=NAME: never shoot actors with that name (to watch them fly their orders, e.g. MISN-5A's
+                // TU-20 ground attack)
+                static const char *spare_name = std::getenv("SC_SPARE");
+                if (spare_name != nullptr && e->actor_name == spare_name) continue;
                 bool air = e->plane != nullptr;
                 if (!air) {
                     // Ground objects only in --strike runs, and only near the player (at the nav point).

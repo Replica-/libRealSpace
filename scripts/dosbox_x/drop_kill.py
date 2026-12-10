@@ -4,7 +4,7 @@ z up) to -1000 m, runs 2 s and reports each object's vtable (25F6 = still a plan
 Not reliable: in MISN-1C three MiGs died (vtable 130E or 0) but one pulled up from under the ground and kept flying;
 move such a plane far away instead (write +12h).
 
-    python -I drop_kill.py DS_OBJ [DS_OBJ ...]      (offsets in hex, from objects.py)
+    python -I drop_kill.py [--tries=N] DS_OBJ [DS_OBJ ...]      (offsets in hex, from objects.py)
 """
 import os
 import struct
@@ -16,7 +16,24 @@ import sc  # noqa: E402
 
 
 def main():
-    objs = [int(a, 16) for a in sys.argv[1:]]
+    tries = 1
+    args = sys.argv[1:]
+    if args and args[0].startswith("--tries="):
+        tries = int(args[0].split("=")[1])
+        args = args[1:]
+    objs = [int(a, 16) for a in args]
+    for _ in range(tries):
+        drop(objs)
+        sc.stop_v86()
+        ds = sc.strike_load() + 0x6C4C
+        objs = [o for o in objs if struct.unpack("<H", sc.mem("%X:%X" % (ds, o), 2))[0] == 0x25F6]
+        sc.ex("RUN")
+        if not objs:
+            break
+    print("still planes:", " ".join("%04X" % o for o in objs) or "none")
+
+
+def drop(objs):
     sc.stop_v86()
     ds = sc.strike_load() + 0x6C4C
     for o in objs:

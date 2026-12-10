@@ -414,8 +414,16 @@ Runs when the leader +132 is the player or the order is AAh.
   (AGM-65D, GBU-15, Mk-20, Mk-82, Durandal, LAU-3 3 s); a bomb drops when the predicted miss is under 20 + (33 v -
   3200) dt, + 150 when 3 dice over AG (+B6). State 4 (00B9): until the released object is gone. **Ported:** the
   approach geometry of states 0 / 1 and the release tolerance with its 16-bit wrap and 3-dice AG roll
-  (`updateGroundAttack`, GOG path). **Not ported:** GOG's own bomb predict (vtable +18h with mode 3 / 5, not read
-  in GOG; the remake keeps the listing's loc_41311), the state-4 wait.
+  (`updateGroundAttack`, GOG path), and the bomb predict: the model's +18h is loc_41311, identical in GOG
+  (sub_4114D maps at 1.000); 85A9:0862-0877 passes h = own height - target height, and loc_41311 takes X = own
+  height - h for any mode but 0, so the fall uses the *target's height above sea level* (a GOG quirk); t = (vz +
+  sqrt(vz^2 + 2 g X)) / g, g = 9.797, less X / ((2000 - own height) x 3 / 256 + 290) for mode 3 (Mk-20 / Mk-82);
+  mode 5 (Durandal) is 2500 ahead. State 4 was already as GOG (pitch 5 until the weapon is gone).
+  Live, MISN-5A (MiGs killed through RAM, `drop_kill.py`, player held by `hold_track.py`): the original's three
+  TU-20s fly south at about 285 m/s, reach the base about 4.5 min after their activation, then circle it at 1400 -
+  5000 for 16+ min without destroying their target (one flew into the ground). Remake (campaign_check
+  `SC_SPARE=TU-20`): with the listing's drag predict one bomb destroyed the target 10 min after activation; with
+  GOG's, three bombs (speed under 100 hits the 16-bit wrap: tolerance about 2600) and the target falls after 14.6.
 
 ## 3. GOG vs the remake
 

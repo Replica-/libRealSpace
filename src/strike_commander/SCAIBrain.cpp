@@ -2522,6 +2522,23 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
             ahead.y = 0.0f;
             ahead.Normalize();
             impact = own_position + ahead * 2500.0f;
+        } else if (gog_attack) {
+            // GOG 85A9:085b..08f3 -> the bomb model's +18h, loc_41311 (the same code in GOG), mode 3 for Mk-20 / Mk-82.
+            // The AI passes h = own height - target height, and loc_41311 takes X = own height - h for any mode
+            // but 0, so X is the target's own height above sea level, not the drop height (GOG's quirk: bombs fall
+            // short of the predicted point over high ground). Fall time t = (vz + sqrt(vz^2 + 2 g X)) / g, no drag
+            // (when the root is imaginary, t = (disc - vz) / g as the code does), less X / ((2000 - own height) x
+            // 3 / 256 + 290) (mode 3); the impact is the position plus the horizontal velocity times t.
+            const float G = 9.797f;
+            float x_height = target_position.y;
+            float vz = own_velocity.y;
+            float disc = vz * vz + 2.0f * G * x_height;
+            float root = disc >= 0.0f ? sqrtf(disc) : -disc;
+            float t = (root + vz) / G;
+            t -= x_height / ((2000.0f - own_position.y) * 3.0f / 256.0f + 290.0f);
+            impact = own_position;
+            impact.x += own_velocity.x * t;
+            impact.z += own_velocity.z * t;
         } else {
             impact = this->predictBombImpact(ground.weapon);
         }

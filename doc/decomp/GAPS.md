@@ -242,6 +242,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    (3580, a climb from z 36-28 km to 5300-5430, back to 3580); the remake ends its descent about 9 km earlier
    (z -105 km against -114 km). The original's C-130 lands at the base (-70562, -131122) about 113 s after z
    -119971 and leaves the object list; the remake reports success at minute 26.7, about 7 km before. No gap.
+   2A has no AI ground attack (its AI orders target the Learjet and the player); the campaign's AI ground attack is
+   MISN-5A's TU-20s, watched live (2026-12-10, item 12 and GOG_AI_BEHAVIOURS 2.9): GOG's bomb predict ported.
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
    predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no
@@ -337,8 +339,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     - GOG's **type-13h ground attack** is a different design (GOG_AI_BEHAVIOURS 2.9): its approach (30 deg, 2000 /
       3000 / 4000, speed 100 / 300, the extend leg on the whole reversed line, no pitch commands) is ported in
       `updateGroundAttack`, and so is the bomb tolerance (20 + (33 v - 3200) dt, 16-bit wrap below 100, +150 on a
-      1 + 3 x random(6) roll over AG); GOG's own bomb predict and the state-4 wait are not. The sweep has almost
-      no AI ground attack (MISN-5A's TU-20s reach state 1 and are shot down), so the change is not exercised there.
+      1 + 3 x random(6) roll over AG), and GOG's bomb predict (loc_41311 mode 3 with GOG's argument: the fall is
+      computed from the target's height above sea level, not the drop height). The sweep has almost no AI ground
+      attack (MISN-5A's TU-20s reach state 1 and are shot down); watched live instead (item 6, GOG_AI_BEHAVIOURS
+      2.9): the original's TU-20s circle the base for 16+ min without destroying their target, the remake's now
+      need 14.6 min and three bombs (10 min and one bomb with the listing's drag predict). One run each.
     - New, not ported: sub_48862
       quantises the pitch stick to 1/16 (keyboard stick, a skipped gap); sub_22F53 / sub_28F08 add a per-frame
       DS:163E value (unknown); sub_59CFA's engine sound (the remake has no engine pitch at all); the FLIGHT screen's
