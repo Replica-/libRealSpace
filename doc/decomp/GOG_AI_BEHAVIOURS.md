@@ -157,8 +157,8 @@ Walks the object list DS:5713 (1ec2:05c3). Initial best score -100 (1632:01c4). 
 - 13fc:0803(c) for the geometry.
 - Ground: +5; class 13h with c+53h set and its range (+3Eh of info) > distance +20; distance < 4E4D (5000) +5;
   +1EE == c +10; +1F0 == c +20; +124 == c +40 (02a1-02fd).
-- Air: skip if c's flight block (+51h, vtable +44h) has +96 bit 5 set (and forget it as +1F2) (030b-0358; meaning of
-  the bit unknown). **Skip if level != 2 and +161 == 0 and |4E2D| > 140** (035e-0381). Then:
+- Air: skip if c's flight block (+51h, vtable +44h) has +96 bit 5 set (and forget it as +1F2) (030b-0358; the bit is
+  "pilot ejected", set by the AI ejection and the kill handler's bail-out: the force sum 5401:0631 then drops thrust and lift). **Skip if level != 2 and +161 == 0 and |4E2D| > 140** (035e-0381). Then:
   c's info +52h > 6: +25, and if distance < 4E39 (1400) +10 more, and if 4E31 < 30 (it points at me) +50 more
   (038e-03ad); distance < 4E3D (4000) +2; distance < 4E41 (45000) +2; +1F4 == c (last shooter) +10; +1F2 == c
   (current target) +15; +1F0 == c +10; +124 == c (assigned) +25 (03b0-03fd).
@@ -344,11 +344,37 @@ Scores 10 beat the attack's 9 except on a tie of 10 - 1 vs 9 + 1 where the attac
   at (250, 100, 0) with order A5; the player's wingman turns on the player, leaves the fight at (250, 0, 0) with
   order AA and +132 = player, or engages on its own). Small differences not ported: GOG tests the leader (+132)
   and the escort (+134) separately; the "engage on its own" branch calls 1911:0c2d (not read).
-- **Discipline 1911:11fa**: every 3 s, +165 = LY (+B5) > 7, adjusted through a jump table on morale - 2 that the
-  decompiler could not follow (the remake's +7 / +4 / -3 / -5 table is the listing's; not re-checked).
+- **Discipline 1911:11fa**: more than 3 s after +149, +165 = LY (+B5) + {+7, +4, -3, -5}[morale - 2] > 7 (jump
+  table 1911:1292, read with `dis_gog.py`): the remake's table, unchanged.
 
 So in GOG, a player's wingman that reacts to an attacker radios 6 half the time, and for the next 15 s its morale is
 4: at the next morale reaction (every 5 s, GOAL 5 profiles) an undisciplined one leaves the fight.
+
+### 2.8 The follow order (AAh), 1911:0005 (read 2026-12-10, `dis_gog.py`, `out/ghidra/wingman.c`)
+
+Same structure as the listing's sub_B953 (map 0.86), which the remake ports as `followAllyOrder` (states +136h 0-3).
+Runs when the leader +132 is the player or the order is AAh.
+- The listing's "turn on the player" test reads `byte_6E33B`, set right after `int 15h` AX=1209h BX=5650h (a
+  protection check); GOG reads DS:140D & 140E (set in a dozen places from the same kind of check) and needs 50
+  frames in a row with DS:322F x DS:323D > 12C00h (counter DS:321C). Not ported: a legitimate copy never sets it.
+- Then the formation tick 1911:21e3 (= sub_DAA9, 0.95); a leader whose flight +96 bit 5 is set is dropped.
+- State 0 (follow): the player's target (DS:509A) with a disciplined pilot (1911:11fa) -> +136 = 3 on it, forced radio
+  10h, 12h left for later (+148); else formation, a running maneuver, the selector when +1EA == 2, or 17cd:0bd6
+  (navigate 1000 above the leader with its velocity + forward x 200 when it is under 1335 m above its ground, else
+  the pursuit maneuver on it). State 1: order AC on the leader for one think. State 2: home (2 s navigation).
+  State 3, a ground +1F0: the ground attack maneuver. State 3, an aircraft: **1911:090e**, below. After most paths
+  1911:04a6 (= sub_BD3F) makes the pending radio calls.
+- **1911:090e** (the listing's sub_C17A is only 0.60 like it; the remake fought with the selector until the target
+  died). No leader or no +1F0 -> +14D = 0, +136 = 0, +164 = 0 (back to following). Not an aircraft -> nothing. +1F2
+  = +1F0 if empty. Then on +14D (jump table 1911:0c25):
+  - 0 (or > 4): |bearing to the target| and |heading difference| from 1499:0019; cancel the maneuver; bearing < 60
+    and difference < 90 -> 3, else 1.
+  - 1: the horizontal unit vector leader -> me, turned 90 deg (sign flipped when more than 90 deg from the target's
+    direction), as the type-14h maneuver (+C6: fly a direction, full throttle) for 4.0 s; -> 2.
+  - 2: tick the maneuver; when none is running -> 3.
+  - 3: 1521:0d8a; nothing to do -> 4; for a plane not on side 1, more than 60 s after +14F -> 4.
+  - 4: as "no target": back to following.
+  Ported as `gogWingmanEngaged` (air targets only; `SC_LISTING_COMBAT` keeps the selector until the target dies).
 
 ## 3. GOG vs the remake
 
@@ -389,7 +415,7 @@ What this means in a fight (reading, not measured):
   boresight or a computed gun line is open. It takes no target argument, which suggests a fixed direction (guess).
 - **Ground attack (type 13h):** its start/tick (79c9:0039 / 0034) are outside the image Ghidra loaded (overlay
   stub segment); evaluate 167c:05a7 only (5 with a ground target and an air-to-ground weapon).
-- **Info +52h / flight +96 bits 5 and 6 / pilot +161, +162, +1F0:** used as described, meaning guessed or unknown.
+- **Info +52h / flight +96 bit 6 / pilot +161, +162, +1F0:** used as described, meaning guessed or unknown.
 - **DS:140D/140E/321C/323D special case** in 1632:0126 and 0a8a (forces the player as target / radio 20h after 50
   frames): meaning unknown.
 - **Collision avoidance 1b55:0000:** the distance scale of its F4241h test and the closing-geometry math were not

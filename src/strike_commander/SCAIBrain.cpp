@@ -190,7 +190,8 @@ bool SCAIBrain::gogEngageReaction() {
     } else if (reaction_level != REACT_ENGAGED) {
         return false;
     }
-    if (reaction_level == REACT_ENGAGED) {
+    bool was_engaged = reaction_level == REACT_ENGAGED;
+    if (was_engaged) {
         reaction_level = REACT_NONE;
     }
     const std::vector<uint8_t> &goals = owner->profile->ai.goal;
@@ -209,9 +210,11 @@ bool SCAIBrain::gogEngageReaction() {
         }
     }
     reaction_level = REACT_ENGAGED;
-    printf("AI %s#%d engage attacker=%s hit=%d command=%d formation.leader_state=%d\n", owner->actor_name.c_str(),
-           owner->actor_id, air_target->actor_name.c_str(), just_hit ? 1 : 0, owner->current_command,
-           formation.leader_state);
+    if (!was_engaged) {
+        printf("AI %s#%d engage attacker=%s hit=%d command=%d formation.leader_state=%d\n", owner->actor_name.c_str(),
+               owner->actor_id, air_target->actor_name.c_str(), just_hit ? 1 : 0, owner->current_command,
+               formation.leader_state);
+    }
     SCMissionActors *player = this->playerActor();
     SCMissionActors *leader = this->leaderActor();
     bool leader_is_player = player != nullptr && leader == player;
@@ -375,16 +378,112 @@ bool SCAIBrain::followAllyOrder(uint8_t arg) {
             }
         }
     }
+    if (formation.leader_state == 3 && formation.previous_state != 3) {
+        formation.engage_step = 0;
+        formation.engage_time = retarget.clock;
+    }
+    formation.previous_state = formation.leader_state;
     if (formation.leader_state == 3) {
         // Goal_SelectTransition etat 3 (loc_BC7E) : ordre verrouille
         objective_locked = true;
-        // a ground target given by the 'attack my target' radio command is attacked with the ground weapons
-        this->combatStep(ground_target != nullptr && owner->target == ground_target);
+        bool ground = ground_target != nullptr && owner->target == ground_target;
+        if (!ground && std::getenv("SC_LISTING_COMBAT") == nullptr) {
+            this->gogWingmanEngaged(leader);
+        } else {
+            // a ground target given by the 'attack my target' radio command is attacked with the ground weapons
+            this->combatStep(ground);
+        }
     } else if (formation.leader_state == 1) {
         objective_locked = true;
         this->combatStep(!mood.mutiny);
     }
     return true;
+}
+
+// GOG 1911:090e, the air-engaged state (+136h == 3) of the follow order (doc/decomp/GOG_AI_BEHAVIOURS.md 2.8). Sub-state
+// +14Dh: 0 -> fight at once (3) when the target is within 60 deg of the nose and its heading within 90 deg of mine,
+// else break (1); 1 -> 4 s straight at full throttle (the type 14h maneuver) perpendicular to the leader -> me line,
+// on the target's side; 2 -> until that maneuver ends; 3 -> the maneuver selector, until it has nothing to do or, for
+// a plane not on the player's side, 60 s after the engagement began (+14Fh); 4 -> back to following (+136h = 0).
+void SCAIBrain::gogWingmanEngaged(SCMissionActors *leader) {
+    SCMissionActors *target = owner->target;
+    auto back_to_formation = [&]() {
+        formation.engage_step = 0;
+        formation.leader_state = 0;
+        formation.previous_state = 0;
+        objective_locked = false;
+    };
+    if (leader == nullptr || target == nullptr || target->is_destroyed || target->object == nullptr ||
+        !target->object->alive) {
+        back_to_formation();
+        return;
+    }
+    if (target->plane == nullptr) {
+        return;  // 0943: only an aircraft is fought here
+    }
+    if (air_target == nullptr) {
+        air_target = target;
+    }
+    auto horizontal = [](Vector3D v) {
+        v.y = 0.0f;
+        return v;
+    };
+    switch (formation.engage_step) {
+    case 1: {
+        Vector3D away = horizontal(owner->plane->position - leader->plane->position);
+        away.Normalize();
+        Vector3D side(away.z, 0.0f, -away.x);
+        Vector3D to_target = horizontal(target->plane->position - owner->plane->position);
+        if (side.AngleBetween(to_target) > 90.0f) {
+            side = Vector3D(-side.x, 0.0f, -side.z);
+        }
+        this->gogCancel();
+        this->abandonBehavior();
+        this->applyManeuver(20, nullptr, reaction_level);
+        maneuver.segment = side;
+        maneuver.segment_timer = 4.0f;
+        formation.engage_step = 2;
+        this->decide("ailier : degagement 4 s");
+        this->tickBehavior();
+        return;
+    }
+    case 2:
+        if (this->behaviorRunning()) {
+            this->tickBehavior();
+            return;
+        }
+        formation.engage_step = 3;
+        return;
+    case 3: {
+        if (!this->gogCombat()) {
+            formation.engage_step = 4;
+        } else if (owner->team_id != 1 && retarget.clock - formation.engage_time > 60.0f) {
+            formation.engage_step = 4;
+        }
+        if (formation.engage_step == 4) {
+            printf("AI %s#%d wingman back to formation after %.0f s\n", owner->actor_name.c_str(), owner->actor_id,
+                   retarget.clock - formation.engage_time);
+        }
+        return;
+    }
+    case 4:
+        back_to_formation();
+        return;
+    default: {
+        Vector3D nose = horizontal(owner->plane->forward);
+        Vector3D to_target = horizontal(target->plane->position - owner->plane->position);
+        Vector3D target_nose = horizontal(target->plane->forward);
+        float bearing = floorf(nose.AngleBetween(to_target));
+        float heading_difference = floorf(nose.AngleBetween(target_nose));
+        this->gogCancel();
+        this->endManeuver(false);
+        formation.engage_step = bearing < 60.0f && heading_difference < 90.0f ? 3 : 1;
+        printf("AI %s#%d wingman engages %s: %s (bearing %.0f, heading difference %.0f)\n", owner->actor_name.c_str(),
+               owner->actor_id, target->actor_name.c_str(), formation.engage_step == 3 ? "fights" : "breaks 4 s",
+               bearing, heading_difference);
+        return;
+    }
+    }
 }
 
 SCMissionActors *SCAIBrain::playerActor() {

@@ -149,6 +149,10 @@ struct FormationState {
     SCMissionActors *leader{nullptr};
     uint8_t leader_arg{0xFF};
     uint8_t leader_state{0};
+    // GOG pilot +14Dh (the air-engaged sub-state of 1911:090e) and +14Fh (the clock when the engagement began)
+    int engage_step{0};
+    float engage_time{0.0f};
+    uint8_t previous_state{0};
     bool active{false};
     bool history_ready{false};
     Vector3D nose[32];
@@ -262,6 +266,7 @@ public:
     int radio6_time{-100};
     int gogMorale(int score);
     bool gogEngageReaction();
+    void gogWingmanEngaged(SCMissionActors *leader);
     bool muted{false};
     // confidence (CN, +0B3h) lowered in this actor's own copy (the profile can be shared)
     int cn_penalty{0};
