@@ -175,16 +175,81 @@ void SCAIBrain::topLevelThink() {
     }
 }
 
+// GOG 1b55:0341 (doc/decomp/GOG_AI_BEHAVIOURS.md "Engage reaction"). The test runs only when hit, when the slow
+// window opens (8 s for FL < 6, else 4 s; with a retarget by 1632:011e, air only) or to clear an engaged state; it
+// needs GOAL 1 (+1F7h). A wingman (order AAh, +136h == 0) engages when its leader is not the player or when the
+// attacker's own target is this plane; any other plane of class < 9 breaks off into the wander when idle without an
+// order or flying to a waypoint; a fighter (class >= 9) fights. Then, when the leader is the player, radio call 6
+// on a coin toss.
+bool SCAIBrain::gogEngageReaction() {
+    if (just_hit || retarget.slowWindow()) {
+        SCMissionActors *picked = this->gogPickTarget();
+        if (picked != nullptr) {
+            air_target = picked;
+        }
+    } else if (reaction_level != REACT_ENGAGED) {
+        return false;
+    }
+    if (reaction_level == REACT_ENGAGED) {
+        reaction_level = REACT_NONE;
+    }
+    const std::vector<uint8_t> &goals = owner->profile->ai.goal;
+    bool goal1 = std::find(goals.begin(), goals.end(), (uint8_t) 1) != goals.end();
+    if (air_target == nullptr || air_target->plane == nullptr || reaction_level != REACT_NONE || !goal1) {
+        return false;
+    }
+    if (!just_hit) {
+        Vector3D to_target = air_target->plane->position - owner->plane->position;
+        float heading_difference = owner->plane->forward.AngleBetween(air_target->plane->forward);
+        float bearing = owner->plane->forward.AngleBetween(to_target);
+        // 1499:0019 gives whole degrees: |bearing| >= 151, |heading difference| <= 29, distance < 4E39 (gun range)
+        if (floorf(bearing) < 151.0f || floorf(heading_difference) > 29.0f ||
+            to_target.Length() >= (float) owner->mission->intel.range_gun) {
+            return false;
+        }
+    }
+    reaction_level = REACT_ENGAGED;
+    printf("AI %s#%d engage attacker=%s hit=%d command=%d formation.leader_state=%d\n", owner->actor_name.c_str(),
+           owner->actor_id, air_target->actor_name.c_str(), just_hit ? 1 : 0, owner->current_command,
+           formation.leader_state);
+    SCMissionActors *player = this->playerActor();
+    SCMissionActors *leader = this->leaderActor();
+    bool leader_is_player = player != nullptr && leader == player;
+    bool fought = false;
+    if (owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && formation.leader_state == 0) {
+        bool aims_at_me = air_target->brain != nullptr && air_target->brain->air_target == owner;
+        if (!leader_is_player || aims_at_me) {
+            formation.leader_state = 3;
+            owner->target = air_target;
+            engage_target = air_target;
+            if (leader_is_player) {
+                this->say(0x12);
+            }
+        }
+    } else if (owner->current_command == OP_SET_OBJ_FOLLOW_ALLY || owner->object->entity->combat_class < 9) {
+        if (!this->behaviorRunning() &&
+            (owner->current_command == OP_NOOP || owner->current_command == OP_SET_OBJ_FLY_TO_WP)) {
+            nav.reached = true;
+            objective_locked = true;
+            this->wander();
+        }
+    } else {
+        fought = true;
+        if (!behaviors.empty() && behaviors.back() == BEHAVIOR_NAVIGATION) {
+            this->abandonNavigation();
+        }
+        this->combatStep(false);
+    }
+    if (leader_is_player && (std::rand() & 1) != 0) {
+        this->say(6);
+    }
+    return fought;
+}
+
 bool SCAIBrain::engageAttackerReaction() {
     // AI_EngageAttackerReaction_E246 (1) : touche, ou fenetre rapide
     if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
-        // GOG 1b55:0341: hit, or the slow window (8 s for FL < 6, else 4 s), retargets with 1632:011e (air only)
-        if (just_hit || retarget.slowWindow()) {
-            SCMissionActors *picked = this->gogPickTarget();
-            if (picked != nullptr) {
-                air_target = picked;
-            }
-        }
+        return this->gogEngageReaction();
     } else if (just_hit || retarget.fastWindow()) {
         this->acquireBestThreat(false);
     }
@@ -392,6 +457,9 @@ bool SCAIBrain::say(uint8_t message, bool forced) {
         said = owner->setMessage(spoken);
         last_message_time = (int) floorf(retarget.clock);
         last_message = message;
+        if (message == 6) {
+            radio6_time = last_message_time;
+        }
     }
     if (message == 9 || message == 0x0A) {
         muted = true;
@@ -752,6 +820,10 @@ int SCAIBrain::computeMorale() {
     // the player entered the current area). With no camp-1 part, or counters where more were destroyed than
     // activated, the morale is not recomputed and the previous value (+0xF5) is kept.
     SCMission *m = owner->mission;
+    const bool gog = std::getenv("SC_LISTING_COMBAT") == nullptr;
+    if (gog) {
+        return this->gogMorale(score);
+    }
     if (m->camp_activated[0] == 0 || m->camp_activated[0] < m->camp_destroyed[0] ||
         m->camp_activated[1] < m->camp_destroyed[1]) {
         return morale;
@@ -778,6 +850,53 @@ int SCAIBrain::computeMorale() {
         score = 25;
     }
     if (confidence <= 0) {
+        score = 0;
+    }
+    return score < 25 ? 5 : score < 50 ? 4 : score < 80 ? 3 : 2;
+}
+
+// GOG 1911:14d3 from the unit term on (doc/decomp/GOG_AI_BEHAVIOURS.md "Morale"). Differs from the listing's
+// sub_CD4A: counters that fail the test only skip the unit term (the listing kept the old morale); the 79 cap and
+// the 15 s rule depend on DS:1653, last frame's "an enemy (side FFh) AI pilot thought" flag (1521:0037), with no
+// range test; within 15 s of the pilot's last radio call 6 (+F4h) the score is 49 (morale 4).
+int SCAIBrain::gogMorale(int score) {
+    SCMission *m = owner->mission;
+    int own = SCMission::campIndex(owner->team_id);
+    mood.enemies_alive = 0;
+    mood.own_losses = 0;
+    if (m->camp_activated[0] != 0 && m->camp_destroyed[0] <= m->camp_activated[0] &&
+        m->camp_destroyed[1] <= m->camp_activated[1] && own >= 0) {
+        mood.enemies_alive = m->camp_activated[1 - own] - m->camp_destroyed[1 - own];
+        mood.own_losses = m->camp_destroyed[own];
+        if (mood.enemies_alive > 0) {
+            score += -8 * mood.enemies_alive - 32 * mood.own_losses;
+        }
+    }
+    if (reaction_level != REACT_NONE) {
+        score -= 50;
+    }
+    int confidence = this->confidence();
+    score += confidence < 3 ? 0 : confidence < 6 ? 15 : confidence < 12 ? 30 : confidence < 15 ? 50 : 75;
+    bool enemy_flying = false;
+    for (auto actor : m->actors) {
+        if (actor->team_id == 255 && actor->plane != nullptr && actor->brain != nullptr && actor->is_active &&
+            !actor->is_destroyed && actor->object != nullptr && actor->object->alive) {
+            enemy_flying = true;
+            break;
+        }
+    }
+    mood.enemies_active = enemy_flying;
+    if (enemy_flying) {
+        if ((int) floorf(retarget.clock) - radio6_time < 15) {
+            score = 49;
+        } else if (score > 79) {
+            score = 79;
+        }
+    }
+    if (confidence > 9 && score < 25) {
+        score = 25;
+    }
+    if (confidence < 1) {
         score = 0;
     }
     return score < 25 ? 5 : score < 50 ? 4 : score < 80 ? 3 : 2;
@@ -1270,8 +1389,10 @@ bool SCAIBrain::destroyTargetOrder(uint8_t arg) {
         return ground_attack_active;
     }
     // Goal_ExecuteAction_A8AC 0xA7 : renvoie 1 (Goal_IsComplete), quel que soit le resultat du combat
-    this->combatStep(false);
-    return true;
+    // GOG 17cd:06c5 (dispatch table 17cd:090a): A7 returns the selector's result (1521:0d8a), so with no target (all
+    // behind the 140 deg cutoff below level 2) the next GOAL runs, normally the wander
+    bool fought = this->combatStep(false);
+    return std::getenv("SC_LISTING_COMBAT") == nullptr ? fought : true;
 }
 
 bool SCAIBrain::acquireBestThreat(bool allow_new_target) {

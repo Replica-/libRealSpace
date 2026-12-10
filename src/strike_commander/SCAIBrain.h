@@ -257,6 +257,11 @@ public:
     int last_message{-1};
     // +156h, set to -100 at the pilot's reset (loc_BB4D area, raw 0x5FA4B): the first gated call needs no wait
     int last_message_time{-100};
+    // GOG pilot +F4h: the time of the last radio call 6 that passed the gate (1911:129a, 13ba-13c8; -100 at the
+    // pilot's reset, ovr000 a000:0dfa). GOG's morale (1911:14d3) is 49 for 15 s after it while an enemy flies.
+    int radio6_time{-100};
+    int gogMorale(int score);
+    bool gogEngageReaction();
     bool muted{false};
     // confidence (CN, +0B3h) lowered in this actor's own copy (the profile can be shared)
     int cn_penalty{0};

@@ -288,9 +288,67 @@ Scores 10 beat the attack's 9 except on a tie of 10 - 1 vs 9 + 1 where the attac
   3: < 1800 / < 17700 / else); decoys in bands 1-2 (fast window); band 1 level 2 above 3 x floor: pitch -45, speed
   0, throttle 0; bands 1-2 otherwise speed 300 and beam (1499:011c, flip when > 90); band 3 speed 300 away from it;
   4EA1 = 1; under 3 x floor the wanted direction is flattened.
-- **Collision 1b55:026e / 0000.** For each type-6 object of list DS:5713 near in x/y (squared distance < F4241h in
-  raw units; scale not settled), tests closing geometry and starts the type-14h maneuver on the cross product
-  direction (1632:000e), +1EA = 3; while +1EA = 3 the maneuver is ticked.
+- **Collision 1b55:026e / 0000** (`out/ghidra/collide.c`). With no maneuver, for each aircraft (info +11 == 1,
+  class 6, not self) of list DS:0903: a prefilter on the raw 24.8 horizontal differences, `dx*dx + dy*dy <= F4240h`
+  with 32-bit `imul` / `add` (1b55:000b-004b), so it **wraps**: under about 181 m apart it passes only within 3.9 m,
+  farther pairs pass whenever the sum wraps negative (about half of them, by position). Then the listing's test
+  (sub_DD21, 8.8 values): closer than 80 (0x5000), or closing (> 0) at under 90 deg (0x5A00) with a miss distance
+  under 80 and the along-track distance <= 4.0 s x closing speed. A hit starts the type-14h maneuver on 1632:000e's
+  direction, +1EA = 3; while +1EA = 3 the maneuver is ticked. The listing has no prefilter; ported in
+  `collisionCourse` (so formation wingmen, under 181 m, no longer trigger it). Checked live, MISN-2A, 150 s
+  (`scripts/dosbox_x/collide_watch.py`): the prefilter passed for pairs 492-2995 m apart, never closer, and no
+  avoidance started; the remake before the port had the two TWPGOONs swerve from each other at 87 m.
+
+### 2.7 The goal handlers, the engage reaction and morale (read 2026-12-10, Ghidra decompiler, code only)
+
+`out/ghidra/goals.c`, `morale.c`, `engage.c` (DecompileTree at linear 18606, 155D6, 153BE, 182B8, 1A5E3, 1A30A, 1B891).
+
+- **Wander 17cd:0936** = the remake's `wander()`: with no maneuver, a new point when the nav is done (controls +1A)
+  or the last maneuver was not the navigation (+19 != 15h): direction (rand % 20000 - 10000, same, 0) normalised x
+  30000, height +12A above the ground under the plane, climb clamped to +-1000, speed +12E; navigation for 30 s.
+  Otherwise the old segment again. A running maneuver is ticked. Always returns 1.
+- **Order dispatch 17cd:05e8**, table 17cd:090a (11 codes, then 11 handlers): FFFF / BF -> 066b (1521:01ae, else
+  08f8 = no action, next goal); A1 -> 07f9, A2 -> 06d9 (take-off / landing); A4 / A5 -> 0683 (17cd:0e0c: with no
+  maneuver, a 2 s navigation to +10C with the stored velocity +118 for A4 / A5, else direction x speed +12E; a
+  running maneuver is ticked); A7 / AC -> 06c5 (DS:164A = 1 when dl is set, then **only 1521:0d8a, returning its
+  result**); A8 / A9 -> 068f (1521:01ae, else 1521:0d8a, else 08f8); AA -> 0659 (1911:0005, not decoded: Ghidra
+  has no function there). The remake's A7 returned 1 whatever the selector did (a plane with no target coasted);
+  now it returns the selector's result, so the next goal (the wander) runs, as GOG.
+- **Fly to waypoint 1521:01ae**: the point (+FC object or +FE/+102, height +12A above ground); farther than +126
+  (radius) -> 2 s navigation at speed +12E, returns 1; else 0 (17cd:05e8 then wanders). As the remake.
+- **Engage 1b55:0341** (ported as `gogEngageReaction`): the test runs only when hit (+1F8), when the slow window
+  opens (1521:10a7, with the retarget 1632:011e(pilot, 0)), or while +1EA == 1 (to clear it); the remake's listing
+  port tested every think. Needs an air target (+1F2), +1EA == 0 and GOAL 1 (+1F7). Unless hit: |bearing| >= 151,
+  |heading difference| <= 29, distance < 4E39. Then +1EA = 1 and:
+  - order AAh and +136 == 0 (a wingman not yet released): engages (+136 = 3, +124 = +1F0 = attacker, +14F = clock)
+    when **its leader is not the player** (+132 != DS:5092) or the attacker's pilot (+55; its +6 == 1) has this plane
+    as its air target (+1F2); radio 12h if the leader is the player. The listing's port had the first test
+    inverted (it engaged when the leader was the player).
+  - else, order AAh or info +52h < 9: with no maneuver and order FFFF / A5 / A4, nav done, +164 = 1, wander.
+  - else (a fighter): cancel a navigation maneuver, 1521:0d8a, return 1.
+  - Then, when the leader is the player: radio call 6 on a coin toss (rand & 1). The listing's port had no such call.
+- **Radio 1911:129a(pilot, to, code, forced)**: skipped when pilot +163 is set or, unless forced, the talk gate
+  1911:1403 refuses; else records the time (+143) and code (+147), and for code 6 the time in **+F4** (-100 at the
+  pilot's reset, ovr000 a000:0dfa).
+- **Morale 1911:14d3** (cached per tick in DS:4E6A; ported as `gogMorale`): 100, or 0 when 504e:000b(+D8) and
+  504e:002e(+D8) and flight +8A != 0 (the remake's "damaged" test, not re-checked); + flight +8E x 51 / +8A - 50
+  (fuel); -50 more for orders A7 / A8 without a usable weapon, or AA when DS:36F2+6E == A8 and 259c:04ef == 0 (not
+  ported). Unit term -8 x alive enemies - 32 x own losses only when the camp counters pass (DS:36F5 != 0, 36F7 <=
+  36F5, 36FB <= 36F9): **the listing returned the old morale when they fail, GOG just skips the term.** -50 when
+  +1EA != 0; + CN band 0/15/30/50/75 (+B4). Then, if **DS:1653** (last frame's copy of DS:1646, set by 1521:0037 when
+  any enemy, side FFh, AI pilot thinks; copied in 3557:0053): **49 within 15 s of +F4** (the last radio call 6),
+  else capped at 79. CN > 9 -> at least 25; CN < 1 -> 0. Bands < 25: 5, < 50: 4, < 80: 3, else 2. The listing
+  capped at 79 when enemies were alive and had no 15 s rule. The same DS:1653 replaces the remake's "enemy within
+  radar range" in the morale reaction (mutiny needs it clear, engaging on one's own needs it set).
+- **Morale reaction 1521:03c6** = the remake's `moraleReaction` in its branches (enemy at morale 4-5 flies home +1000
+  at (250, 100, 0) with order A5; the player's wingman turns on the player, leaves the fight at (250, 0, 0) with
+  order AA and +132 = player, or engages on its own). Small differences not ported: GOG tests the leader (+132)
+  and the escort (+134) separately; the "engage on its own" branch calls 1911:0c2d (not read).
+- **Discipline 1911:11fa**: every 3 s, +165 = LY (+B5) > 7, adjusted through a jump table on morale - 2 that the
+  decompiler could not follow (the remake's +7 / +4 / -3 / -5 table is the listing's; not re-checked).
+
+So in GOG, a player's wingman that reacts to an attacker radios 6 half the time, and for the next 15 s its morale is
+4: at the next morale reaction (every 5 s, GOAL 5 profiles) an undisciplined one leaves the fight.
 
 ## 3. GOG vs the remake
 
@@ -299,7 +357,7 @@ Scores 10 beat the attack's 9 except on a tie of 10 - 1 vs 9 + 1 where the attac
 | 1499:0222 / 1521:0006 | `tick`, `topLevelThink` | GOG runs the maneuver to its timer; the remake's `behaviorSelector` pre-empts every think (below). Order of reactions is the same (collision, missile, engage, goals). |
 | 1521:0d8a selector | `combatStep` + `runTournament` | GOG: no per-tick fire/pursue override; retarget at every selection; attack cannot repeat; list = 19, 22, 14, 15, 7 + MVRS 3-6 only. Remake: fixed {20,14,15,16,21,7,19,4} + every MVRS id (1, 2, 13, 16 ... do not exist in GOG). |
 | 1632:011e target score | `acquireBestThreat`, `scoreAirCandidate` | GOG: additive integers (+25 armed, +10 in gun range, +50 if it points at me, +2/+2 range bands, +15 current, +10 last shooter, +25 assigned), no FL roll. Remake: A/B weighted by AR/FL and an FL skill roll per candidate, range and missile terms. The 140 deg cutoff below level 2 is common. |
-| 1b55:0341 engage | `engageAttackerReaction` | Same test (>= 151 / <= 29 / gun range). GOG retargets on the **slow** window (4 or 8 s), the remake on the fast one (2 or 4 s). |
+| 1b55:0341 engage | `gogEngageReaction` | Ported (2.7): tested only when hit or on the slow window, GOAL 1, the wingman test and the radio call 6. |
 | 167c:0965/0a8a attack (22) | `behaviorSelector`, `gunSnap`, `attackMayFire` | GOG: chosen only when quality 0cf6 passes (bearing <= 25, LOS elevation <= 12 deg, in weapon range, no beam shot unless all-aspect, level 2 within 2800), then **4 s committed**. Steering = pure pursuit of the present position with the station-direction correction, **no lead**; **speed = target speed**. Remake: fires and steers every think whenever its own quality > 0, with `gunPredict` lead, no speed demand, and its own quality formula with minimum ranges. |
 | 167c:0e19 weapon | `selectWeaponMask` | Same order (gun < 1400, radar > 1400, IR < 17700, mask 1 on a beam). Same. |
 | 167c:0cf6 quality (10/0) | `computeFireSolutionQuality` (0-10 graded) | GOG has no minimum missile range and a hard 25 deg bearing / 12 deg elevation gate; remake lowers quality inside `range_close` / `range_medium` and with crossing. |
@@ -313,7 +371,7 @@ Scores 10 beat the attack's 9 except on a tie of 10 - 1 vs 9 + 1 where the attac
 | 1797:01bb / 167c:08f1 (15) | maneuver 15 | GOG: speed < 80 nose up (or flight bit 6) -> 8 s at pitch 5. Remake: stall or IAS <= minimum with pitch > 30. |
 | 1521:0b05 / 0aa4 | `reactToMissile`, `missileCountermeasures` | Ported. |
 | 1b55:026e | `scanCollisionThreats` | Not compared in detail. |
-| 17cd:05e8 / 0936, 1521:03c6, 01ae | `executeGoalAction`, `wander`, `moraleReaction`, `flyToWaypointOrder` | Not compared in detail. |
+| 17cd:05e8 / 0936, 1521:03c6, 01ae | `executeGoalAction`, `wander`, `moraleReaction`, `flyToWaypointOrder` | Compared (2.7): wander, fly-to-waypoint and the morale reaction match; morale value and engage reaction ported from GOG. |
 | (none in GOG) | maneuvers 1, 2, 13, 16, 20/21 in the tournament | Do not exist in GOG's tournament (20 and 21 evaluate to 0). |
 
 What this means in a fight (reading, not measured):

@@ -1182,6 +1182,17 @@ bool SCAIBrain::scanCollisionThreats() {
 
 // AI_CollisionCourseTest_DD21 : a moins de 80 m, ou passage a moins de 80 m dans les 4 s
 bool SCAIBrain::collisionCourse(SCMissionActors *other) {
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        // GOG 1b55:0000 (doc/decomp/GOG_AI_BEHAVIOURS.md 2.6): a prefilter the listing lacks, dx^2 + dy^2 <= 1000000
+        // on the raw 24.8 horizontal differences with 32-bit imul / add, so it wraps: two planes under ~181 m apart
+        // pass only within 3.9 m, farther pairs pass when the sum wraps negative (about half of them)
+        int32_t dx = (int32_t) lroundf((owner->plane->position.x - other->plane->position.x) * 256.0f);
+        int32_t dz = (int32_t) lroundf((owner->plane->position.z - other->plane->position.z) * 256.0f);
+        uint32_t sum = (uint32_t) dx * (uint32_t) dx + (uint32_t) dz * (uint32_t) dz;
+        if ((int32_t) sum > 1000000) {
+            return false;
+        }
+    }
     Vector3D away = owner->plane->position - other->plane->position;
     float distance = away.Length();
     Vector3D other_velocity = other->plane->worldVelocity();

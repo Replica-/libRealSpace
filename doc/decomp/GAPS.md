@@ -48,7 +48,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 2. **Enemy lethality never measured.** `campaign_check` keeps the player alive, never fires missiles and destroys
    enemies directly, so AI missile hit rates on the player, SAM / AAA kill rates, AI gun hits on the player and
    chaff / flare effect are unmeasured. Count them in the original with the DOSBox-X bridge (`misn1a_combat.py`,
-   `attack_watch.py`) and compare. `in progress`
+   `attack_watch.py`) and compare. `done` (2026-12-10; parts below)
    **MISN-1A measured (2026-12-09), `hit_watch.py`** (breakpoint on the hit handler's stub, checked with a terrain
    crash): in the original nobody is hit in 150-240 s of the fight, three runs; STERN gets within about 1 km of one
    MiG for 8 s, lets one missile window lapse, fires two 3-frame bursts and loses it. In the remake STERN closes to
@@ -97,7 +97,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      station's range / cone: F-16 80000 / 90, **MiG-21 20000 / 30**; the remake used 80000 / 90 for every plane. Now
      taken from the aircraft's WEAP INFO (already parsed as `air_target_range` / `air_target_cone`; 20000 / 60
      without one). After it: MISN-1A STERN fires two Sidewinders (2.5 / 1.5 km), no kill; MISN-2A unchanged (five
-     from 2.8-3.3 km behind, player shot down).
+     from 2.8-3.3 km behind, player shot down). Sweep 154: all 15 missions as sweep 152.
    **Low 40 mm AAA passes (2026-12-10):** the four guns (#43 / #44 / #47 / #48) stand in a 75 m basin between
    ~2000 m ridges (`ground X Z` in the debugger autotest; the 1900 m crash was the ridge at x 36-40 km). Both games:
    player put at (34000, 2200, -35500) to get flying, then dropped to (42500, 400) or (41000, 1100) heading east
@@ -186,6 +186,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      reaction, flight +96h bits 5 / 6, the station direction (taken as the boresight). Remaining 3b: the other goals
      (wander, orders, morale) and the top-level order of reactions are still the listing's. Sweep 153 stopped after
      4 of 15 missions (1A, 1C, 2A, 7C): all as sweep 152; the other 11 not rerun.
+     **Goals, engage, morale, collision (2026-12-10)** (GOG_AI_BEHAVIOURS.md 2.6 / 2.7, decompiled with Ghidra):
+     wander 17cd:0936, fly-to-waypoint 1521:01ae and the morale reaction 1521:03c6 match the remake. Ported from
+     GOG: the engage reaction 1b55:0341 (`gogEngageReaction`: tested only when hit or on the slow window, GOAL 1,
+     a wingman engages when its leader is not the player or the attacker targets it (the listing's port had it
+     inverted), a 50% radio call 6 when the leader is the player); the morale value 1911:14d3 (`gogMorale`: failing
+     camp counters skip the unit term instead of keeping the old morale; cap 79 and "49 within 15 s of the last call
+     6" on DS:1653, any enemy AI aircraft up); the collision prefilter 1b55:0000 (wrapping 32-bit dx^2 + dy^2,
+     `collisionCourse`). Live: MISN-1A radio calls (`radio_watch.py`, 300 s): STERN (order A8) 0Ch, one forced 15h,
+     no call 6, as the remake; MISN-2A collision test (`collide_watch.py`): prefilter passes only for pairs 492-2995 m
+     apart, no avoidance (the remake's TWPGOONs no longer swerve at 87 m). MISN-1A / 2A outcomes unchanged; sweep
+     155: all 15 missions as sweep 154. Order dispatch 17cd:05e8 read (table 17cd:090a): A7 now returns the
+     selector's result (the remake returned 1 and a plane without a target coasted; GOG wanders); sweep 156 pending.
+     Left in 3b: the order handlers (17cd:0e0c, 0bd6, 1911:0005 for AA, 1521:01ae's callers), the discipline jump
+     table 1911:11fa, ground attack 19, flight +96h bits 5 / 6, the station direction.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `done` (sweep 150): the 100 / 50 m is GOG's line-up before the autopilot fly-by (sub_7A054,
