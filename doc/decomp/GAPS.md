@@ -244,6 +244,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    -119971 and leaves the object list; the remake reports success at minute 26.7, about 7 km before. No gap.
    2A has no AI ground attack (its AI orders target the Learjet and the player); the campaign's AI ground attack is
    MISN-5A's TU-20s, watched live (2026-12-10, item 12 and GOG_AI_BEHAVIOURS 2.9): GOG's bomb predict ported.
+   15A (2026-12-11), the same test in both games: the player held at a nav point (re-placed every 5 s; original
+   `hold_hits.py`, which also breaks on the hit / kill handler stubs; remake campaign_check `SC_HOLD_NAV=N`, which logs
+   every hit on the player, with `SC_SPARE=JACKALA,MENDEZ,PRIDEAUX`). Nav 4 (0, 12000, 60000), the two Jackals, 500 s:
+   no hit in either game (remake: three missiles and one gun burst fired). Nav 5 (10000, 12000, -10000), Jackals
+   killed (original `drop_kill.py`), Mendez alone, 500 s: no hit in either; neither Mendez engaged (remake: flies
+   his route at 11000; original: at 7285, 14 km off at the end). The original's launches were not counted. No gap
+   found; Prideaux (nav 6) not tried.
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
    predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no

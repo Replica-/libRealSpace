@@ -481,12 +481,39 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 }
             }
         }
+        if (std::getenv("SC_HOLD_NAV") != nullptr && player->health <= max_player_health - 1) {
+            std::printf("HIT: minute %.2f by %s damage %.0f\n", tick / 1800.0f,
+                        player->last_hit_by != nullptr ? player->last_hit_by->actor_name.c_str() : "?",
+                        max_player_health - player->health);
+        }
         player->health = max_player_health;
         player->object->alive = true;
         plane->crached = false;
         plane->ejected = false;
         plane->blown_up = false;
 
+        // SC_HOLD_NAV=N: stop at nav point N (1-based) and put the player back on it every 5 s (the original's
+        // hold_track.py), so both games' enemies meet the same stationary target; every hit on the player is logged.
+        static const int hold_nav = std::getenv("SC_HOLD_NAV") != nullptr ? std::atoi(std::getenv("SC_HOLD_NAV")) : 0;
+        static Vector3D hold_point{0.0f, 0.0f, 0.0f};
+        static bool hold_active = false;
+        if (hold_nav > 0) {
+            if (!hold_active && next_waypoint == (size_t) hold_nav && next_waypoint > 0) {
+                SCMissionWaypoint *wp = mission->waypoints[hold_nav - 1];
+                if (wp != nullptr && wp->spot != nullptr) {
+                    hold_active = true;
+                    hold_point = wp->spot->position;
+                    std::printf("CHECK: minute %.1f, holding at nav point %d (%.0f, %.0f, %.0f)\n", tick / 1800.0f,
+                                hold_nav, hold_point.x, hold_point.y, hold_point.z);
+                }
+            }
+            if (hold_active) {
+                next_jump = INT_MAX;
+                if (tick % (5 * TICKS_PER_SECOND) == 0) {
+                    placePlane(mission, plane, hold_point.x, hold_point.y, hold_point.z);
+                }
+            }
+        }
         if (land_at < 0 && tick >= next_jump) {
             if (next_waypoint < mission->waypoints.size()) {
                 SCMissionWaypoint *wp = mission->waypoints[next_waypoint];
@@ -595,10 +622,13 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 bool scoring_target = g_strike_neutral && e->team_id == 0 && e->plane == nullptr &&
                                       !e->on_is_destroyed.empty();
                 if (e->team_id != 255 && !scoring_target) continue;
-                // SC_SPARE=NAME: never shoot actors with that name (to watch them fly their orders, e.g. MISN-5A's
-                // TU-20 ground attack)
-                static const char *spare_name = std::getenv("SC_SPARE");
-                if (spare_name != nullptr && e->actor_name == spare_name) continue;
+                // SC_SPARE=NAME[,NAME...]: never shoot actors with those names (to watch them fly their orders, e.g.
+                // MISN-5A's TU-20 ground attack, MISN-15A's aces)
+                static const char *spare_env = std::getenv("SC_SPARE");
+                if (spare_env != nullptr &&
+                    ("," + std::string(spare_env) + ",").find("," + e->actor_name + ",") != std::string::npos) {
+                    continue;
+                }
                 bool air = e->plane != nullptr;
                 if (!air) {
                     // Ground objects only in --strike runs, and only near the player (at the nav point).
