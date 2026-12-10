@@ -197,7 +197,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      no call 6, as the remake; MISN-2A collision test (`collide_watch.py`): prefilter passes only for pairs 492-2995 m
      apart, no avoidance (the remake's TWPGOONs no longer swerve at 87 m). MISN-1A / 2A outcomes unchanged; sweep
      155: all 15 missions as sweep 154. Order dispatch 17cd:05e8 read (table 17cd:090a): A7 now returns the
-     selector's result (the remake returned 1 and a plane without a target coasted; GOG wanders); sweep 156 pending.
+     selector's result (the remake returned 1 and a plane without a target coasted; GOG wanders); sweep 156: all 15 missions as sweep 155.
      Left in 3b: the order handlers (17cd:0e0c, 0bd6, 1911:0005 for AA, 1521:01ae's callers), the discipline jump
      table 1911:11fa, ground attack 19, flight +96h bits 5 / 6, the station direction.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
@@ -228,6 +228,15 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 10. **Empty jet after an ejection** may keep thrust in the remake; the original's has none. Mostly visual. `todo`
 11. **Wingman reactions to each order** (FOLLOW, DESTROY_T, DEF_T, AC) ported from the listing but not watched in
     the running original. `todo`
+    GOG's code for it (read 2026-12-10, `dis_gog.py 1911:0005`, not ported): order AA runs 1911:0005 when the
+    leader (+132) is the player or the order is AA. A state byte +136 drives it: 0 = follow (the formation tick
+    1911:21e3 first; if the player has a target (DS:509A) and the pilot is disciplined (1911:11fa): +136 = 3,
+    +1F0 = +1F2 = that target, radio 10h forced; else a running maneuver, or with +1EA == 2 the selector, else
+    17cd:0bd6 = navigate 1000 above the leader with its velocity + forward x 200 when the leader is under 1335 m
+    above ground, else the pursuit maneuver on the leader); 1 = order AC on the leader (+FC = +124 = +132), run
+    17cd:05e8 / 1521:01ae / wander, back to AA; 2 = heading home (2 s navigation, +164 = 1); 3 = engaged (a ground
+    +1F0 gets the ground attack; continues at 1911:0489, not read). The DS:140D / 140E / 321C case (50 frames with
+    DS:322F x 323D > 12C00h) also appears here. Compare with `followAllyOrder` / the comm-menu orders.
 
 ## Audit (decides which other items exist)
 
