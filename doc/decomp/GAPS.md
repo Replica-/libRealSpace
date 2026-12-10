@@ -90,9 +90,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      0, 5113 = 0; station range 80000, cone 90 (INFO, player and STERN). Ported as `SCAIBrain::stationTick` with
      the attack's request (167c:0ab5 / 0c47) and the launch on any seeker choice (4922:10fe != 0). MISN-2A
      unchanged. MISN-1A: STERN's lock cycles over MiG-21R / C-130 / player and still reaches the MiG, two
-     Sidewinders launched (original none). Left: why the original's does not lock (frame order of the station tick
-     against the think, candidate set incl. missiles, flight +96h bit 5): trace station +0Dh live during STERN's
-     attack window.
+     Sidewinders launched (original none). `done` (2026-12-10): traced live (`scripts/dosbox_x/lock_watch.py`,
+     `out/dosbox_x/lock_watch1.txt`, breaks in the attack tick 167c:0b5d / 0bb4 / 0c3c / 0c0d): the original's STERN
+     does lock and launch: lock 0 at frame 6867, lock = its MiG target and launch at 6870 (2573 m), so the "original
+     none" was one run's outcome, not a lock that never comes (the 3b run also saw two). The trace also read each
+     station's range / cone: F-16 80000 / 90, **MiG-21 20000 / 30**; the remake used 80000 / 90 for every plane. Now
+     taken from the aircraft's WEAP INFO (already parsed as `air_target_range` / `air_target_cone`; 20000 / 60
+     without one). After it: MISN-1A STERN fires two Sidewinders (2.5 / 1.5 km), no kill; MISN-2A unchanged (five
+     from 2.8-3.3 km behind, player shot down).
    Left: a low-level AAA pass (1900 m hits the ground there).
    First look (2026-12-09, MISN-1A, player hands off after the second autopilot): the player is still flying after
    150 s of the MiG fight in both games (original `out/dosbox_x/lethality_orig1.tsv`: MiG-21s fire 12-frame gun

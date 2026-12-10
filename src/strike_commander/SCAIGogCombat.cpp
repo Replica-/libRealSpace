@@ -561,13 +561,18 @@ bool SCAIBrain::gogCombat() {
 }
 
 // 4922:11f9, the weapon station's lock (doc/decomp/GOG_AI_BEHAVIOURS.md "AI missile lock"), run every frame. Air
-// mode: candidates are the aircraft within the station's INFO range and cone (80000 / 90 deg, read in the original),
-// the AI's own side included (option DS:510A off). A request (controls +21h) steps the lock two distance ranks
+// mode: candidates are the aircraft within the station's range and cone, +3Eh / +42h, from the aircraft's WEAP INFO
+// chunk (4be1:123e; 20000 / 60 deg without one, 4be1:0e2x). Read live in MISN-1A: F-16 80000 / 90, MiG-21 20000 /
+// 30. The AI's own side is included (option DS:510A off). A request (controls +21h) steps the lock two distance ranks
 // (2ec2:08a0 twice: next farther, wrapping to the nearest) and never keeps the old lock; without a request the lock
 // is dropped when it leaves the range or the cone (4f54:0002).
 void SCAIBrain::stationTick() {
-    const float range = 80000.0f;
-    const float cos_cone = 0.0f;  // cos(90 deg)
+    RSEntity *jet = owner->object != nullptr ? owner->object->entity : nullptr;
+    const bool has_info = jet != nullptr && jet->air_target_range > 0;
+    const float range = has_info ? (float) jet->air_target_range : 20000.0f;
+    const int cone_deg = has_info ? jet->air_target_cone : 60;
+    // 08a0 skips the cone test at 180 deg
+    const float cos_cone = cone_deg >= 180 ? -2.0f : cosf((float) cone_deg * (float) M_PI / 180.0f);
     Vector3D own = owner->plane->position;
     Vector3D nose = owner->plane->forward;
     auto inside = [&](SCMissionActors *actor, float &distance) {

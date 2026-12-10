@@ -431,7 +431,12 @@ with the missile's `target_range` / `tracking_cone` and launches only if it retu
 4922:10fe step; the station lock search (08a0 cycle, radar range/cone, side test, double step) is missing, so the
 remake's STERN always has its lock one tick after asking.
 
-**Proposal.**
+**Checked live (2026-12-10, MISN-1A, `scripts/dosbox_x/lock_watch.py`).** STERN's station: range 80000, cone 90,
+mode 1; lock 0 three frames before the launch, then lock == target (a MiG at 2573 m) and 4922:10fe non-zero: the
+lock came within the frames of one request. A MiG-21's station: range 20000, cone 30 (its WEAP INFO). Ported as
+`SCAIBrain::stationTick` with the range / cone from the aircraft's WEAP INFO.
+
+**Proposal (done).**
 1. Give `SCPlane` a station lock (`station_lock`, `station_lock_request`) and run a `stationTick()` once per plane
    update after the AI think. With a request: build the candidate list (actors with target_type air, not self,
    0 < d < radar range, angle to the nose <= radar cone; radar range/cone = the plane's INFO values, default
