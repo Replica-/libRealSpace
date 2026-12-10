@@ -47,12 +47,13 @@ constexpr int TICKS_PER_SECOND = 30;
 constexpr float KILL_RANGE = 20000.0f;
 constexpr float SAFE_ALTITUDE = 1500.0f;
 
-void placePlane(SCMission *mission, SCPlane *plane, float x, float y, float z) {
+void placePlane(SCMission *mission, SCPlane *plane, float x, float y, float z, bool keep_missiles = false) {
     // Missiles in flight at the player cannot follow a teleport: left to fly on without a target they came down on
     // whatever lay ahead (MISN-12B: a dozen AIM-9s fired at the player parked on the runway blew up Wildcat base's
     // object 26, whose "on destroyed" program fails the mission). A player who really took off would have drawn them
-    // away, so they are removed.
-    if (mission->player != nullptr) {
+    // away, so they are removed. The hold (SC_HOLD_NAV) keeps them: its point stays put and the missiles are what it
+    // measures.
+    if (mission->player != nullptr && !keep_missiles) {
         int removed = 0;
         auto drop = [&](SCSimulatedObject *w) {
             if (w != nullptr && w->alive && w->target == mission->player && w->obj != nullptr &&
@@ -503,6 +504,10 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 if (wp != nullptr && wp->spot != nullptr) {
                     hold_active = true;
                     hold_point = wp->spot->position;
+                    // SC_HOLD_AT=X,UP,Z: hold there instead (remake axes), e.g. a few km from a SAM site
+                    if (const char *at = std::getenv("SC_HOLD_AT")) {
+                        std::sscanf(at, "%f,%f,%f", &hold_point.x, &hold_point.y, &hold_point.z);
+                    }
                     std::printf("CHECK: minute %.1f, holding at nav point %d (%.0f, %.0f, %.0f)\n", tick / 1800.0f,
                                 hold_nav, hold_point.x, hold_point.y, hold_point.z);
                 }
@@ -510,7 +515,48 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
             if (hold_active) {
                 next_jump = INT_MAX;
                 if (tick % (5 * TICKS_PER_SECOND) == 0) {
-                    placePlane(mission, plane, hold_point.x, hold_point.y, hold_point.z);
+                    placePlane(mission, plane, hold_point.x, hold_point.y, hold_point.z, true);
+                }
+                // every missile at the player: launch time, closest pass, end (the original's misstrack.py)
+                struct Pass { float launch; float best; float at; };
+                static std::vector<std::pair<SCSimulatedObject *, Pass>> passes;
+                float now = tick / (float) TICKS_PER_SECOND;
+                auto follow = [&](SCSimulatedObject *w, const std::string &owner) {
+                    if (w == nullptr || w->obj == nullptr || w->obj->entity_type != EntityType::missiles) {
+                        return;
+                    }
+                    auto it = std::find_if(passes.begin(), passes.end(), [w](auto &p) { return p.first == w; });
+                    if (it == passes.end()) {
+                        if (!w->alive || w->target != player) return;
+                        passes.push_back({w, {now, 1e9f, now}});
+                        std::printf("MISSILE: %.1f s launched by %s\n", now, owner.c_str());
+                        it = passes.end() - 1;
+                    }
+                    if (it->second.best < 0.0f) return;  // reported
+                    if (w->alive) {
+                        float d = (Vector3D(w->x, w->y, w->z) - plane->position).Length();
+                        if (d < it->second.best) { it->second.best = d; it->second.at = now; }
+                    } else {
+                        std::printf("MISSILE: %.1f s from %.1f s ended, closest %.0f m at %.1f s\n", now,
+                                    it->second.launch, it->second.best, it->second.at);
+                        it->second.best = -1.0f;
+                    }
+                };
+                std::vector<SCSimulatedObject *> listed;
+                for (auto *actor : mission->actors) {
+                    if (actor == nullptr || actor == player) continue;
+                    for (auto *w : actor->weapons_shooted) { follow(w, actor->actor_name); listed.push_back(w); }
+                    if (actor->plane != nullptr) {
+                        for (auto *w : actor->plane->weaps_object) { follow(w, actor->actor_name); listed.push_back(w); }
+                    }
+                }
+                // a missile taken off its owner's list has ended too (the pointer is only compared)
+                for (auto &p : passes) {
+                    if (p.second.best >= 0.0f && std::find(listed.begin(), listed.end(), p.first) == listed.end()) {
+                        std::printf("MISSILE: %.1f s from %.1f s removed, closest %.0f m at %.1f s\n", now,
+                                    p.second.launch, p.second.best, p.second.at);
+                        p.second.best = -1.0f;
+                    }
                 }
             }
         }

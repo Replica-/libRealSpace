@@ -170,7 +170,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      `in progress`: the controller (13fc:031c, 0373, 043e, 04eb, 055e, 0674, 0740) is ported as
      `SCPilot::gogSteer` / `gogSpeedHold` (GOG_BUILD.md, "The controller, ported"); MISN-1A now has no kills, as
      the original. Left: the behaviour layer (1499, 1521, 1632, 167c, ovr003) still steers as the listing's build,
-     the rudder, the speed brake and the 4EA1 flag.
+     the rudder, the speed brake and the 4EA1 flag (4EA1 was already `gog_pull`; rudder and brake ported 2026-12-11,
+     GOG_BUILD.md "The controller, ported").
      **Air combat ported (2026-12-10):** GOG_AI_BEHAVIOURS.md (decoded from GOG's code) gives the selector
      1521:0d8a, its target scores 1632:011e and the maneuver objects; `SCAIGogCombat.cpp` ports them (attack 22
      with the 25 deg / 12 deg / range gates and 4 s commitment, pursuit 7 straight at the present position, climb-out
@@ -204,11 +205,15 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      died. Six such engagements in the sweep (MISN-3A/7A/7C/13A, AA wingmen of the enemy side); sweep 157: all 15
      missions as sweep 156. MISN-1A original (`engage_watch.py`, 300 s): one engage reaction by STERN (order A8), the
      AA state never runs there. Discipline 1911:11fa read: same table as the remake. Flight +96h bit 5 is "pilot
-     ejected" (item 10). Left in 3b: the order handlers 17cd:0e0c, 0bd6, 1521:01ae's callers, ground attack 19,
+     ejected" (item 10). Left in 3b: the order handlers 17cd:0e0c, 0bd6, 1521:01ae's callers (done 2026-12-11: A8 / A9 / AC return 0 to the next goal, GOG_AI_BEHAVIOURS 2.9), ground attack 19,
      flight +96h bit 6 (the station direction: see item 12; bit 6 itself is "the player's wing stalled", only set for the player's flight at 5401:023d, so 0 for every AI plane: nothing to port). 17cd:0e0c (orders A4 / A5) read 2026-12-10: tick the running
      maneuver, else a 2.0 s navigation to +10C with the +118 velocity (other callers: the direction times +12E),
      done at 500 horizontal (17cd:045b): the remake's `returnToBase`, unchanged. 17cd:0bd6 (follow fallback): 333
      above the ground as the remake (the doc's 1335 was a misreading).
+     **Closed 2026-12-11:** rudder and speed brake ported (fff4327); A8 / A9 / AC return 0 to the next goal; 13fc:0217
+     checked (behaviour targets override the direction, as `CmdGogTargets`); collision avoidance worked through (the
+     remake's swerve was reversed: GOG's (own - other) x 4 s of the other's velocity, no sign flip). Only meanings
+     stay guessed (info +52h, pilot +161 / +162 / +1F0: used as GOG uses them). `done`
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `done` (sweep 150): the 100 / 50 m is GOG's line-up before the autopilot fly-by (sub_7A054,
@@ -224,7 +229,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    pursue at 4.0, 4.7 and over 5.7 s). `done` with 3b's controller: the "pause" was GOG's banked turn (bank to
    4E5B[level], hold, pull 4E55); the calibrated pause is removed, two of the three MiGs now match (GOG_BUILD.md).
 6. **RAM comparisons cover MISN-1A only.** Fire budgets, aim tests, spawn placement, morale / flee: compare 2A
-   (ground attack), 1C (C-130 route must end by minute 26.7), a SAM-heavy mission, an ace mission such as 15A. `todo`
+   (ground attack), 1C (C-130 route must end by minute 26.7), a SAM-heavy mission, an ace mission such as 15A. `done` (2026-12-11, all four compared; see the end of this item)
    1C first look (2026-12-10, player left on the runway, original at its own 4x time compression, Shift+Tab twice,
    `track.py`): the original holds the mission while the player is on the ground (one friendly, DS:9F32, circles the
    field at 3585 m for 26 game minutes; the C-130 never appears); the remake also holds its C-130 parked. Timing the
@@ -250,7 +255,18 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    no hit in either game (remake: three missiles and one gun burst fired). Nav 5 (10000, 12000, -10000), Jackals
    killed (original `drop_kill.py`), Mendez alone, 500 s: no hit in either; neither Mendez engaged (remake: flies
    his route at 11000; original: at 7285, 14 km off at the end). The original's launches were not counted. No gap
-   found; Prideaux (nav 6) not tried.
+   found; Prideaux (nav 6) not tried. Caveat (found 2026-12-11): until then the remake's hold re-placed the player
+   with the harness's jump, which deletes every missile aimed at the player, so the remake's three 15A missiles
+   were removed within 5 s of launch; the hold now keeps them (`placePlane(..., keep_missiles)`). 15A not rerun.
+   **SAM-heavy mission, MISN-8A (2026-12-11)**, the same held-player test at SA-2 site #45 (56400, 1493, -29100):
+   player held 4 km west at 2400 m (52400, 2400, -29100). Original: `start.py MISN-8A`, `sam8a/run8a.py 0 52400
+   2400 -29100`, then `sam8a/misstrack.py 300 OUT 52400 2400 -29100 5` (now with an optional hold). Remake:
+   campaign_check `SC_HOLD_NAV=2 SC_HOLD_AT=52400,2400,-29100`, which now logs each missile at the player
+   (`MISSILE:` launch, closest pass, end). Both: four SA-2s, one every 10 s (the site's whole load of 4), closest
+   pass 13.7-14 s after launch, no hit. Miss distances 179-311 m (original) against 1007-1010 m (remake) are not
+   comparable: both holds snap the player back while it drifts (remake ~1 km per 5 s, original ~550 m per 2.8
+   game s), so the miss depends on the snap phase. Missile life differs: the remake's end 38.5 s after launch, the
+   original's are still tracked 51-118 s after (left unchecked). No gap in the fire budget or cadence.
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
    predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no
@@ -315,6 +331,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       spread** sub_9C9A0 (GOG ovr079, raw A5290): systems are 23 fixed slots (names at raw 71030); each step's
       size is the room left in slot <round-robin position>, not in the system filled (GOG's bug, ported). **Eject**
       needs Ctrl (item 10).
+      Consequence seen in sweep 165 (2026-12-11): a TU-20 hit by the harness's kill weapon can become unkillable: its
+      wing hits spend nothing and its fuselage hits ~74 into systems already at 0, so the share stalls under DSTR;
+      whether it dies depends on the slot positions the first hits roll (MISN-5A won in 164, not in 165 with the
+      rudder shifting the rand sequence). Not yet checked live: does a TU-20 in the original die to gun hits?
     - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
       sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).

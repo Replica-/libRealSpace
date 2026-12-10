@@ -1,4 +1,4 @@
-"""misstrack.py SECONDS [OUT]: follow the original's missiles (DS objects with vtable 2842h, position 24.8 at +12h)
+"""misstrack.py SECONDS [OUT|- [X UP Z PERIOD]]: follow the original's missiles (DS objects with vtable 2842h, position 24.8 at +12h)
 and the player (DS:[5092h]); print game frame, frame step, player position and each missile's position and
 distance to the player (remake axes x, up, z). Stops the game for a moment at each sample.
 """
@@ -12,7 +12,13 @@ import sc
 
 VT = 0x2842
 secs = float(sys.argv[1])
-out = open(sys.argv[2], "w") if len(sys.argv) > 2 else None
+out = open(sys.argv[2], "w") if len(sys.argv) > 2 and sys.argv[2] != "-" else None
+# optional hold: misstrack.py SECONDS OUT|- X UP Z PERIOD puts the player back there (remake axes) every PERIOD s
+hold = None
+if len(sys.argv) > 6:
+    hx, hup, hz, period = (float(v) for v in sys.argv[3:7])
+    hold = struct.pack("<iii", int(hx * 256), int(-hz * 256), int(hup * 256))
+next_hold = 0.0
 sc.stop_v86()
 load = sc.strike_load()
 delta = sc.data_delta()
@@ -25,6 +31,10 @@ while time.time() - t0 < secs:
     d = sc.mem("%X:0" % ds, 0x10000)
     frame = sc.frame_counter(delta)
     dt = struct.unpack("<i", sc.phys(delta + 0x70458, 4))[0] / 256.0
+    if hold is not None and time.time() >= next_hold:
+        next_hold = time.time() + period
+        pp0 = struct.unpack_from("<H", d, 0x5092)[0]
+        sc.ex("SM %X:%X %s" % (ds, pp0 + 0x12, " ".join("%02X" % c for c in hold)))
     sc.ex("RUN")
     pp = struct.unpack_from("<H", d, 0x5092)[0]
     px, py, pz = (v / 256.0 for v in struct.unpack_from("<iii", d, pp + 0x12))
