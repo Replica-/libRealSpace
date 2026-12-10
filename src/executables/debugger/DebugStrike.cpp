@@ -245,6 +245,19 @@ void DebugStrike::autotestTick() {
         std::string cmd, arg;
         is >> cmd >> arg;
         FILE *log = fopen("autotest.log", "a");
+        if (cmd == "comm") {
+            // comm WHO LINE: open the comm menu, pick the WHO-th receiver, then its LINE-th listed option (the
+            // original's C, WHO, LINE keys); kept out of the else-if chain below, which is at MSVC's nesting limit
+            int line = 0;
+            is >> line;
+            this->cockpit->show_comm = false;
+            this->keyCommRadio();
+            this->sendCommRadioMessage(std::atoi(arg.c_str()));
+            this->sendCommRadioMessage(line);
+            if (log != nullptr) {
+                fprintf(log, "frame %d: comm %s %d\n", this->autotest_frame, arg.c_str(), line);
+            }
+        }
         if (cmd == "t" || cmd == "ctrl_t" || cmd == "alt_t" || cmd == "shift_t") {
             SDL_SetModState(cmd == "ctrl_t" ? KMOD_LCTRL : (cmd == "alt_t" ? KMOD_LALT : (cmd == "shift_t" ? KMOD_LSHIFT : KMOD_NONE)));
             this->keyTargetNearest();

@@ -253,8 +253,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     Ctrl (sub_13100: scancode 12h with byte_722D3 & 30h, or the Ctrl key states 72DE5h / 72E1Dh; Ctrl+E ejected live,
     E alone did nothing); the remake ejected on plain E and now binds Ctrl+E.
 11. **Wingman reactions to each order** (FOLLOW, DESTROY_T, DEF_T, AC) ported from the listing but not watched in
-    the running original. `todo`
-    GOG's code for it (read 2026-12-10, `dis_gog.py 1911:0005`, not ported): order AA runs 1911:0005 when the
+    the running original. `done` (2026-12-10) for the radio orders, live in MISN-3A (Gwen, "Phoenix", asks
+    `dihgjklm`; `scripts/dosbox_x/orders_watch.py` sends C / receiver / line and samples the pilot's +10Ah, +136h,
+    +14Dh, target and the distance; the remake's autotest has `comm WHO LINE` and `commlog`):
+    - Menus: the same lines in both games at each step (status / break formation / return to base / maintain
+      silence in formation; build formation after a break; return to base / help me! with enemy aircraft up).
+      MISN-1A's STERN ("Hawk") and C-130 ("Cargo") offer only request status in both; MISN-2A's Janet is not a
+      receiver at take-off in the original ("NO RECEIVERS").
+    - Break formation: +136h = 1 at once; Gwen opened from 200 m to 8 km in 70 s, 500-700 m above. Remake: leader
+      state 1, 4.4 km in the same time (the player's own flight differed). Build formation: +136h = 0 at once in
+      both. Return to base with Gwen broken off: refused in both (original reply 00 "No can do", forced, state kept;
+      the remake's LY > 12 / morale 4-5 test). Help me! with nothing on the player's tail: +136h = 0 in both.
+    - Not watched: attack my target (needs a target in radar range), and the follow-order's engage (state 3), which
+      `engage_watch.py` covered for 3b. No difference found.
+    GOG's code for it (read 2026-12-10, `dis_gog.py 1911:0005`; states 0 and 3 ported in `followAllyOrder` / `gogWingmanEngaged`, 1911:0489 is the leader calls): order AA runs 1911:0005 when the
     leader (+132) is the player or the order is AA. A state byte +136 drives it: 0 = follow (the formation tick
     1911:21e3 first; if the player has a target (DS:509A) and the pilot is disciplined (1911:11fa): +136 = 3,
     +1F0 = +1F2 = that target, radio 10h forced; else a running maneuver, or with +1EA == 2 the selector, else
@@ -313,5 +325,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     - New, not ported: sub_48862
       quantises the pitch stick to 1/16 (keyboard stick, a skipped gap); sub_22F53 / sub_28F08 add a per-frame
       DS:163E value (unknown); sub_59CFA's engine sound (the remake has no engine pitch at all); the FLIGHT screen's
-      two extra buttons (A272:06F5 / 0795, likely rudder pedals and one more); sub_A6D3's other order cases,
-      sub_44071, sub_553CF, sub_73940 not compared in detail.
+      two extra buttons (A272:06F5 / 0795, likely rudder pedals and one more).
+    - Compared in detail (2026-12-10): sub_A6D3 (GOG 17cd:03c2, same 11-case table 17cd:05bc; only A7 differs: GOG
+      also ends DESTROY_T when no weapon of the target's kind is loaded, mask FCh / F03h, 3922:287e; the remake already
+      does, `canHoldOrder`), sub_44071 (GOG 504e:0141, same, the state passed as arguments instead of globals),
+      sub_553CF (GOG 611e:054c, same, the listing's sub_55920 wrapper inlined). sub_73940's pull-out limit (+E1h =
+      min(9 max(FL, 8) / 32, 5) g) has no GOG writer found (no C800h / 5A00h / 500h pattern; GOG's pull-out g callers
+      compare against a fixed 4 g for the player); the remake uses it only in the listing's tournament / reflex
+      scorer for ID 14, which runs only under `SC_LISTING_COMBAT`. Nothing to port.
