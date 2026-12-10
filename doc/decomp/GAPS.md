@@ -277,9 +277,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       1 if > 6), reader not traced; sub_55868 shifts on |x| or |y| or |z| (only an exact boundary differs).
     - Map fixes: sub_47140 -> 534F6 (corrected in the tsv); sub_13100 starts at 1C44:0003; sub_55868 -> 61BA4;
       sub_5AB79 -> 683C9; overlay routines are at gog_file + 7E00h for `dis_gog.py`.
-    - Sweep 158 (these fixes, item 10, `SC_DAMAGE_LOG=1`): all 15 missions as sweep 157. The log shows a question
-      for a new item: every aircraft hit reaching the spread is a missile with damage 36000 - 60000 (WDAT 60000 x
-      0.6 - 1.0), and GOG's spread takes the damage as a signed 16-bit word (ovr079 +1C: `or di, di; jg`), so such a
-      value would be negative there and skip the system damage; the remake's scale for missile damage is not
-      checked against GOG's weapon method +84h.
+    - Sweep 158 (these fixes, item 10, `SC_DAMAGE_LOG=1`): all 15 missions as sweep 157. Every hit in that log is
+      campaign_check's own kill weapon (type SWPN, WDAT damage 60000, `mission_check.cpp`), which GOG's signed
+      16-bit damage word (ovr079 +1C: `or di, di; jg`) could not even hold; no game weapon comes near it (WDAT
+      damage is read as a signed word, plus 10 x DAMG for a missile). Not a gap.
     - Left: the AI routines below 0.9 not already under 3b, the 12 with no match, the 0.85 - 0.9 band.
