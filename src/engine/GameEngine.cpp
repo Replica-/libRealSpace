@@ -209,7 +209,9 @@ void GameEngine::initKeyboard() {
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::END_MISSION), SDL_SCANCODE_ESCAPE);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::RUDDER_LEFT), SDL_SCANCODE_COMMA);
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::RUDDER_RIGHT), SDL_SCANCODE_PERIOD);
-    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EJECT), SDL_SCANCODE_E);
+    // Ctrl+E (sub_13100: scancode 12h with byte_722D3 & 30h, the Ctrl bits; checked live in GOG: plain E does nothing)
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EJECT), SDL_SCANCODE_E,
+                                KEY_MOD_CTRL);
     // Alt+X (sub_26F7E case 2Dh): the "exit to DOS?" dialog
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EXIT_GAME), SDL_SCANCODE_X,
                                 KEY_MOD_ALT);

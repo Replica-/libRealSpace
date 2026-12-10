@@ -198,8 +198,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      apart, no avoidance (the remake's TWPGOONs no longer swerve at 87 m). MISN-1A / 2A outcomes unchanged; sweep
      155: all 15 missions as sweep 154. Order dispatch 17cd:05e8 read (table 17cd:090a): A7 now returns the
      selector's result (the remake returned 1 and a plane without a target coasted; GOG wanders); sweep 156: all 15 missions as sweep 155.
-     Left in 3b: the order handlers (17cd:0e0c, 0bd6, 1911:0005 for AA, 1521:01ae's callers), the discipline jump
-     table 1911:11fa, ground attack 19, flight +96h bits 5 / 6, the station direction.
+     Follow order AA (1911:0005, GOG_AI_BEHAVIOURS 2.8): the air-engaged state 1911:090e ported (`gogWingmanEngaged`):
+     fight at once when the target is ahead, else a 4 s break perpendicular to the leader, then the selector until it
+     has nothing to do (or 60 s for a plane not on side 1), then back to following; the remake fought until the target
+     died. Six such engagements in the sweep (MISN-3A/7A/7C/13A, AA wingmen of the enemy side); sweep 157: all 15
+     missions as sweep 156. MISN-1A original (`engage_watch.py`, 300 s): one engage reaction by STERN (order A8), the
+     AA state never runs there. Discipline 1911:11fa read: same table as the remake. Flight +96h bit 5 is "pilot
+     ejected" (item 10). Left in 3b: the order handlers 17cd:0e0c, 0bd6, 1521:01ae's callers, ground attack 19,
+     flight +96h bit 6, the station direction.
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `done` (sweep 150): the 100 / 50 m is GOG's line-up before the autopilot fly-by (sub_7A054,
@@ -225,7 +231,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 
 9. **Area-relative ground objects sit 5 units lower in the original** (1A runway, 2A base buildings). Check the
    remake's terrain height there first. `todo`
-10. **Empty jet after an ejection** may keep thrust in the remake; the original's has none. Mostly visual. `todo`
+10. **Empty jet after an ejection** may keep thrust in the remake; the original's has none. Mostly visual. `done`
+    (2026-12-10, code): GOG's force sum 5401:0631 tests flight +96h bit 5 (the listing's +75h bit 5, sub_48639) and
+    zeroes the thrust (42e0:0af6) and aero (5401:0142) vectors, leaving drag and gravity; the bit is set by the AI
+    ejection (sub_50FF) and the kill handler's bail-out. The remake's `SCJetpPlane::updateForces` now zeroes thrust,
+    lift and side force when `ejected`, and the kill handler's bail-out sets `ejected` too. Remake check (MISN-8A,
+    `ejtest.txt`, player ejects at 263 m/s, 3070 m): 140 m/s and 2745 m 10 s later, where the thrust used to hold
+    the speed. In the original (`scripts/dosbox_x/eject_test.py`) the player's ejection ends the flight at once, so
+    only an AI's empty jet can be seen falling (not watched live). Found on the way: the original's eject key needs
+    Ctrl (sub_13100: scancode 12h with byte_722D3 & 30h, or the Ctrl key states 72DE5h / 72E1Dh; Ctrl+E ejected live,
+    E alone did nothing); the remake ejected on plain E and now binds Ctrl+E.
 11. **Wingman reactions to each order** (FOLLOW, DESTROY_T, DEF_T, AC) ported from the listing but not watched in
     the running original. `todo`
     GOG's code for it (read 2026-12-10, `dis_gog.py 1911:0005`, not ported): order AA runs 1911:0005 when the
@@ -242,4 +257,29 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 
 12. **Ports that may follow the listing's build.** Of the 271 routine names cited in `src/`, 38 match GOG at
     0.7 - 0.9, 18 below and 12 not at all (GOG_BUILD.md, "Files"). Check each against GOG's code and list the ones
-    whose behaviour differs as new items (as item 3b was found). `todo`
+    whose behaviour differs as new items (as item 3b was found). `in progress` (2026-12-10). Checked so far
+    (listing vs GOG code; notes `audit12_physics.md` / `audit12_flow.md` in the session notes, findings re-read in
+    GOG before acting):
+    - Fixed: **realism factor** sub_53D92 (GOG 5FB0:01C1): GOG penalises mid-air collisions, G effects and sun glare
+      when *off* and the 360 AA radar by 2 (the listing: when on, and 200h, which zeroed the factor); GOG takes 0FDh
+      for unlimited ammo when the mission has a GNTM chunk (DS:400h; none in the shipped missions). **Damage
+      spread** sub_9C9A0 (GOG ovr079, raw A5290): systems are 23 fixed slots (names at raw 71030); each step's
+      size is the room left in slot <round-robin position>, not in the system filled (GOG's bug, ported). **Eject**
+      needs Ctrl (item 10).
+    - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
+      sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
+      sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).
+      sub_441DC / sub_44DB9: GOG drops the listing's "closest approach beyond one frame" contact and fixes its
+      wrong-object motion; the remake already behaves as GOG.
+    - New, not ported: GOG's **Alt+E** toggles a sound byte (DS:5120h) that starts / stops sound 0Dh (32B4:00F2,
+      683C:0097), and the AUDIO screen's 5th button for it (A6E2:0555); **rudder pedals** option (DS:5107h, joystick
+      axis 1, 34CC:00FA); Alt+J calibrates joystick 0 only; sub_12FC9 sets a new profile byte +96h (2 if FL > 12,
+      1 if > 6), reader not traced; sub_55868 shifts on |x| or |y| or |z| (only an exact boundary differs).
+    - Map fixes: sub_47140 -> 534F6 (corrected in the tsv); sub_13100 starts at 1C44:0003; sub_55868 -> 61BA4;
+      sub_5AB79 -> 683C9; overlay routines are at gog_file + 7E00h for `dis_gog.py`.
+    - Sweep 158 (these fixes, item 10, `SC_DAMAGE_LOG=1`): all 15 missions as sweep 157. The log shows a question
+      for a new item: every aircraft hit reaching the spread is a missile with damage 36000 - 60000 (WDAT 60000 x
+      0.6 - 1.0), and GOG's spread takes the damage as a signed 16-bit word (ovr079 +1C: `or di, di; jg`), so such a
+      value would be negative there and skip the system damage; the remake's scale for missile damage is not
+      checked against GOG's weapon method +84h.
+    - Left: the AI routines below 0.9 not already under 3b, the 12 with no match, the 0.85 - 0.9 band.

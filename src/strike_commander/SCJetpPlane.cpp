@@ -288,6 +288,14 @@ void SCJetpPlane::computeDrag() {
 }
 
 void SCJetpPlane::updateForces() {
+    if (this->ejected) {
+        // GOG 5401:0631 (sub_48639 in the listing): once the pilot is out (flight +96h bit 5, listing +75h) the thrust
+        // (42e0:0af6 / sub_477F0) and aero (5401:0142 / sub_4812B) vectors are zero: the empty jet falls under drag
+        // and gravity only
+        this->thrust_vector = Vector3D(0.0f, 0.0f, 0.0f);
+        this->lift_vector = Vector3D(0.0f, 0.0f, 0.0f);
+        this->side_vector = Vector3D(0.0f, 0.0f, 0.0f);
+    }
     this->acceleration.x = this->lift_vector.x + this->side_vector.x + this->drag_vector.x + this->thrust_vector.x;
     this->acceleration.y = this->lift_vector.y + this->side_vector.y + this->drag_vector.y + this->thrust_vector.y;
     this->acceleration.z = this->lift_vector.z + this->side_vector.z + this->drag_vector.z + this->thrust_vector.z;

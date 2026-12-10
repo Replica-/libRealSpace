@@ -99,6 +99,9 @@ void SCGameOptions::resetDefaults() {
     setDifficulty(0);
 }
 
+// GOG 5FB0:01C1..029F (the listing's sub_53D92 differs on four options: it penalised mid-air collisions, G effects and
+// sun glare when on, and the 360 AA radar by 200h, which zeroed the factor). GOG also takes 0FDh for unlimited ammo
+// when the mission has a GNTM chunk (DS:400h, B976:0035); no shipped Strike Commander mission has one.
 int SCGameOptions::realism() {
     int r = 256;
     if (!get(STALLS)) {
@@ -107,7 +110,7 @@ int SCGameOptions::realism() {
     if (get(EASY_LANDINGS)) {
         r -= 1;
     }
-    if (get(MIDAIR_COLLISIONS)) {
+    if (!get(MIDAIR_COLLISIONS)) {
         r -= 2;
     }
     if (get(UNLIMITED_AMMO)) {
@@ -123,7 +126,7 @@ int SCGameOptions::realism() {
         r -= 5;
     }
     if (get(AA_RADAR_360)) {
-        r -= 0x200;
+        r -= 2;
     }
     if (get(SMART_RADAR)) {
         r -= 3;
@@ -140,10 +143,10 @@ int SCGameOptions::realism() {
     if (get(AUTO_TARGET)) {
         r -= 1;
     }
-    if (get(G_EFFECTS)) {
+    if (!get(G_EFFECTS)) {
         r -= 1;
     }
-    if (get(SUN_GLARE)) {
+    if (!get(SUN_GLARE)) {
         r -= 1;
     }
     return r < 0 ? 0 : r;

@@ -1536,7 +1536,7 @@ void SCMission::scoreKill(SCMissionActors *victim, SCMissionActors *attacker, SC
         factor = 1.2f;
     }
     // realism factor (raw 0x57eb1..0x57f9f), in 1/256, from the options record (OPTIONS.CFG). With the shipped
-    // defaults (OPTDFLT.CFG) G effects and sun glare are on, so it is 254.
+    // defaults (OPTDFLT.CFG) it is 254: mid-air collisions are off, which GOG penalises (G effects / glare: when off).
     // sub_53D92: every easy option of the options record lowers it (SCGameOptions::realism)
     int realism = SCGameOptions::realism();
     factor = factor * (float) realism / 256.0f;

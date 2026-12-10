@@ -648,19 +648,49 @@ bool SCMissionActors::damageAircraft(int damage, bool blast, const std::string &
     auto zit = health.find(zone);
     auto &systems = zit != health.end() ? zit->second : no_zone[""];
     if (!systems.empty()) {
-        // fill the zone's systems round-robin from a random one, one pass; what is left over is lost
+        // GOG ovr079 (raw A5290): the systems are 23 fixed slots (names at raw 71030); the zone's systems are listed
+        // in slot order and filled round-robin from a random position, one pass; what is left over is lost. GOG
+        // sizes each step from the room left in slot <position> (raw A5290+9Ah), not in the system being filled:
+        // step = min(left, max - damage of that slot), added to the system (capped at its max) and taken off the
+        // damage left in full. The listing (sub_9C9A0) used the filled system's room.
+        static const char *const slots[23] = {"ENGINE",  "FUEL",    "RUDDER",  "ELEVATOR", "AILERON", "LWING",
+                                              "RWING",   "LANDGEAR", "FLAPS",  "BRAKES",   "HYDRLIC", "GUN",
+                                              "RADAR",   "RADIO",   "PLAYER",  "HARDPT1",  "HARDPT2", "HARDPT3",
+                                              "HARDPT4", "HARDPT5", "HARDPT6", "HARDPT7",  "HARDPT8"};
+        auto room_of_slot = [&](size_t slot) -> int {
+            for (auto &z : health) {
+                auto it = z.second.find(slots[slot]);
+                if (it != z.second.end()) {
+                    return it->second;
+                }
+            }
+            return 0;
+        };
         std::vector<std::string> names;
+        for (const char *slot : slots) {
+            if (systems.count(slot) != 0 && names.size() <= 16) {
+                names.push_back(slot);
+            }
+        }
         for (auto &s : systems) {
-            names.push_back(s.first);
+            // a system the slot table lacks (none in the shipped files) keeps the listing's place at the end
+            if (std::find(names.begin(), names.end(), s.first) == names.end()) {
+                names.push_back(s.first);
+            }
         }
         size_t n = names.size();
         size_t i = std::rand() % n;
         int left = damage;
         for (size_t k = 0; k < n && left > 0; k++, i = (i + 1) % n) {
+            int room = i < 23 ? (std::min)(room_of_slot(i), 255) : 0;
+            int step = room < left ? room : (left & 0xFF);
             uint16_t &remaining = systems[names[i]];
-            int use = (std::min)(left, (int) remaining);
-            remaining = (uint16_t) (remaining - use);
-            left -= use;
+            remaining = (uint16_t) (std::max)(0, (int) remaining - step);
+            left -= step;
+        }
+        if (std::getenv("SC_DAMAGE_LOG") != nullptr) {
+            printf("DAMAGE %s#%d zone %s damage %d unspent %d\n", this->actor_name.c_str(), this->actor_id, zone.c_str(),
+                   damage, (std::max)(0, left));
         }
     }
     // stores (IDA sub_9F784, run after every hit on an aircraft): a hardpoint whose HARDPTn system has taken any damage
@@ -831,6 +861,8 @@ void SCMissionActors::destroyedBy(SCMissionActors *attacker, SCSimulatedObject *
                          (eject_rule == 1 || (std::rand() % 100 < 30 && eject_rule != 2));
         if (bails_out) {
             this->pilot_ejected = true;
+            // the kill handler sets flight +96h bit 5 as sub_50FF does: the empty jet has no thrust or aero force
+            this->plane->ejected = true;
             printf("AI %s#%d bails out\n", this->actor_name.c_str(), this->actor_id);
             this->mission->spawnEjection(this->object->position, this->plane->worldVelocity(), this->plane->upAxis());
         }
