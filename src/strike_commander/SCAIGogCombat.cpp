@@ -226,7 +226,8 @@ int SCAIBrain::gogEvaluate(int type, const GogGeometry &g) {
         return (std::min)(score, 8);
     }
     case 5: { // 1797:0086 Immelmann
-        if (height > 8333.0f || speed < 200.0f || pitch < -10.0f || pitch > 20.0f || owner->plane->GetWheel() != 0) {
+        if (height > 8333.0f || speed < 200.0f || pitch < -10.0f || pitch > 20.0f || this->gogDamaged()) {
+            // 1797:00c4: a damaged aircraft (504e:002e) does not loop
             return 0;
         }
         if (g.distance < 2.0f * gun && std::abs(g.bearing) < 20 && std::abs(g.heading_diff) > 160) {
@@ -297,6 +298,44 @@ void SCAIBrain::gogEnd() {
 }
 
 // 167c:00ab
+// GOG 504e:002e: the sum of the damage of the 23 system slots (flight +D8); non-zero = the aircraft is damaged
+bool SCAIBrain::gogDamaged() const {
+    auto &maxima = owner->object->entity->sysm;
+    for (auto &zone : owner->plane->system_health) {
+        auto mz = maxima.find(zone.first);
+        if (mz == maxima.end()) {
+            continue;
+        }
+        for (auto &sys : zone.second) {
+            auto ms = mz->second.find(sys.first);
+            if (ms != mz->second.end() && sys.second < ms->second) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// GOG 1499:0188, called by the climb-out and slow-recovery ticks below 200 with damage: no decision of its own. With a
+// player in the mission (else nothing): an aircraft with a seat (+63h) says 09 (forced), bails out and is killed with
+// no killer (4c6a:3166) and flight +96h bit 5 set; without one it says 0Ah (forced). No same-side test (the
+// listing's sub_50FF had one, and its own damage / stall rule).
+void SCAIBrain::gogEject() {
+    if (this->playerActor() == nullptr || owner->plane->ejected) {
+        return;
+    }
+    if (!owner->object->entity->can_eject) {
+        if (this->say(0x0A, true)) {
+            printf("AI %s#%d cannot eject (low and damaged)\n", owner->actor_name.c_str(), owner->actor_id);
+        }
+        return;
+    }
+    this->say(9, true);
+    printf("AI %s#%d ejects (low and damaged)\n", owner->actor_name.c_str(), owner->actor_id);
+    owner->plane->ejected = true;
+    owner->plane->object->alive = false;
+}
+
 void SCAIBrain::gogCancel() {
     if (gog.type >= 0) {
         this->gogEnd();
@@ -310,9 +349,13 @@ void SCAIBrain::gogAttackTick(const GogGeometry &g) {
     Vector3D nose = owner->plane->forward;
     Vector3D direction = g.rel;
     direction.Normalize();
-    // W = the station's direction: taken as the boresight (the nose), so the wanted direction is the line of sight
-    float e = direction.Elevation() - nose.Elevation();
-    float h = signed180(nose.Azimuth() - direction.Azimuth());
+    // W = the selected station's predict (1499:03c0 -> weapon vtable +18h with the target, as the listing's sub_6469):
+    // the gun's lead line (`gunPredict`), the nose for a missile (its predict is the zero vector) or no solution. W
+    // only enters the 7 deg window (e / h between D and W); the snap and the steering use the line of sight D
+    // (1499:0814 / 0862: 4E6B = 4E1D)
+    Vector3D aim = this->gunAim(g.target);
+    float e = direction.Elevation() - aim.Elevation();
+    float h = signed180(aim.Azimuth() - direction.Azimuth());
     bool in_window = std::fabs(h) < 7.0f && std::fabs(e) < 7.0f && g.distance < (float) intel.range_gun;
     if (in_window && this->pilotLevel() != 0) {
         // 1499:0839: the matrix is set to the aim direction at once (orthonormalised keeping the nose)
@@ -406,10 +449,16 @@ bool SCAIBrain::gogTick() {
         break;
     }
     case 14:  // 167c:0846 climb-out
+        if (this->gogHeight() < 200.0f && this->gogDamaged()) {
+            this->gogEject();
+        }
         pilot->CmdGogTargets(0, 20, 0, true);
         pilot->CmdGogSpeed(300.0f);
         break;
     case 15:  // 167c:08f1 slow recovery
+        if (this->gogHeight() < 200.0f && this->gogDamaged()) {
+            this->gogEject();
+        }
         pilot->CmdGogTargets(0, 5, 0, true);
         pilot->CmdGogSpeed(300.0f);
         break;

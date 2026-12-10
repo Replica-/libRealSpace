@@ -205,7 +205,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      missions as sweep 156. MISN-1A original (`engage_watch.py`, 300 s): one engage reaction by STERN (order A8), the
      AA state never runs there. Discipline 1911:11fa read: same table as the remake. Flight +96h bit 5 is "pilot
      ejected" (item 10). Left in 3b: the order handlers 17cd:0e0c, 0bd6, 1521:01ae's callers, ground attack 19,
-     flight +96h bit 6, the station direction.
+     flight +96h bit 6 (the station direction: see item 12). 17cd:0e0c (orders A4 / A5) read 2026-12-10: tick the running
+     maneuver, else a 2.0 s navigation to +10C with the +118 velocity (other callers: the direction times +12E),
+     done at 500 horizontal (17cd:045b): the remake's `returnToBase`, unchanged. 17cd:0bd6 (follow fallback): 333
+     above the ground as the remake (the doc's 1335 was a misreading).
 4. **Wingman formation slot.** The original's Stern flies about 100 abeam and 50 ahead; the remake uses the PROG
    slot (350, 350, 100), about 500 away. Affects positions after autopilot, how fast wingmen join a fight, and the
    fly-by whoosh. `done` (sweep 150): the 100 / 50 m is GOG's line-up before the autopilot fly-by (sub_7A054,
@@ -223,14 +226,22 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 6. **RAM comparisons cover MISN-1A only.** Fire budgets, aim tests, spawn placement, morale / flee: compare 2A
    (ground attack), 1C (C-130 route must end by minute 26.7), a SAM-heavy mission, an ace mission such as 15A. `todo`
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
-   own model; only the gun's version is decoded. `todo`
+   own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
+   predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no
+   missile lead; the rocket pod's predict (loc_45CEA: the gun fall with the PODR speed along the velocity) is in the
+   CCIP sight (SCCockpit.cpp); the AI's GOG attack now takes W from the same predicts (item 12). Read in the listing,
+   not re-read in GOG (the calls 1499:03c0 / sub_6469 are the same).
 8. **Aim test differs between builds.** GOG: no skill roll, no bearing scaling. strike.asm: scales by
    cos(bearing/4) and rolls 3d6 against AA. The remake follows GOG; decide which is the reference. `done`: GOG's build is the reference (decided 2026-12-09, "Which code is the reference"), so the remake's GOG aim test stays.
 
 ## Low impact
 
 9. **Area-relative ground objects sit 5 units lower in the original** (1A runway, 2A base buildings). Check the
-   remake's terrain height there first. `todo`
+   remake's terrain height there first. `done` (2026-12-10): the terrain agrees (the original's jet stands at 2585 on
+   the MISN-1A runway, the remake's terrain there is 2585); the original's runway object is at 2580 (`objects.py`),
+   its area-relative height, because the spawn (sub_51EDC and callees) never reads the terrain. The remake lifted any
+   ground object below the terrain onto it (SCMissionScene); removed, so the runway is at 2580 in both. 2A's
+   buildings take the same path (not re-measured live).
 10. **Empty jet after an ejection** may keep thrust in the remake; the original's has none. Mostly visual. `done`
     (2026-12-10, code): GOG's force sum 5401:0631 tests flight +96h bit 5 (the listing's +75h bit 5, sub_48639) and
     zeroes the thrust (42e0:0af6) and aero (5401:0142) vectors, leaving drag and gravity; the bit is set by the AI
@@ -281,4 +292,26 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       campaign_check's own kill weapon (type SWPN, WDAT damage 60000, `mission_check.cpp`), which GOG's signed
       16-bit damage word (ovr079 +1C: `or di, di; jg`) could not even hold; no game weapon comes near it (WDAT
       damage is read as a signed word, plus 10 x DAMG for a missile). Not a gap.
-    - Left: the AI routines below 0.9 not already under 3b, the 12 with no match, the 0.85 - 0.9 band.
+    - AI routines below 0.9, the no-match ones and the 0.85 - 0.9 band (notes `audit12_ai.md` / `audit12_rest.md`),
+      re-read in GOG (GOG_AI_BEHAVIOURS 2.9). Ported: the **talk gate** (VB, not TH; messages 6, 8, 10h, 11h, 13h,
+      20h; 30 s for the last band), **3 / 6 -> 1Fh** one time in 64, the **hit call** without the listing's
+      ground-shooter 13h, GOG's **13h wingman warning** while a gun site fires at the player from within 2000 (live:
+      DS:165E pulses during the MISN-8A AAA pass; the remake's call not seen headless, the test runs pass no site
+      within 2000 outside the autopilot), **no "store fired at the player" flag** (DS:509C / 1645 have no writer
+      and stayed 0 live in MISN-1A and MISN-8A: no 11h call, no camera auto-switch on it), the **think** without the
+      listing's retarget-after-launch, ace threat break and stall / ground reflexes, the **Immelmann** blocked by
+      damage (not the gear), the **ejection** from the climb-out / slow-recovery ticks below 200 with damage (no
+      same-side test). All under `SC_LISTING_COMBAT` for the listing.
+    - Same or nothing to port: sub_8DB90, sub_8DD3D, sub_3F7CA, sub_79DA0, sub_59B10, the thunks sub_6AEF3 /
+      6C76C / 6C946 / 6CE60 / 6CF49 / 6C0E0, sub_43D43 / 43D9B (the remake already as GOG), sub_48862's elevator gain
+      (already per aircraft), sub_19D0 (an AIL driver offset, not a listing routine).
+    - GOG's **type-13h ground attack** is a different design (GOG_AI_BEHAVIOURS 2.9): its approach (30 deg, 2000 /
+      3000 / 4000, speed 100 / 300, the extend leg on the whole reversed line, no pitch commands) is ported in
+      `updateGroundAttack`, and so is the bomb tolerance (20 + (33 v - 3200) dt, 16-bit wrap below 100, +150 on a
+      1 + 3 x random(6) roll over AG); GOG's own bomb predict and the state-4 wait are not. The sweep has almost
+      no AI ground attack (MISN-5A's TU-20s reach state 1 and are shot down), so the change is not exercised there.
+    - New, not ported: sub_48862
+      quantises the pitch stick to 1/16 (keyboard stick, a skipped gap); sub_22F53 / sub_28F08 add a per-frame
+      DS:163E value (unknown); sub_59CFA's engine sound (the remake has no engine pitch at all); the FLIGHT screen's
+      two extra buttons (A272:06F5 / 0795, likely rudder pedals and one more); sub_A6D3's other order cases,
+      sub_44071, sub_553CF, sub_73940 not compared in detail.

@@ -3181,6 +3181,8 @@ void SCStrike::runFrame(void) {
         // sub_28F08: the frame's events are latched (byte_6E4C0 -> byte_6E4CC) and cleared
         bool fired_at_player = this->current_mission->fired_at_player;
         this->current_mission->fired_at_player = false;
+        bool gun_site_fire = this->current_mission->gun_site_fire_at_player;
+        this->current_mission->gun_site_fire_at_player = false;
         bool player_hit_friendly = this->current_mission->player_hit_friendly;
         this->current_mission->player_hit_friendly = false;
         bool player_fired = this->current_mission->player_fired;
@@ -3253,7 +3255,7 @@ void SCStrike::runFrame(void) {
         // sub_BD3F (from every wingman update): six and missile warnings, then the pending reply
         for (auto actor : this->current_mission->friendlies) {
             if (actor != this->current_mission->player && actor->brain != nullptr) {
-                actor->brain->leaderCalls(this->current_mission->player, fired_at_player);
+                actor->brain->leaderCalls(this->current_mission->player, fired_at_player, gun_site_fire);
             }
         }
         if (!this->player_plane->crached && !this->player_plane->ejected) {

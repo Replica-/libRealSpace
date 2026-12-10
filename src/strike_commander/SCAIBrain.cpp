@@ -112,18 +112,22 @@ void SCAIBrain::updateTimers() {
 // AI_TopLevelThink (AI_TICK_CALL_GRAPH.md, "Ordre complet d'un tick")
 void SCAIBrain::topLevelThink() {
     bool airborne = !owner->plane->on_ground;
+    // GOG's think 1521:0006 has none of the listing's steps 1 (retarget after an air-to-air launch, sub_3314), 2 (the
+    // ace's threat break, sub_5392) and the stall / ground reflexes of 3: its climb-out and slow recovery (types 0Eh /
+    // 0Fh) are only scored by the maneuver selector, which `gogCombat` ports. The collision avoidance stays (1b55:026e).
+    const bool listing = std::getenv("SC_LISTING_COMBAT") != nullptr;
     // 1. missile air-air tire au cycle precedent (byte_6E4D7) et FL >= 12
-    if (owner->mission->aa_missile_launched_last && owner->profile->ai.atrb.FL >= 12) {
+    if (listing && owner->mission->aa_missile_launched_last && owner->profile->ai.atrb.FL >= 12) {
         this->acquireBestThreat(false);
     }
     // 2. alerte de menace, sautee en decollage/atterrissage et au sol
     bool ground_order = owner->current_command == OP_SET_OBJ_TAKE_OFF || owner->current_command == OP_SET_OBJ_LAND;
-    if (airborne && !ground_order) {
+    if (listing && airborne && !ground_order) {
         this->incomingThreatWarning();
     }
     // 3. reflexes : decrochage (niveau <= 5), sol (<= 4), collision entre avions (<= 3) ; si l'un reagit, fin
     if (airborne) {
-        bool reacted = !this->behaviorRunning() && this->runReflexes();
+        bool reacted = listing && !this->behaviorRunning() && this->runReflexes();
         if (reacted) {
             this->decide("reflexe : manoeuvre ID %d", maneuver.id);
         }
@@ -508,16 +512,17 @@ int SCAIBrain::confidence() const {
 }
 
 bool SCAIBrain::talkGate(uint8_t message) {
-    // sub_CC7A: the talk value is TH (+0B2h) for messages 6, 7, 8, 10h, 11h and 20h, 16 for any other
+    // GOG 1911:1403 (the listing's sub_CC7A): the talk value is VB (pilot +B3h) for messages 6, 8, 10h, 11h, 13h and
+    // 20h (table 1911:14bb), 16 for any other. The listing's list had 7 instead of 13h, and the remake read TH.
     int talk = 16;
     switch (message) {
     case 6:
-    case 7:
     case 8:
     case 0x10:
     case 0x11:
+    case 0x13:
     case 0x20:
-        talk = owner->profile->ai.atrb.TH;
+        talk = owner->profile->ai.atrb.VB;
         break;
     default:
         break;
@@ -532,9 +537,9 @@ bool SCAIBrain::talkGate(uint8_t message) {
     if (talk > 14) {
         return true;
     }
-    // seconds since the last message (+175h >> 8 - +156h) over 80 / 60 / 40 / 20
+    // seconds since the last message over 80 / 60 / 40 / 30 (1911:1486..14ab; the listing's last band was 20)
     int elapsed = (int) floorf(retarget.clock) - last_message_time;
-    int limit = talk < 4 ? 80 : talk < 8 ? 60 : talk < 12 ? 40 : 20;    return elapsed > limit;
+    int limit = talk < 4 ? 80 : talk < 8 ? 60 : talk < 12 ? 40 : 30;    return elapsed > limit;
 }
 
 bool SCAIBrain::say(uint8_t message, bool forced) {
@@ -552,6 +557,10 @@ bool SCAIBrain::say(uint8_t message, bool forced) {
             } else {
                 spoken = r == 0 ? ((roll & 0x3F) == 0 ? 0 : 0x1A) : r <= 6 ? 0x1B : 0x1A;
             }
+        }
+        // GOG 1911:134e (not in the listing): a 3 or a 6, in any voice, is 1Fh one time in 64
+        if ((spoken == 3 || spoken == 6) && (std::rand() & 0x3F) == 0) {
+            spoken = 0x1F;
         }
         said = owner->setMessage(spoken);
         last_message_time = (int) floorf(retarget.clock);
@@ -603,7 +612,7 @@ void SCAIBrain::playerConductReaction(SCMissionActors *player, bool team_kill, b
     }
 }
 
-void SCAIBrain::leaderCalls(SCMissionActors *player, bool fired_at_player) {
+void SCAIBrain::leaderCalls(SCMissionActors *player, bool fired_at_player, bool gun_site_fire) {
     // sub_BD3F: only for an AI whose leader (+145h / +147h) is the player
     if (player == nullptr || owner->is_destroyed || !owner->is_active ||
         (formation.leader != player && this->leaderActor() != player)) {
@@ -619,6 +628,11 @@ void SCAIBrain::leaderCalls(SCMissionActors *player, bool fired_at_player) {
     }
     if (fired_at_player && (close || in_formation) && this->say(0x11)) {
         printf("AI %s#%d incoming missile call (distance %.0f, formation %d)\n", owner->actor_name.c_str(),
+               owner->actor_id, delta.Length(), in_formation ? 1 : 0);
+    }
+    // GOG 1911:05bc (not in the listing): 13h while a gun site fires at the player (DS:165Eh, the latch of 164Ch)
+    if (gun_site_fire && (close || in_formation) && std::getenv("SC_LISTING_COMBAT") == nullptr && this->say(0x13)) {
+        printf("AI %s#%d gun site call (distance %.0f, formation %d)\n", owner->actor_name.c_str(),
                owner->actor_id, delta.Length(), in_formation ? 1 : 0);
     }
     // loc_BE36: the pending reply is said (forced) once sub_5AB2C(1) finds the voice channel free (always with
@@ -691,8 +705,10 @@ void SCAIBrain::hitCall(SCMissionActors *shooter) {
     if (player == nullptr || owner->team_id != 1 || owner->is_destroyed || owner->plane == nullptr) {
         return;
     }
-    if (shooter != nullptr && shooter->object != nullptr && shooter->object->entity != nullptr &&
-        shooter->object->entity->target_type == 2) {
+    // GOG 1521:0ed2 has no ground-shooter branch (any shooter but the player gets 07 / 06 below); 13h is said from the
+    // wingman's warning calls instead (1911:05bc)
+    if (std::getenv("SC_LISTING_COMBAT") != nullptr && shooter != nullptr && shooter->object != nullptr &&
+        shooter->object->entity != nullptr && shooter->object->entity->target_type == 2) {
         Vector3D player_position = player->plane != nullptr ? player->plane->position : player->object->position;
         float distance = (player_position - owner->plane->position).Length();
         if (nav.radius > distance && this->say(0x13)) {
@@ -2391,9 +2407,14 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
             return;
         }
     }
+    // GOG overlay 3, 85A9:01A1 (states 0 / 1): aligned = the aim point (1000 above the target) within 30 deg of the
+    // nose (0297), close = under 2000 horizontal (029e); state 0 flies the whole reversed line until 3000 (02fb..0327),
+    // speed 300 beyond 4000 or in state 0, else 100 (032e..0343); no pitch commands. The listing (sub_77282): within
+    // 10 deg, 5000 / 8000 / 9000, level extend leg, 0 / -40 deg pitch commands, cruise speed.
+    const bool gog_attack = std::getenv("SC_LISTING_COMBAT") == nullptr;
     if (ground.phase <= 1) {
-        bool aligned = angle > 170.0f;
-        bool close = horizontal_distance < 5000.0f;
+        bool aligned = gog_attack ? 180.0f - angle < 30.0f : angle > 170.0f;
+        bool close = horizontal_distance < (gog_attack ? 2000.0f : 5000.0f);
         if (!aligned && close) {
             ground.phase = 0;
         } else if (aligned && close) {
@@ -2404,7 +2425,7 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
                 owner->pilot->CmdThrottle(3);
                 ground.phase = 2;
             }
-        } else if (horizontal_distance > 8000.0f || aligned) {
+        } else if (horizontal_distance > (gog_attack ? 3000.0f : 8000.0f) || aligned) {
             ground.phase = 1;
         }
     }
@@ -2425,11 +2446,13 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
         }
     } else if (!wings_level) {
         Vector3D direction = ground.phase == 0 ? away : -away;
-        if (ground.phase == 0) {
+        if (ground.phase == 0 && !gog_attack) {
             direction.y = 0.0f;
         }
         this->computeAttitudeError(direction, heading_error, pitch_error);
-        if (angle > 169.0f && horizontal_distance > 9000.0f) {
+        if (gog_attack) {
+            owner->pilot->SetGuidanceDirection(direction);
+        } else if (angle > 169.0f && horizontal_distance > 9000.0f) {
             owner->pilot->SetPitchCommand(0.0f, 5.0f);
         } else if (ground.phase == 1 && angle > 169.0f && own_position.y - aim_point.y > 2000.0f) {
             owner->pilot->SetPitchCommand(-40.0f, 5.0f);
@@ -2438,7 +2461,11 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
         }
     }
     if (!wings_level) {
-        this->speedThrottle((float) owner->object->entity->jdyn->ai_speed_cruise);
+        float wanted = (float) owner->object->entity->jdyn->ai_speed_cruise;
+        if (gog_attack && ground.phase <= 1) {
+            wanted = horizontal_distance > 4000.0f || ground.phase == 0 ? 300.0f : 100.0f;
+        }
+        this->speedThrottle(wanted);
     }
     ground_attack_active = true;
 
@@ -2504,7 +2531,16 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
         float ballistic_range = sqrtf(own_velocity.x * own_velocity.x + own_velocity.z * own_velocity.z) * ballistic_time;
         float miss = sqrtf((impact.x - target_position.x) * (impact.x - target_position.x) + (impact.z - target_position.z) * (impact.z - target_position.z));
         float tolerance = 20.0f + own_speed * tick_dt;
-        if ((std::rand() & 0xF) > owner->profile->ai.atrb.AG) {
+        bool failed_roll = (std::rand() & 0xF) > owner->profile->ai.atrb.AG;
+        if (gog_attack) {
+            // GOG 85A9:0a2f..0ac7: 20 + (33 v - 3200) dt, the (v - 100) << 5 term a zero-extended 16-bit word (so below
+            // 100 the tolerance is huge and the bomb drops at once); +150 when 1 + three random(6) is over AG
+            int speed = (int) own_speed;
+            int wrapped = (32 * (speed - 100)) & 0xFFFF;
+            tolerance = 20.0f + (float) (speed + wrapped) * tick_dt;
+            failed_roll = 1 + std::rand() % 6 + std::rand() % 6 + std::rand() % 6 > owner->profile->ai.atrb.AG;
+        }
+        if (failed_roll) {
             tolerance += 150.0f;
         }
         if (miss <= tolerance) {

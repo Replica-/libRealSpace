@@ -227,7 +227,7 @@ public:
     // sub_BD3F, every update of an AI led by the player: within 2000 or holding formation, "Watch your six!" (10h)
     // while an enemy is on the player's tail (word_722EE) and "Incoming missile!" (11h) on byte_6E4CC (a store other
     // than the gun fired at the player this frame); then the pending reply (+15Bh), once the voice channel is free
-    void leaderCalls(SCMissionActors *player, bool fired_at_player);
+    void leaderCalls(SCMissionActors *player, bool fired_at_player, bool gun_site_fire = false);
     // +15Bh: a message said later by sub_BD3F (sub_B953 sets 12h after its forced 10h), FFh for none
     int pending_message{0xFF};
     // sub_BE76 loc_BFA9: the player killed an enemy with the gun; his wingman, one time in four, "Damn, that was
@@ -342,6 +342,8 @@ protected:
     bool gogTick();
     void gogEnd();
     void gogCancel();
+    bool gogDamaged() const;
+    void gogEject();
     uint16_t gogWeapon(const GogGeometry &g);
     int gogQuality(const GogGeometry &g, uint16_t weapon);
     bool gogMayFire(uint16_t weapon);

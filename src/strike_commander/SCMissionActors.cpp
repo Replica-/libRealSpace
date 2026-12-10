@@ -229,7 +229,11 @@ bool SCMissionActors::activateTarget(uint8_t arg) {
             }
             float ground_y = this->mission->area->getY(actor->object->position.x, actor->object->position.z);
             if (actor->object->position.y < ground_y) {
-                actor->object->position.y = ground_y;
+                // only an aircraft is lifted; a ground object keeps its area-relative height (sub_51EDC never reads
+                // the terrain, GAPS item 9)
+                if (actor->plane != nullptr) {
+                    actor->object->position.y = ground_y;
+                }
             } else {
                 // Vitesse initiale nulle : l'avion reste au sol (PartEntry_ResolveSpawnPositionAndActivate_51EDC).
                 if (actor->plane != nullptr && actor->object->speed != 0) {
@@ -1501,14 +1505,24 @@ void SCMissionActorsSwpn::fireGun() {
     this->weapons_shooted.push_back(shell);
     this->mission->onWeaponSpawned(shell);
     this->mission->playOrUpdateEffect(SoundEffectIds::TURRET_FIRE, this, (this->object->position - SCRenderer::getInstance().getCamera()->getPosition()).Length());
-    printf("SWPN %s#%d fire gun at %s speed=%.0f ammo=%d\n", this->actor_name.c_str(), this->actor_id,
-           this->target->actor_name.c_str(), speed, data->weapons_round - 1);
+    printf("SWPN %s#%d fire gun at %s d=%.0f speed=%.0f ammo=%d\n", this->actor_name.c_str(), this->actor_id,
+           this->target->actor_name.c_str(), dist, speed, data->weapons_round - 1);
     data->weapons_round--;
     this->fire_delay = data->fire_interval;
+    // GOG 4fbb:0655: a round at the player from within 2000 raises DS:164Ch and holds it 16 ticks (DS:295Ah)
+    if (this->target == this->mission->player && dist < 2000.0f) {
+        this->mission->gun_site_fire_at_player = true;
+        this->mission->gun_site_fire_hold = 16;
+    }
 }
 
 void SCMissionActorsSwpn::onMissionUpdate(const MissionUpdateEvent &event) {
     if (!this->is_destroyed && this->is_active) {
+        // GOG's site tick 4fbb:00bf: while DS:295Ah counts down, DS:164Ch stays raised
+        if (this->mission->gun_site_fire_hold > 0) {
+            this->mission->gun_site_fire_at_player = true;
+            this->mission->gun_site_fire_hold--;
+        }
         this->updateFire();
     }
     SCMissionActors::onMissionUpdate(event);

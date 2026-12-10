@@ -178,6 +178,9 @@ public:
     // byte_6E4C0 (sub_8D30): an AI pulled the trigger on a store other than the gun with the player as its target;
     // read and cleared once per frame (sub_28F08 copies it to byte_6E4CC)
     bool fired_at_player{false};
+    // GOG DS:164Ch / 295Ah: a gun site fired at the player from within 2000 (4fbb:0673), held for 16 site ticks
+    bool gun_site_fire_at_player{false};
+    int gun_site_fire_hold{0};
     // byte_6E4BD (pilot hit handler seg004 loc_A002): a weapon of the player hit an aircraft of the player's side
     bool player_hit_friendly{false};
     // byte_6E4C7 (sub_13100): the player pulled the trigger this frame

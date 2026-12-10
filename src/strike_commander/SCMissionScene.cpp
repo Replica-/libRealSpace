@@ -112,9 +112,10 @@ void SCMissionScene::spawnCast() {
                                 if (actor->object->position.y < ground_y) {
                                     actor->plane->position.y += ground_y;
                                 }
-                            } else if (actor->object->position.y < ground_y) {
-                                actor->object->position.y = ground_y;
                             }
+                            // a ground object keeps its area-relative height: the spawn (sub_51EDC and its callees)
+                            // never reads the terrain, so the MISN-1A runway sits at 2580 under 2585 terrain in the
+                            // original (`objects.py`); the remake used to lift such objects onto the terrain
                         }
                         actor->wait_timer = 0.0f;
                         if (actor->on_is_activated.size() > 0) {

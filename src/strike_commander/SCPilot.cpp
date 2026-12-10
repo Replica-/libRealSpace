@@ -367,8 +367,11 @@ void SCPilot::publishControls(bool normalized) {
     MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(planeControlEvent));
 }
 void SCPilot::Fire(uint16_t weapon_mask, SCMissionActors *target) {
-    // sub_8D30: the trigger on a store other than the gun (mask 800h) at the player raises byte_6E4C0
-    if ((weapon_mask & 0x800) == 0 && target != nullptr && this->actor != nullptr && this->actor->mission != nullptr &&
+    // sub_8D30: the trigger on a store other than the gun (mask 800h) at the player raises byte_6E4C0. GOG has no
+    // such flag: its counterparts (DS:1645h, and DS:509Ch that its 11h call and camera auto-switch test) have no
+    // writer and stayed 0 live (MISN-1A, MISN-8A, `flag_watch.py`), so only the listing's AI raises it.
+    if (std::getenv("SC_LISTING_COMBAT") != nullptr && (weapon_mask & 0x800) == 0 && target != nullptr &&
+        this->actor != nullptr && this->actor->mission != nullptr &&
         target == this->actor->mission->player) {
         this->actor->mission->fired_at_player = true;
     }

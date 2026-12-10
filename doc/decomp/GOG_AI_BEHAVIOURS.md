@@ -253,8 +253,8 @@ pilots (under the floor) only climb or turn level. Ends at 2.0 s.
 4E31 < 155 +1, else +3; distance < 4E5E[level] +4, else distance < 1000 +2; capped at 8. Start 167c:1003: duration
 2.0 s. Tick 167c:103f: 4E89 = 30 (0 when speed 4E83 < 100), 4E85 = 400; bank and heading left alone.
 
-**Type 5 Immelmann.** Evaluate 1797:0086: height <= 8333, speed >= 200, pitch -10..20, 504e:002e(+D8) == 0 (guess:
-gear up). Head-on (distance < 2 x 4E39, |4E2D| < 20, |4E2F| > 160) -> 7. Else (distance < 1000 ? 3 : 0) plus
+**Type 5 Immelmann.** Evaluate 1797:0086: height <= 8333, speed >= 200, pitch -10..20, 504e:002e(+D8) == 0 (not
+damaged: the sum of the 23 slots' damage; read 2026-12-10). Head-on (distance < 2 x 4E39, |4E2D| < 20, |4E2F| > 160) -> 7. Else (distance < 1000 ? 3 : 0) plus
 |4E2D| >= 151 -> +3, >= 91 -> +1. Start 167c:02a7: 8.0 s, state 0. Tick 167c:02e4 (table 03c0), 4E85 = 400:
 state 0 bank target 0 until |bank| < 20; 1: bank 0 and pitch stick = 4E55[level] until pitch > 35; 2: stick
 4E55[level] until pitch < 30 (over the top); 3: pitch target 0 until pitch < 15, then end.
@@ -268,8 +268,8 @@ cap 8 (0 = not chosen). Start 167c:1086: 8.0 s, state 0. Tick 167c:10c2 (table 1
 ### 2.5 Safety maneuvers in the same list
 
 **Type 0Eh climb-out.** Evaluate 1797:0161: 10 when pilot+19 != 13h, flight+6D == FFh, height <= 4E5E[level] and
-pitch < 0. Start 167c:080f: 4.0 s. Tick 167c:0846: below height 200 with 504e:002e(+D8) set, 1499:0188 (guess: gear
-up); 4E89 = 20, 4E8D = 0, 4E85 = 300, **4EA1 = 1** (0898).
+pitch < 0. Start 167c:080f: 4.0 s. Tick 167c:0846: below height 200 with 504e:002e(+D8) set, 1499:0188 (the ejection,
+below); 4E89 = 20, 4E8D = 0, 4E85 = 300, **4EA1 = 1** (0898).
 
 **Type 0Fh slow recovery.** Evaluate 1797:01bb: 10 when flight+6D == FFh and (flight+96 bit 6, or speed 4E83 < 80
 and pitch > 0). Start 167c:08ba: 8.0 s. Tick 167c:08f1: as 0Eh but 4E89 = 5, **4EA1 = 1** (0943).
@@ -360,7 +360,7 @@ Runs when the leader +132 is the player or the order is AAh.
 - Then the formation tick 1911:21e3 (= sub_DAA9, 0.95); a leader whose flight +96 bit 5 is set is dropped.
 - State 0 (follow): the player's target (DS:509A) with a disciplined pilot (1911:11fa) -> +136 = 3 on it, forced radio
   10h, 12h left for later (+148); else formation, a running maneuver, the selector when +1EA == 2, or 17cd:0bd6
-  (navigate 1000 above the leader with its velocity + forward x 200 when it is under 1335 m above its ground, else
+  (navigate 1000 above the leader with its velocity + forward x 200 when it is under 333 above its ground (17cd:0d0d, 14D00h), else
   the pursuit maneuver on it). State 1: order AC on the leader for one think. State 2: home (2 s navigation).
   State 3, a ground +1F0: the ground attack maneuver. State 3, an aircraft: **1911:090e**, below. After most paths
   1911:04a6 (= sub_BD3F) makes the pending radio calls.
@@ -375,6 +375,47 @@ Runs when the leader +132 is the player or the order is AAh.
   - 3: 1521:0d8a; nothing to do -> 4; for a plane not on side 1, more than 60 s after +14F -> 4.
   - 4: as "no target": back to following.
   Ported as `gogWingmanEngaged` (air targets only; `SC_LISTING_COMBAT` keeps the selector until the target dies).
+
+### 2.9 Radio, hit call, ejection and the think's listing leftovers (GAPS item 12, read 2026-12-10)
+
+- **Talk gate 1911:1403** (the listing's sub_CC7A): the talk value is VB (+B3h; GOG_BUILD: +B2h TH, +B3h VB) for
+  messages 6, 8, 10h, 11h, 13h and 20h (table 1911:14bb), else 16; the same message as last time -3 (if > 3); 0 or
+  +136h == 2 -> no; > 14 -> yes; else more than 80 / 60 / 40 / 30 s since the last message for < 4 / < 8 / < 12 /
+  more. The remake read TH, had 7 for 13h and 20 s for the last band.
+- **Radio 1911:129a**: after the enemy-voice cries, a 3 or a 6 becomes 1Fh when `rand & 3Fh == 0` (134e). Not in
+  the listing.
+- **Hit handler 1521:0ed2** (+1F8 = 1 for weapon classes 6, 8, 0Dh): the player's own weapon sets DS:1642h (enemy
+  hit) / 1643h (friend hit), no radio; any other shooter's weapon, on side 1: 07 (forced) when damaged
+  (504e:002e) and the gate passes for 07, else 06 when it passes; a ramming hit (the shooter is the object itself),
+  side 1: 06 (gated); rammed by the player: DS:1648h. No ground-shooter 13h branch (the listing's), now gated to
+  `SC_LISTING_COMBAT`.
+- **Wingman calls 1911:04a6** (sub_BD3F): 10h on DS:509A (the player's six), 11h on DS:509C with +55h == player, and
+  **13h on DS:165E** (the latch of DS:164C, set by the gun-site tick 4fbb:0097 while it fires at the player from
+  within 2000, held 16 frames by DS:295A). DS:509C has no writer in the code read (only its clear, 3557:016d); see
+  GAPS item 12 for the live check.
+- **Ejection 1499:0188** makes no decision: the climb-out (0Eh) and slow-recovery (0Fh) ticks call it below 200 with
+  any damage. With a player in the mission: a seat (+63h) -> forced 09, bail out, killed with no killer, flight +96h
+  bit 5; no seat -> forced 0Ah. No same-side test. Ported as `gogEject`.
+- **Think 1521:0006** has no retarget after an air-to-air launch (sub_3314), no ace threat break (sub_5392), no
+  stall / ground reflexes (its 0Eh / 0Fh are selector maneuvers) and no gun-burst continuation (loc_850B); these
+  now run only under `SC_LISTING_COMBAT`. 1911:0cfd (a lock check on the player) and 1911:0617 (radio / morale
+  events) are the two calls at its top.
+- **Station direction 1499:03c0** (= the listing's sub_6469, same call): the selected station's weapon model +18h with
+  the target and the station: the gun's predict (listing loc_4D770, `gunPredict`), the zero vector for a missile
+  (listing loc_42E80), so the nose. In 1499:0517 W only enters the 7 deg window (e / h between D and W, 0614-06b5);
+  the snap (0814) and the steering (0862: 4E6B = 4E1D) use the line of sight. Ported in `gogAttackTick`.
+- **Ground attack, type 13h** (overlay 3, file 07DC90, `dis_gog.py 85A9:...`; far calls through the VROOMM segment
+  table at file 71180h; spec in the session notes `gog_ground_attack.md`). Evaluate 167c:05a7: 5 for a ground info
+  target with a loaded weapon in mask FCh. Start 85A9:0000: state 0, 2.0 s, target pilot +1EE else +124. Tick
+  85A9:0134 (table cs:0193): states 0 / 1 (01A1): the 2 s timer runs; aim point = target + 1000 up; |bearing| < 30
+  and < 2000 horizontal -> bank 0, state 2 once |bank| < 5; >= 30 and < 2000 -> state 0; < 30 -> state 1; state 0
+  flies the whole reversed line until 3000; speed 300 beyond 4000 or in state 0, else 100. State 2 (0364): hands
+  over to the navigation (point A, velocity unit(A - own) x 100, throttle 3). State 3 (049E): weapon chosen once
+  (AGM-65D, GBU-15, Mk-20, Mk-82, Durandal, LAU-3 3 s); a bomb drops when the predicted miss is under 20 + (33 v -
+  3200) dt, + 150 when 3 dice over AG (+B6). State 4 (00B9): until the released object is gone. **Ported:** the
+  approach geometry of states 0 / 1 and the release tolerance with its 16-bit wrap and 3-dice AG roll
+  (`updateGroundAttack`, GOG path). **Not ported:** GOG's own bomb predict (vtable +18h with mode 3 / 5, not read
+  in GOG; the remake keeps the listing's loc_41311), the state-4 wait.
 
 ## 3. GOG vs the remake
 
@@ -420,7 +461,8 @@ What this means in a fight (reading, not measured):
   frames): meaning unknown.
 - **Collision avoidance 1b55:0000:** the distance scale of its F4241h test and the closing-geometry math were not
   worked through.
-- **Orders (17cd:05e8 handlers 0e0c, 0bd6, 1911:0005, 1521:01ae, 03c6):** dispatch read, bodies not.
+- **Orders (17cd:05e8 handlers):** 0e0c, 0bd6, 1911:0005 and 1521:01ae read (2026-12-10): as the remake except the
+  AA air-engaged state (2.8, ported); 03c6 is the morale reaction (2.7).
 - **13fc:0217** (how the wanted direction becomes 4E8F / 4E89) is GOG_BUILD's reading, not re-checked here; in
   particular whether a behaviour's 4E8F is kept when 4E6B also differs from 4E77.
 - Think rate: 1499:0222 is called per frame (GOG_BUILD); durations here are in game seconds via DS:322F.
