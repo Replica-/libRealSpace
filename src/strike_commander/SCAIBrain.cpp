@@ -1348,6 +1348,11 @@ bool SCAIBrain::defendExec() {
     if (this->combatStep(false)) {
         return true;
     }
+    // GOG 17cd:068f: fly to the point (1521:01ae), else the selector (1521:0d8a), else 08f8: no action, the pilot's
+    // next GOAL handler runs (the wander for most profiles). The listing wandered here itself.
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        return false;
+    }
     this->wander();
     return true;
 }
@@ -1425,6 +1430,11 @@ bool SCAIBrain::attackAreaOrder(uint8_t arg, uint8_t params_spot) {
             owner->target = engage_target;
         }
         return true;
+    }
+    // GOG 17cd:06c5: only the selector (1521:0d8a), returning its result, so with nothing to fight the pilot's next
+    // GOAL handler runs; the listing's patrol around the centre (sub_8548) is not in GOG's order handler
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        return false;
     }
     if (!this->navSolutionToPoint()) {
         this->wander();
