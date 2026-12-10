@@ -190,7 +190,8 @@ int SCAIBrain::gogEvaluate(int type, const GogGeometry &g) {
     }
     case 14:  // 1797:0161 climb-out
         return gog.last_type != 19 && height <= floor && pitch < 0.0f ? 10 : 0;
-    case 15:  // 1797:01bb slow recovery (flight +96h bit 6 not modelled)
+    case 15:  // 1797:01bb slow recovery; its other trigger, flight +96h bit 6, is "the player's wing stalled", set only
+              // for the player's own flight (5401:020e..023d), so always 0 for an AI plane
         return speed < 80.0f && pitch > 0.0f ? 10 : 0;
     case 7:   // 1797:014f pursuit
         return 5;

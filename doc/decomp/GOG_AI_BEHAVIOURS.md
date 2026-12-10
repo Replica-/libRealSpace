@@ -271,7 +271,7 @@ cap 8 (0 = not chosen). Start 167c:1086: 8.0 s, state 0. Tick 167c:10c2 (table 1
 pitch < 0. Start 167c:080f: 4.0 s. Tick 167c:0846: below height 200 with 504e:002e(+D8) set, 1499:0188 (the ejection,
 below); 4E89 = 20, 4E8D = 0, 4E85 = 300, **4EA1 = 1** (0898).
 
-**Type 0Fh slow recovery.** Evaluate 1797:01bb: 10 when flight+6D == FFh and (flight+96 bit 6, or speed 4E83 < 80
+**Type 0Fh slow recovery.** Evaluate 1797:01bb: 10 when flight+6D == FFh and (flight+96 bit 6 = the player's wing stalled, set only for the player at 5401:023d, so never for an AI; or speed 4E83 < 80
 and pitch > 0). Start 167c:08ba: 8.0 s. Tick 167c:08f1: as 0Eh but 4E89 = 5, **4EA1 = 1** (0943).
 
 Scores 10 beat the attack's 9 except on a tie of 10 - 1 vs 9 + 1 where the attack, earlier in the list, wins.
@@ -456,7 +456,7 @@ What this means in a fight (reading, not measured):
   boresight or a computed gun line is open. It takes no target argument, which suggests a fixed direction (guess).
 - **Ground attack (type 13h):** its start/tick (79c9:0039 / 0034) are outside the image Ghidra loaded (overlay
   stub segment); evaluate 167c:05a7 only (5 with a ground target and an air-to-ground weapon).
-- **Info +52h / flight +96 bit 6 / pilot +161, +162, +1F0:** used as described, meaning guessed or unknown.
+- **Info +52h / pilot +161, +162, +1F0:** used as described, meaning guessed or unknown.
 - **DS:140D/140E/321C/323D special case** in 1632:0126 and 0a8a (forces the player as target / radio 20h after 50
   frames): meaning unknown.
 - **Collision avoidance 1b55:0000:** the distance scale of its F4241h test and the closing-geometry math were not

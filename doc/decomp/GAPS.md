@@ -205,7 +205,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      missions as sweep 156. MISN-1A original (`engage_watch.py`, 300 s): one engage reaction by STERN (order A8), the
      AA state never runs there. Discipline 1911:11fa read: same table as the remake. Flight +96h bit 5 is "pilot
      ejected" (item 10). Left in 3b: the order handlers 17cd:0e0c, 0bd6, 1521:01ae's callers, ground attack 19,
-     flight +96h bit 6 (the station direction: see item 12). 17cd:0e0c (orders A4 / A5) read 2026-12-10: tick the running
+     flight +96h bit 6 (the station direction: see item 12; bit 6 itself is "the player's wing stalled", only set for the player's flight at 5401:023d, so 0 for every AI plane: nothing to port). 17cd:0e0c (orders A4 / A5) read 2026-12-10: tick the running
      maneuver, else a 2.0 s navigation to +10C with the +118 velocity (other callers: the direction times +12E),
      done at 500 horizontal (17cd:045b): the remake's `returnToBase`, unchanged. 17cd:0bd6 (follow fallback): 333
      above the ground as the remake (the doc's 1335 was a misreading).
