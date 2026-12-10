@@ -452,6 +452,17 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 }
             }
         }
+        // SC_TRACK=NAME: the named actors' positions every 15 s of simulation (compared with the original's hold_track.py)
+        static const char *track_name = std::getenv("SC_TRACK");
+        if (track_name != nullptr && tick % (TICKS_PER_SECOND * 15) == 0) {
+            for (auto *a : mission->actors) {
+                if (a->actor_name == track_name && a->object != nullptr) {
+                    std::printf("TRACK: minute %.2f %s#%d (%.0f, %.0f, %.0f) active %d alive %d\n", tick / 1800.0f,
+                                a->actor_name.c_str(), a->actor_id, a->object->position.x, a->object->position.y,
+                                a->object->position.z, a->is_active ? 1 : 0, a->object->alive ? 1 : 0);
+                }
+            }
+        }
         // Invulnerable player. A hit that would have destroyed the plane since the last tick is counted (a measure of
         // how lethal the enemy is) and the plane is repaired.
         if (mission->player_saved_from_kill > 0) {

@@ -234,7 +234,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    WP 7, WP 2, land WP 2) is still parked, as it only starts when the player reaches nav point 3 (remake minute 2.3 in
    campaign_check, whose kill weapon clears the MiGs). Success (STAT[0] = flag 3) comes from the C-130's landing; the
    remake's 26.7 = take-off at 2.3 + about 24.4 min of route. Timing it in the original needs the MiGs shot down
-   first (by hand, or a RAM kill); not done.
+   first (by hand, or a RAM kill).
+   Timed (2026-12-10): original with the MiGs cleared (`drop_kill.py` crashed one, the other pulled up from under the
+   ground and was moved 500 km off instead), the player held 6 km up by `hold_track.py`, 4x compression; remake by
+   campaign_check with `SC_TRACK=C130`. Same route in both, due south along x -71460 -> -70560 at 151 / 150 m/s;
+   from z 75953 to z -119971: original 1294 game seconds, remake about 1306 (under 1%). Same altitude profile
+   (3580, a climb from z 36-28 km to 5300-5430, back to 3580); the remake ends its descent about 9 km earlier
+   (z -105 km against -114 km). The original's C-130 lands at the base (-70562, -131122) about 113 s after z
+   -119971 and leaves the object list; the remake reports success at minute 26.7, about 7 km before. No gap.
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
    predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no
