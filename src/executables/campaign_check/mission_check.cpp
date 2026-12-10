@@ -656,6 +656,11 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
             plane->y = mission->area->getY(landing.x, landing.z);
             plane->landed = true;
         }
+        // the game copies the player's plane position to its object every frame (SCStrike.cpp, after the camera);
+        // without it every missile at the player steered at the take-off point (MISN-8A: an SA-2's target 210 km off)
+        if (player->object != nullptr) {
+            player->object->position = {plane->x, plane->y, plane->z};
+        }
         mission->update();
 
         if (tick % 15 == 0) {

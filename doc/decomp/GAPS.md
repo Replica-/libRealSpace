@@ -265,8 +265,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    (`MISSILE:` launch, closest pass, end). Both: four SA-2s, one every 10 s (the site's whole load of 4), closest
    pass 13.7-14 s after launch, no hit. Miss distances 179-311 m (original) against 1007-1010 m (remake) are not
    comparable: both holds snap the player back while it drifts (remake ~1 km per 5 s, original ~550 m per 2.8
-   game s), so the miss depends on the snap phase. Missile life differs: the remake's end 38.5 s after launch, the
-   original's are still tracked 51-118 s after (left unchecked). No gap in the fire budget or cadence.
+   game s), so the miss depends on the snap phase. No gap in the fire budget or cadence.
+   **Harness bug found by it:** campaign_check never copied the player's plane position to its object (the game
+   does every frame, SCStrike.cpp after the camera), so every missile at the player in every sweep steered at the
+   take-off point (the SA-2's target distance read 210 km); fixed, sweep 168. With the fix the remake's SA-2 builds
+   267 m/s at 10 s (the original's ~330, the debugger's 334 for a straight shot; it was 418 aiming 210 km away).
+   **After the miss** (GOG 4EBE:061A, the MISS update): DS:5542 is loaded from the missile's own object every frame;
+   not cruising -> the boost 4EBE:01FE (velocity to body with 5542, only the nose part kept, + accel x step, back
+   to world), with or without a target; cruising with a target -> the cruise vector 05E7; cruising without one ->
+   gravity x step on the vertical velocity, nose along the velocity (a ballistic fall), as the listing and the
+   remake. A nose row shorter than 256 (the truncating normalise) makes the boost settle where (1 - L^2) v = L a dt:
+   the original's held SA-2 left the steering ~9 deg nose-up and settled at ~455 m/s, climbing on to the end of its
+   120 s life without reaching cruise; the remake's left it level on a world axis (L = 256): no plateau, top speed
+   at 24 s, then the ballistic fall into the ground at 38.5 s. Same code; the difference is the steering outcome
+   under the two snap rhythms (GOG_BUILD's head-on debugger test found the steering matching).
 7. **Missile / rocket lead.** With a missile or rocket selected the original computes the lead from that weapon's
    own model; only the gun's version is decoded. `done` (2026-12-10, found already covered): the missile model's
    predict (vtable 2498h +18h, loc_42E80) returns the zero vector, so the AI aims with the nose and the HUD has no
