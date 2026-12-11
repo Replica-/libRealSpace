@@ -533,3 +533,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     (`0 1 0 1 1 1 0 0 0`, read live with `m2_flags.py`). Left `todo`: the dead aircraft's fall. The original's
     Learjet wreck keeps about 150 m/s, climbs, then dives in about 31 s; the remake's loses its forward speed and
     sinks at about 36 m/s. Sweep 171: all 15 missions as sweep 170.
+    **Radio (2026-12-11):** logged at the queue in both games (`radio_queue_watch.py`). Fixed: the Learjet's
+    scripted kill now says 0Ah, as the original's does, and Janet no longer queues "Hostile at six o'clock!" twice
+    (the leader calls read the tail threat as of the last think, as sub_BD3F runs after the follow handler's forced
+    10h). The queued messages now match the original's.

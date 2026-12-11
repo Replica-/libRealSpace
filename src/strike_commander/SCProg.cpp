@@ -248,6 +248,12 @@ void SCProg::opInstantDestroyTarget(const PROG &instruction) {
     // killed aircraft froze in the air.
     actor->kill_credited = true;  // a scripted kill: no killer to credit
     actor->object->alive = false;
+    // the killed pilot's call, gated as the kill handler's (1911:129a forced 0): the original's Learjet queues 0Ah
+    // ("Breaking up... I'm finished.") in the frame of its kill (radio_queue_watch.py). The kill handler's eject roll
+    // (9 instead) was not checked for a scripted kill.
+    if (actor->plane != nullptr && actor->brain != nullptr) {
+        actor->brain->say(0x0A);
+    }
     if (actor->plane == nullptr && actor->object->entity != nullptr && actor->object->entity->explos != nullptr &&
         actor->object->entity->explos->objct != nullptr) {
         actor->mission->explosions.push_back(new SCExplosion(actor->object->entity->explos->objct, actor->object->position));
@@ -407,6 +413,8 @@ void SCProg::opSetMessage(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
+    printf("PROG %d: %s#%d PLAY MESSAGE %d\n", (int) this->prog_id, this->actor->actor_name.c_str(),
+           this->actor->actor_id, (int) instruction.arg);
     this->actor->setMessage(instruction.arg);
 }
 

@@ -989,6 +989,7 @@ void SCMission::queueRadio(RadioMessages *msg) {
         return;
     }
     msg->life = 8.0f;
+    printf("RADIO queued at %.1f s: \"%s\"\n", this->radio_clock, msg->message.c_str());
     if (this->radio_messages.size() < 8) {
         this->radio_messages.push_back(msg);
         return;
@@ -1009,10 +1010,11 @@ void SCMission::queueRadio(RadioMessages *msg) {
 // (the message on show for 4.0 s), sub_1EC46 (delivery to the player when nothing is on show and, with SPEECH on, the
 // voice channel is free: the slot with the least time left; it leaves the queue), sub_146A8 (cockpit text time)
 void SCMission::updateRadio(float dt, bool radio_out) {
+    this->radio_clock += dt;
     for (size_t i = 0; i < this->radio_messages.size();) {
         this->radio_messages[i]->life -= dt;
         if (this->radio_messages[i]->life <= 0.0f) {
-            printf("RADIO dropped unheard: \"%s\"\n", this->radio_messages[i]->message.c_str());
+            printf("RADIO dropped unheard at %.1f s: \"%s\"\n", this->radio_clock, this->radio_messages[i]->message.c_str());
             delete this->radio_messages[i];
             this->radio_messages[i] = this->radio_messages.back();
             this->radio_messages.pop_back();
@@ -1044,7 +1046,7 @@ void SCMission::updateRadio(float dt, bool radio_out) {
         this->radio_messages.pop_back();
         this->radio_show_left = 4.0f;
         this->radio_voice_left = vocSeconds(this->radio_on_show->sound);
-        printf("RADIO shown: \"%s\" (voice %.1f s, %d waiting)\n", this->radio_on_show->message.c_str(),
+        printf("RADIO shown at %.1f s: \"%s\" (voice %.1f s, %d waiting)\n", this->radio_clock, this->radio_on_show->message.c_str(),
                this->radio_voice_left, (int) this->radio_messages.size());
     }
     if (this->cockpit_text_active) {

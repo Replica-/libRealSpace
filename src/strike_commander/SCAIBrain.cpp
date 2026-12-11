@@ -49,6 +49,12 @@ void SCAIBrain::tick() {
     decision[0] = '\0';
     owner->pilot->ClearGuidance();
     selector_ran = false;
+    // sub_BD3F (the six / missile warnings) runs at the end of the wingman's follow handler (sub_B953), after its
+    // threat engage (loc_BAE2: forced 10h). The remake's leader calls run every frame from SCStrike, before the
+    // mission update whose events run this think, so they would see a newly latched threat a frame before the think
+    // and say a gated 10h first (MISN-2A: Janet's "Hostile at six o'clock!" queued twice; the original queues the
+    // forced one, then gates the repeat out). They use the threat this think saw instead.
+    tail_threat_thought = owner->mission->player_tail_threat;
     this->updateTimers();
     // GOG 4fbb (missile launch): a missile fired at an AI aircraft is stored at once in its pilot's +1ECh (44df:0235),
     // with no detection roll; the listing's build let acquireBestThreat find it with an FL roll
@@ -622,7 +628,7 @@ void SCAIBrain::leaderCalls(SCMissionActors *player, bool fired_at_player, bool 
     Vector3D delta = player->object->position - owner->object->position;
     bool close = delta.Length() < 2000.0f;
     bool in_formation = owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && formation.leader_state == 0;
-    if ((close || in_formation) && owner->mission->player_tail_threat != nullptr && this->say(0x10)) {
+    if ((close || in_formation) && tail_threat_thought != nullptr && this->say(0x10)) {
         printf("AI %s#%d six call (distance %.0f, formation %d)\n", owner->actor_name.c_str(), owner->actor_id,
                delta.Length(), in_formation ? 1 : 0);
     }

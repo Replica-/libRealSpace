@@ -189,6 +189,7 @@ public:
     RadioMessages *radio_on_show{nullptr};
     float radio_show_left{0.0f};
     float radio_voice_left{0.0f};
+    float radio_clock{0.0f};  // game seconds summed by updateRadio, only for the RADIO log lines
     void queueRadio(RadioMessages *msg);
     // aging, display time and delivery for one frame (not run while the game is paused); RADIO damaged stops the
     // delivery, not the aging (loc_1F328)

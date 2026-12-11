@@ -36,7 +36,7 @@ Cast and programs, from `scripts/mission_misn2A.txt`:
 | Su-27s at spawn | (-101746, 3632, -110690), (-101116, 3634, -109920) | (-101660, 3627, -110582), (-102297, 3627, -111353) | same |
 | Learjet after its 3 s timer | Becomes a wreck: climbs to about 2880, then dives east about 3.6 km and is out of the object list about 31 s after spawning (two runs) | Removed in mid-air (alive = 0, frozen at 2656); its on-destroyed program never runs | Becomes a wreck and its on-destroyed program runs; it sinks almost straight down at about 36 m/s (see "Left") |
 | Mission flags after the Learjet | `0 1 0 1 1 1 0 0 0` (flags 1, 3, 4, 5) | `0 0 0 0 0 0 0 0 0`, never set | `0 1 0 1 1 1 0 0 0` |
-| Radio | (not read) | "Target sighted" only | "Target sighted", "Mission accomplished. Return to base.", "Vixen: One for the history books." |
+| Radio | see "Radio" below | "Target sighted" only | see "Radio" below |
 | Janet | Stays about 1.5 km from the player | Same | Same |
 | Su-27 attack on the hands-off player | Missiles from 3-4 km behind, plus gun hits (earlier runs: one missile and three gun hits) | Sidewinders from 2.9-3.6 km; three missile hits | Five Sidewinders from 3.0-4.3 km; one hit (46 fuselage + 20 cockpit) kills |
 | Player shot down | 64-71 s after the first autopilot (game time) | about 67 s | about 65 s |
@@ -60,11 +60,57 @@ This mattered beyond realism: before the fix, flag 1 could only be set if the pl
 its 3 s. So in normal play MISN-2A could not report success in the remake. campaign_check hid this, because its
 kill weapon shoots the Learjet as soon as it appears.
 
+## Radio
+
+Both games were flown with the same inputs and every message logged at the point where it is queued.
+- **Original:** `scripts/dosbox_x/radio_queue_watch.py`. It breaks on the queue routine 27b1:0096 (sub_1EAC5) and
+  the show routine 27b1:042c (sub_1EE5B). The queue gets the sender's radio record and a message number. Decode the
+  number with the remake's `msgs` autotest table for that sender.
+- **Remake:** the debugger's `RADIO queued / shown / dropped unheard` lines, which now carry the game time.
+
+A first logger re-armed its breakpoint on a timer. It missed the second of two messages queued in one frame, which
+at first looked like a difference in Janet's message 13. The logger now re-arms at the caller's return point.
+
+Queued, in order:
+
+| Original (frame) | Remake before | Remake after |
+|---|---|---|
+| 1572 Janet 0C "Target sighted." | 33.4 s, same | same |
+| 1619 Learjet 0A "Breaking up... I'm finished." | **missing** | 36.4 s, same |
+| 1619 Janet 0D "One for the history books." | 36.5 s, after the base's | 36.5 s, same |
+| 1620 Base 14 "Mission accomplished. Return to base." | 36.5 s | 36.5 s |
+| 2321 Janet 11 "Missile closing on your position!" (one run in three) | none | none |
+| 2356 Janet 10 "Hostile at six o'clock!" | **twice** at 83.5 s | once, 83.5 s |
+| 2581 Janet 12 "Leave him to me." | 84.9 s | 84.9 s |
+| none: the original stops simulating within a few frames of the player's death | Bouncer 0D taunt at the player's death | same |
+
+Janet's 0D is her PLAY MESSAGE 13 (program 4). In both games it comes out in the frame of the Learjet's death.
+That fits the program waiting at its DESTROY TARGET 11 order until flag 5 lets it skip past (the remake's opcode
+trace shows this; the original's was not traced).
+
+Fixed:
+- **The Learjet's call.** The original's scripted kill makes the pilot say 0Ah through the gated radio call
+  (1911:129a, forced 0), as the weapon kill handler does. `opInstantDestroyTarget` now says 0Ah for an aircraft.
+  The kill handler's eject roll (9 instead of 0Ah) was not checked for a scripted kill.
+- **Janet's double six call.** The original makes the forced 10h of the threat engage (loc_BAE2 in the follow
+  handler sub_B953) first. Its six-call routine sub_BD3F runs at the end of that handler, so the gated repeat is
+  refused: Janet's VB is 10, the same message costs 3, and it needs 60 s. The remake runs the leader calls from
+  SCStrike every frame before the mission update. That update runs the think through its events, so the leader
+  calls saw a newly latched tail threat one frame before the think and said the gated 10h first. They now use the
+  threat as of the brain's last think (`tail_threat_thought`).
+
+Shown (original, 27b1:042c): only 0C and 11. The three messages of the Learjet's death expire unshown in the
+original. The run pressed the next autopilot about 2 s after they were queued, and no message is shown during the
+original's autopilot fly-by. 10 and 12 were not shown either; the player had been hit by then, and RADIO damage
+would stop delivery, but that was not checked. In the remake, the Learjet's 0A and Janet's 0D are shown; the base's
+14 waits behind them and expires unheard 8 s after it was queued. So whether "Mission accomplished" is heard depends
+on timing in both games. The remake's autopilot is a jump, not a fly-by, so delivery during it is not comparable.
+
 ## Left
 
 - **Wreck fall.** The original's Learjet wreck keeps its speed (about 150 m/s east, climbing first) and hits the
   ground about 31 s after it appears. The remake's wreck loses its forward speed in a few seconds and sinks at
   about 36 m/s, reaching the ground roughly a minute after the kill. This is the remake's dead-aircraft flight,
   shared with weapon kills, so it is a separate item (GAPS 13).
-- The original's radio during the run was not read (no screenshot), and its fight after the player's death was
-  not followed.
+- The original's fight after the player's death was not followed (it stops simulating).
+- Radio delivery during the original's autopilot fly-by and with RADIO damage was not read in its code.
