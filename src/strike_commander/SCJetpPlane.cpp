@@ -297,7 +297,7 @@ void SCJetpPlane::computeDrag() {
 }
 
 void SCJetpPlane::updateForces() {
-    if (this->ejected) {
+    if (this->ejected || this->wreck_flight) {
         // GOG 5401:0631 (sub_48639 in the listing): once the pilot is out (flight +96h bit 5, listing +75h) the thrust
         // (42e0:0af6 / sub_477F0) and aero (5401:0142 / sub_4812B) vectors are zero: the empty jet falls under drag
         // and gravity only
@@ -511,6 +511,12 @@ void SCJetpPlane::processInput() {
     // seulement sur flags_75.bit5 ou q trop faible (pas d'air). Il FAUT l'autorite de tangage au
     // sol pour cabrer au decollage. Le seul gate est "assez de pression dynamique".
     bool ctrlLive = (q > 1.0f);
+    // Flight +96h bit 5 (a wreck, an empty jet): GOG 5401:0855 (sub_48862 loc_488C3) stores a zero angle-of-attack
+    // command (+16h) and 5401:0e71 a zero sideslip command (+1Ah). The servos still run, so the nose weathervanes
+    // into the airflow (alpha and beta to 0) and the wreck keeps only its parasite drag: the original's Learjet
+    // wreck keeps 140-185 m/s (wreck_track.py). With the servos off the remake's wreck held its attitude, alpha and
+    // beta grew to the stall and the induced drag held it to ~35 m/s.
+    bool unpiloted = this->wreck_flight || this->ejected;
     // ROULIS : Aero_ComputeControlFlags75Bit5C gate sur vitesse (V <= 0x2800/256 = 40 -> roulis nul)
     // ET pas d'autorite au sol.
     bool rollLive = (!this->on_ground && V > 40.0f);
@@ -587,6 +593,9 @@ void SCJetpPlane::processInput() {
     
     // clamp final +/- pitch_stick_gain (jdyn[0x65])
     pitchCommandDeg = (std::clamp)(pitchCommandDeg, -this->pitch_stick_gain * this->g_elevator, this->pitch_stick_gain * this->g_elevator);
+    if (unpiloted) {
+        pitchCommandDeg = 0.0f;
+    }
     this->alpha_command_deg = pitchCommandDeg;
 
     // --- Servo Aero_ComputeForcesMain (seg102) + Physics_IntegrateSecondaryPosition ---
@@ -620,7 +629,7 @@ void SCJetpPlane::processInput() {
     // de lacet est inverse. On NEGATE la sortie du servo pour retablir la chiralite (sinon
     // beta<0 -> nez tourne du mauvais cote -> derapage amplifie -> vrille divergente).
     // ===================================================================================
-    float yawCommandDeg = (this->rudder / 10.0f) * this->yaw_authority * this->g_rudder;
+    float yawCommandDeg = unpiloted ? 0.0f : (this->rudder / 10.0f) * this->yaw_authority * this->g_rudder;
     float errYaw = yawCommandDeg - this->beta_deg;
     float targetYawRate = 0.0f;
     if (ctrlLive && fabsf(errYaw) >= ATTITUDE_DEAD_ZONE_DEG) {
@@ -642,7 +651,22 @@ void SCJetpPlane::processInput() {
     // ===================================================================================
     float rollRateMax = this->maxRollRate() * this->g_aileron;
     float rollRateTarget = 0.0f;
-    if (rollLive) {
+    if (this->wreck_flight) {
+        // GOG 5401:0be2 with +96h bit 5: r = (+98h) - 80h, target r x (+92h) >> 8; the demand steps from the current
+        // rate (+8) by r, not past the target, and skips the 40 m/s gate. +92h is taken as maxRollRate() (the
+        // normal path's limit is +92h x aileron gain) and +8 as deg/s in 24.8 (r / 256 deg/s), not checked live.
+        // An ejection sets the same bit but not +98h; its roll is left as it was.
+        float r = (float) (this->wreck_roll_byte - 0x80);
+        float target = r * this->maxRollRate() / 256.0f;
+        float current = (float) this->roll_speed;
+        float stepped = current + r / 256.0f;
+        rollRateTarget = current;
+        if (target > current) {
+            rollRateTarget = (std::min)(stepped, target);
+        } else if (target < current) {
+            rollRateTarget = (std::max)(stepped, target);
+        }
+    } else if (rollLive) {
         rollRateTarget = this->rollers * rollRateMax;
     }
     rollRateTarget = (std::clamp)(rollRateTarget, -rollRateMax, rollRateMax);
@@ -838,8 +862,13 @@ void SCJetpPlane::onPlaneWreck(const PlaneWreckEvent &event) {
     if (event.plane != this) {
         return;
     }
-    SCPlane::onPlaneWreck(event);
-    this->lift_gain = 0.0f;
+    // GOG 5401:2e62: +98h = random(100h), +96h |= 20h. Nothing else changes: the wreck keeps its speed and falls
+    // under drag and gravity (MISN-2A's Learjet, wreck_track.py: 140-185 m/s until it hits the ground ~20 s later).
+    // The remake used to cut the forward speed by 1.5, raise the spoilers and drop the lift, and the wreck sank
+    // at ~36 m/s.
+    this->kinematic_mode = false;
+    this->wreck_flight = true;
+    this->wreck_roll_byte = std::rand() & 0xFF;
 }
 
 void SCJetpPlane::updatePlaneStatus() {

@@ -34,7 +34,7 @@ Cast and programs, from `scripts/mission_misn2A.txt`:
 |---|---|---|---|
 | Zone 1 spawn after the autopilot: Learjet / Janet offset from the player (x, z) | (-1650, -1221) / (-2805, -266) 5 s after | (-1525, -1187) / (-2672, -240) 5 s after | same |
 | Su-27s at spawn | (-101746, 3632, -110690), (-101116, 3634, -109920) | (-101660, 3627, -110582), (-102297, 3627, -111353) | same |
-| Learjet after its 3 s timer | Becomes a wreck: climbs to about 2880, then dives east about 3.6 km and is out of the object list about 31 s after spawning (two runs) | Removed in mid-air (alive = 0, frozen at 2656); its on-destroyed program never runs | Becomes a wreck and its on-destroyed program runs; it sinks almost straight down at about 36 m/s (see "Left") |
+| Learjet after its 3 s timer | Becomes a wreck: climbs to about 2880, then dives east about 3.6 km and is out of the object list about 31 s after spawning (two runs) | Removed in mid-air (alive = 0, frozen at 2656); its on-destroyed program never runs | Becomes a wreck and its on-destroyed program runs; it falls under gravity and drag and hits the ground about 25 s after the kill (see "Wreck fall") |
 | Mission flags after the Learjet | `0 1 0 1 1 1 0 0 0` (flags 1, 3, 4, 5) | `0 0 0 0 0 0 0 0 0`, never set | `0 1 0 1 1 1 0 0 0` |
 | Radio | see "Radio" below | "Target sighted" only | see "Radio" below |
 | Janet | Stays about 1.5 km from the player | Same | Same |
@@ -106,11 +106,34 @@ would stop delivery, but that was not checked. In the remake, the Learjet's 0A a
 14 waits behind them and expires unheard 8 s after it was queued. So whether "Mission accomplished" is heard depends
 on timing in both games. The remake's autopilot is a jump, not a fly-by, so delivery during it is not comparable.
 
+## Wreck fall (GAPS 13)
+
+Original: `scripts/dosbox_x/wreck_track.py` samples the Learjet from 3.6 s after its kill until it hits the ground
+about 20 s later. Speed 140-185 m/s; the horizontal speed falls from 145 to 93 m/s and the sink grows to 141 m/s.
+Fitted against gravity plus drag along the velocity (a = g - k|v|v), the horizontal deceleration gives
+k = 1.3-2.9e-4 per metre and the vertical acceleration then matches within noise. So there is no lift and no thrust.
+
+GOG's code: the kill handler (sub_9D770) calls the flight block's on-destroyed (vtable +18h, 5401:2e62, reached
+through the adjustor thunk 4505:11cb). It sets flight +96h bit 5, the bit an ejection sets, and +98h = random(100h).
+With bit 5:
+- the force sum (5401:0631) drops thrust and aero forces (GAPS 10);
+- the angle-of-attack command +16h (5401:0855, the listing's sub_48862 loc_488C3) and the sideslip command +1Ah
+  (5401:0e71) are zero. The servos still run, so the nose weathervanes into the airflow and only the parasite drag
+  is left;
+- the roll (5401:0be2) steps toward a random rate, (+98h - 80h) x (+92h) >> 8, instead of following the stick.
+
+The remake's wreck used a model of its own. It cut the forward speed by 1.5, raised the spoilers and dropped the
+lift, and it held the wreck's attitude, so alpha and beta grew to the stall. The induced drag then held it to about
+35 m/s. `SCJetpPlane::onPlaneWreck` now sets `wreck_flight` and the random byte. The force sum, the two zero
+commands and the roll follow GOG. Remake run (MISN-2A, `where LEARJET` every second): k = 1.4-2.3e-4 per metre, the sink reaches 152 m/s, and
+the wreck hits the ground about 25 s after the kill.
+
+The units taken for the roll step (+8 as deg/s in 24.8, +92h as `maxRollRate()`) were not checked live. The zero
+commands also apply to an empty jet after an ejection, which sets the same bit.
+
 ## Left
 
-- **Wreck fall.** The original's Learjet wreck keeps its speed (about 150 m/s east, climbing first) and hits the
-  ground about 31 s after it appears. The remake's wreck loses its forward speed in a few seconds and sinks at
-  about 36 m/s, reaching the ground roughly a minute after the kill. This is the remake's dead-aircraft flight,
-  shared with weapon kills, so it is a separate item (GAPS 13).
+- The Learjet's speed at the kill: about 112 m/s and climbing in the remake, about 148 m/s 3.6 s later in the
+  original. Its flight before the kill was not compared.
 - The original's fight after the player's death was not followed (it stops simulating).
 - Radio delivery during the original's autopilot fly-by and with RADIO damage was not read in its code.

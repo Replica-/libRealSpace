@@ -530,10 +530,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     sub_524EB, GOG 5E271) skipped the on-destroyed program and froze a killed aircraft in mid-air. MISN-2A's Learjet
     destroys itself 3 s after it appears, and its on-destroyed program sets flag 1, the mission's success flag. The
     remake never set it, so the mission could not be won. After the fix the flags match the original's
-    (`0 1 0 1 1 1 0 0 0`, read live with `m2_flags.py`). Left `todo`: the dead aircraft's fall. The original's
+    (`0 1 0 1 1 1 0 0 0`, read live with `m2_flags.py`). Left: the dead aircraft's fall (`done` below). The original's
     Learjet wreck keeps about 150 m/s, climbs, then dives in about 31 s; the remake's loses its forward speed and
     sinks at about 36 m/s. Sweep 171: all 15 missions as sweep 170.
     **Radio (2026-12-11):** logged at the queue in both games (`radio_queue_watch.py`). Fixed: the Learjet's
     scripted kill now says 0Ah, as the original's does, and Janet no longer queues "Hostile at six o'clock!" twice
     (the leader calls read the tail threat as of the last think, as sub_BD3F runs after the follow handler's forced
     10h). The queued messages now match the original's.
+    **Wreck fall `done` (2026-12-11):** GOG's flight on-destroyed (5401:2e62, called by the kill handler) sets
+    flight +96h bit 5, the bit an ejection sets: no thrust or lift, and zero angle-of-attack and sideslip commands,
+    so the nose weathervanes into the airflow. It also stores a random roll byte (+98h). The remake's wreck kept its
+    attitude, stalled, and the induced drag held it to 35 m/s. It now falls as the original's does: drag
+    k = 1.4-2.3e-4 per metre against 1.3-2.9e-4, read live with `wreck_track.py`. Left: the Learjet's speed at the
+    kill (remake 112 m/s, original about 148).

@@ -63,6 +63,11 @@ protected:
     float control_speed_ms{0.0f};        // JDYN champ 17
     float induced_drag_k{0.0f};          // JDYN champ 18
     float lift_gain{0.0f};               // JDYN champ 19
+    // a destroyed aircraft's flight (GOG 5401:2e62, the flight's on-destroyed, vtable +18h, called by the kill
+    // handler sub_9D770): flight +96h bit 5 set (no thrust, no lift, no pitch or yaw control, as an ejection) and
+    // +98h a random byte that drives the wreck's roll (5401:0be2)
+    bool wreck_flight{false};
+    int wreck_roll_byte{0};
     float pitch_stick_gain{0.0f};        // JDYN champ 20 ("aileron", jdyn[0x65]) : borne finale de la consigne de tangage
     float yaw_authority{0.0f};           // JDYN champ 21 ("gouverne") : gain palonnier -> consigne de lacet
     float pitch_load_gain{0.0f};         // JDYN champ 22 ("MAX_G", jdyn[0x67]) : gain manche -> demande de charge (tangage)
