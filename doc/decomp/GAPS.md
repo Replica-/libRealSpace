@@ -355,7 +355,9 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       Consequence seen in sweep 165 (2026-12-11): a TU-20 hit by the harness's kill weapon can become unkillable: its
       wing hits spend nothing and its fuselage hits ~74 into systems already at 0, so the share stalls under DSTR;
       whether it dies depends on the slot positions the first hits roll (MISN-5A won in 164, not in 165 with the
-      rudder shifting the rand sequence). Not yet checked live: does a TU-20 in the original die to gun hits?
+      rudder shifting the rand sequence). Re-read 2026-12-11 (file A5290 +9A..145): the room is max[k] - dmg[k] of
+      the k-th global slot, added to the k-th candidate, one pass from a random k until the damage is spent: the
+      port is exact, so this is GOG's behaviour. Not checked live: a TU-20 under real gun hits in the original.
     - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
       sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).
