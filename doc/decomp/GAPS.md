@@ -271,7 +271,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    (`MISSILE:` launch, closest pass, end). Both: four SA-2s, one every 10 s (the site's whole load of 4), closest
    pass 13.7-14 s after launch, no hit. Miss distances 179-311 m (original) against 1007-1010 m (remake) are not
    comparable: both holds snap the player back while it drifts (remake ~1 km per 5 s, original ~550 m per 2.8
-   game s), so the miss depends on the snap phase. No gap in the fire budget or cadence.
+   game s), so the miss depends on the snap phase. No gap in the fire budget or cadence. With `SC_HOLD_PERIOD=2.6`
+   (the original's rhythm) the remake's misses are 163, 1363 and 1384 m: still not comparable, as the held players
+   fly differently between placements (remake: levelled north at 230 m/s; original: east at its own speed) and
+   the SA-2 leads by 1 s on that velocity. GOG_BUILD's head-on debugger test stays the steering comparison.
    **Harness bug found by it:** campaign_check never copied the player's plane position to its object (the game
    does every frame, SCStrike.cpp after the camera), so every missile at the player in every sweep steered at the
    take-off point (the SA-2's target distance read 210 km); fixed, sweep 168. With the fix the remake's SA-2 builds
