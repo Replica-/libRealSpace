@@ -386,8 +386,19 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       mix (`SC_GUN_PARTS=LWING:85,FUSELAGE:15`, 300 trials): median 34, p10 17, p90 64, which covers all five
       original kills (15, 20, 21, 33, 45); `LWING:1` alone never kills, `FUSELAGE:1` median 16. So the 6-28 rounds
       of the first test came from its BIGSPHER split, not from a different damage model. Where in-game rounds land
-      depends on the geometry (both games run GOG's first-part-in-file-order test, `GunSimulatedObject::partTest`);
-      not compared shot for shot.
+      depends on the geometry (both games run GOG's first-part-in-file-order test, `GunSimulatedObject::partTest`).
+      Remake in game (debugger autotest `gunat DIST FRAMES NAME`, the live test's setup: target DIST m ahead along
+      the player's flight path every 18 frames, its own heading kept, gun held; MISN-5A after two autopilots, the
+      MiG wave gunned so the TU-20s spawn and fly their route): MiG-21s 2 (FUSELAGE), 13 (11 LWING + 2 FUSELAGE),
+      2; TU-20s 91 (84 RWING + 7 FUSELAGE) and 504 (476 RWING, 25 ELEVATOR, 3 FUSELAGE), one still up after 24
+      RWING hits. These passes were nearly head-on (170 deg between the tracks, logged by gunat). The rounds leave
+      along the nose without dispersion from the gun 1.3 m left of the centre line (both games, sub_4E192 / HPTS),
+      so head-on they pass at z +1.3 in the target's frame, inside RWING's box (z from +1.0), and from astern at
+      z -1.3, in the gap between the wing boxes (-2.0 .. +1.0) where only FUSELAGE is touched unless the round is
+      at wing height (y -2.0 .. -0.4); the vertical offset follows the angle of attack. The original's mostly-LWING
+      mix with 16 % FUSELAGE fits passes from behind and to one side; its track angle was not logged. So the hits
+      per kill follow the pass geometry, through the same part rule and damage model: no gap found. A shot-for-
+      shot match would need the same pass in both games (log the original's track angle in tu20_hits.py).
     - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
       sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).

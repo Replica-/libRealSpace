@@ -237,6 +237,33 @@ void DebugStrike::autotestTick() {
             }
         }
     }
+    if (this->gunat_frames > 0 && this->gunat_actor != nullptr) {
+        SCMissionActors *t = this->gunat_actor;
+        bool down = t->is_destroyed || t->object == nullptr || !t->object->alive;
+        if (down || --this->gunat_frames == 0) {
+            FILE *g = fopen("autotest.log", "a");
+            if (g != nullptr) {
+                fprintf(g, "frame %d: gunat %s %s after %d frames\n", this->autotest_frame, t->actor_name.c_str(),
+                        down ? "down" : "still up", this->autotest_frame - this->gunat_start);
+                fclose(g);
+            }
+            printf("GUNAT END %s %s\n", t->actor_name.c_str(), down ? "down" : "up");
+            this->gunat_frames = 0;
+        } else {
+            if ((this->autotest_frame - this->gunat_start) % 18 == 0) {
+                Vector3D v = this->player_plane->worldVelocity();
+                float len = v.Length();
+                Vector3D dir = len > 1.0f ? v * (1.0f / len) : this->player_plane->forward;
+                Vector3D p = Vector3D{this->player_plane->x, this->player_plane->y, this->player_plane->z} +
+                             dir * this->gunat_distance;
+                t->plane->x = p.x;
+                t->plane->y = p.y;
+                t->plane->z = p.z;
+                t->object->position = p;
+            }
+            this->keyFireGun();
+        }
+    }
     for (auto &entry : this->autotest) {
         if (entry.first != this->autotest_frame) {
             continue;
@@ -245,6 +272,46 @@ void DebugStrike::autotestTick() {
         std::string cmd, arg;
         is >> cmd >> arg;
         FILE *log = fopen("autotest.log", "a");
+        if (cmd == "gunat") {
+            // gunat DIST FRAMES NAME: see DebugStrike.h; the named aircraft is made active (MISN-5A's TU-20s only
+            // come after the MiG wave)
+            int frames = 0;
+            std::string name;
+            is >> frames >> name;
+            this->gunat_actor = nullptr;
+            // an active one first (spawned by the mission, flying its own route), else the first inactive one
+            for (int pass = 0; pass < 2 && this->gunat_actor == nullptr; pass++) {
+                for (auto actor : this->current_mission->actors) {
+                    if (actor != this->current_mission->player && actor->plane != nullptr && actor->object != nullptr &&
+                        actor->object->alive && !actor->is_destroyed && actor->actor_name == name &&
+                        (pass == 1 || actor->is_active)) {
+                        this->gunat_actor = actor;
+                        break;
+                    }
+                }
+            }
+            if (this->gunat_actor != nullptr) {
+                this->gunat_actor->is_active = true;
+                this->gunat_actor->is_hidden = false;
+                this->gunat_actor->plane->on_ground = false;
+                this->gunat_distance = (float) std::atof(arg.c_str());
+                this->gunat_frames = frames;
+                this->gunat_start = this->autotest_frame;
+                Vector3D tv = this->gunat_actor->plane->worldVelocity();
+                Vector3D pv = this->player_plane->worldVelocity();
+                float tl = tv.Length(), pl = pv.Length();
+                float cosang = (tl > 1.0f && pl > 1.0f) ? tv.DotProduct(&pv) / (tl * pl) : 1.0f;
+                printf("GUNAT START %s#%d active %d speed %.0f player speed %.0f angle between tracks %.0f alt %.0f\n",
+                       name.c_str(), this->gunat_actor->actor_id, this->gunat_actor->is_active ? 1 : 0, tl, pl,
+                       acosf((std::max)(-1.0f, (std::min)(1.0f, cosang))) * 57.2958f, this->gunat_actor->plane->y);
+            }
+            if (log != nullptr) {
+                fprintf(log, "frame %d: gunat %s %s\n", this->autotest_frame, name.c_str(),
+                        this->gunat_actor != nullptr ? "start" : "not found");
+                fclose(log);
+            }
+            continue;
+        }
         if (cmd == "comm") {
             // comm WHO LINE: open the comm menu, pick the WHO-th receiver, then its LINE-th listed option (the
             // original's C, WHO, LINE keys); kept out of the else-if chain below, which is at MSVC's nesting limit

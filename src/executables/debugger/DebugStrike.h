@@ -109,6 +109,12 @@ public:
     float hold_offset{0.0f};
     bool hold_point_set{false};
     Vector3D hold_point{0.0f, 0.0f, 0.0f};
+    // gunat DIST FRAMES NAME: the live gun test of scripts/dosbox_x/tu20_hits.py (the named aircraft put DIST m
+    // ahead along the player's flight path every 18 frames, its own heading kept, the gun held)
+    SCMissionActors *gunat_actor{nullptr};
+    float gunat_distance{300.0f};
+    int gunat_frames{0};
+    int gunat_start{0};
     void autotestTick();
     // the nav map runs as its own activity over the flight: the debugger's map keeps the script going while it is
     // open ("map" opens it, "map" again closes it)
