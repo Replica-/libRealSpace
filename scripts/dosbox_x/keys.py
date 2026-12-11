@@ -39,7 +39,7 @@ def main():
     plan = []
     for arg in args:
         t, keys = arg.split(":")
-        plan.append((float(t), keys.split(",")))
+        plan.append((float(t), [k for k in keys.split(",") if k]))  # "T:" only waits until T
     plan.sort()
     t0 = time.time()
     for at, keys in plan:

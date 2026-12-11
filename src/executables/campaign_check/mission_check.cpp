@@ -514,7 +514,12 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
             }
             if (hold_active) {
                 next_jump = INT_MAX;
-                if (tick % (5 * TICKS_PER_SECOND) == 0) {
+                // SC_HOLD_PERIOD=S: seconds between placements (default 5; the original's scripts place every 5 s
+                // of real time, about 2.6 s of game time at the speed it runs under the debugger)
+                static const int hold_ticks = (std::max)(
+                    1, (int) lroundf((std::getenv("SC_HOLD_PERIOD") != nullptr ? (float) std::atof(std::getenv("SC_HOLD_PERIOD")) : 5.0f) *
+                                     TICKS_PER_SECOND));
+                if (tick % hold_ticks == 0) {
                     placePlane(mission, plane, hold_point.x, hold_point.y, hold_point.z, true);
                 }
                 // every missile at the player: launch time, closest pass, end (the original's misstrack.py)

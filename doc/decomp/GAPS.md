@@ -257,7 +257,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    his route at 11000; original: at 7285, 14 km off at the end). The original's launches were not counted. No gap
    found; Prideaux (nav 6) not tried. Caveat (found 2026-12-11): until then the remake's hold re-placed the player
    with the harness's jump, which deletes every missile aimed at the player, so the remake's three 15A missiles
-   were removed within 5 s of launch; the hold now keeps them (`placePlane(..., keep_missiles)`). 15A not rerun.
+   were removed within 5 s of launch; the hold now keeps them (`placePlane(..., keep_missiles)`), and they had aimed
+   at the take-off point (harness bug below). **15A nav 4 rerun (2026-12-11)**, both with missile tracks: original
+   (reached by take-off and three autopilots, `keys.py`, then `sam8a/misstrack.py 900 OUT 0 12000 60000 5`, 475
+   game s): Jackal fires 2 Sidewinders 41 and 76 s into the hold, closest 490 and 272 m, no hit. Remake with the
+   original's placement rhythm (`SC_HOLD_PERIOD=2.6`: 5 s of real time is ~2.6 game s under the debugger): 32 and
+   126 s, closest 367 and 124 m, no hit (a third at 476 s). With the default 5 s rhythm both remake missiles burst
+   at 25-36 m and both Jackals later flew into the ground under the player: artefacts of the hold, not gaps.
    **SAM-heavy mission, MISN-8A (2026-12-11)**, the same held-player test at SA-2 site #45 (56400, 1493, -29100):
    player held 4 km west at 2400 m (52400, 2400, -29100). Original: `start.py MISN-8A`, `sam8a/run8a.py 0 52400
    2400 -29100`, then `sam8a/misstrack.py 300 OUT 52400 2400 -29100 5` (now with an optional hold). Remake:
