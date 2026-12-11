@@ -5,7 +5,7 @@ running maneuver (pilot +0Dh, far; 0 = none) with its vtable and type, the last 
 air target (+1F2h), the reaction state (+1EAh), the order (+10Ah) and its target (+132h), the goal
 list bytes (+166h), the maneuver list (+1B6h count, +1B8h far) and the aircraft's position.
 
-    python -I maneuver_watch.py NAME SECONDS PERIOD [OUT] [--now]      ("" picks the unnamed plane: the Learjet)
+    python -I maneuver_watch.py NAME SECONDS PERIOD [OUT] [--now]      ("" picks the unnamed plane: the Learjet; else a name prefix, e.g. MIG2)
 """
 import os
 import struct
@@ -56,7 +56,7 @@ def main():
         for p, *_ in rows:
             q = struct.unpack_from("<H", a, p + 0x1E)[0]
             name = a[q:q + 12].split(b"\0")[0].decode("latin-1") if q else ""
-            if p != player and name == want:
+            if p != player and (name == want if not want else name.startswith(want)):  # names end in their DS address
                 target = p
         if target is None:
             time.sleep(0.3)
