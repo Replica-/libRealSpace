@@ -293,6 +293,50 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
     weapon_entity.wdat->damage = 60000;
     SCSimulatedObject weapon;
     weapon.obj = &weapon_entity;
+    // the player's gun round at full damage, for aircraft
+    SCSimulatedObject kill_round;
+    kill_round.obj = (!plane->weaps_load.empty() && plane->weaps_load[0] != nullptr) ? plane->weaps_load[0]->objct : nullptr;
+    kill_round.distance = 0.0f;
+    kill_round.hit_part_known = true;  // no part named: the BIGSPHER 50/25/25 split
+    kill_round.hit_part = "";
+
+    // SC_GUN_TEST=NAME: how many full-damage rounds of the player's gun the named aircraft takes before the damage
+    // share reaches its destroy threshold (damageAircraft: GOG's damage spread and kill test, no explosion or
+    // scoring), 20 trials from fresh systems, then exit. Hits land where no part is given (the 50/25/25 split).
+    if (const char *gun_test = std::getenv("SC_GUN_TEST")) {
+        RSEntity *gun = (!plane->weaps_load.empty() && plane->weaps_load[0] != nullptr) ? plane->weaps_load[0]->objct
+                                                                                      : nullptr;
+        if (gun == nullptr) {
+            std::printf("GUNTEST: no gun on the player\n");
+            return 2;
+        }
+        SCSimulatedObject round;
+        round.obj = gun;
+        round.distance = 0.0f;
+        for (auto *a : mission->actors) {
+            if (a == nullptr || a->plane == nullptr || a->actor_name != gun_test) continue;
+            const int dmg = a->weaponDamage(&round);
+            const auto fresh = a->plane->system_health;
+            int killed = 0;
+            std::string counts;
+            for (int trial = 0; trial < 20; trial++) {
+                a->plane->system_health = fresh;
+                std::srand(1000 + trial);
+                int n = 0;
+                bool dead = false;
+                while (!dead && n < 5000) {
+                    dead = a->damageAircraft(dmg, false, "");
+                    n++;
+                }
+                killed += dead ? 1 : 0;
+                counts += dead ? " " + std::to_string(n) : " never";
+            }
+            a->plane->system_health = fresh;
+            std::printf("GUNTEST %s#%d: round damage %d, killed in %d of 20 trials; rounds:%s\n", a->actor_name.c_str(),
+                        a->actor_id, dmg, killed, counts.c_str());
+        }
+        return 0;
+    }
 
     // End-of-mission programs that compute the success register and can be dry-run.
     std::vector<std::pair<uint8_t, std::vector<PROG> *>> result_progs;
@@ -694,7 +738,16 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                     // ramp (MISN-1A/1B/1C/3A lost a wingman to HANGB22 at minute 0).
                     if (next_waypoint <= 1 && e->object->position.Distance(&home) < 5000.0f) continue;
                 }
-                e->hasBeenHit(&weapon, player);
+                if (air && kill_round.obj != nullptr) {
+                    // aircraft: the player's gun rounds through the normal hit path until it goes down. One 60000
+                    // hit could leave an aircraft unkillable under GOG's damage spread (MISN-5A's TU-20s, sweeps
+                    // 165-168), which real rounds never do (SC_GUN_TEST: a TU-20 takes 6-28 rounds)
+                    for (int n = 0; n < 200 && e->object->alive; n++) {
+                        e->hasBeenHit(&kill_round, player);
+                    }
+                } else {
+                    e->hasBeenHit(&weapon, player);
+                }
                 if (!e->object->alive) {
                     if (air) kills_air++;
                     else kills_ground++;

@@ -357,7 +357,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       whether it dies depends on the slot positions the first hits roll (MISN-5A won in 164, not in 165 with the
       rudder shifting the rand sequence). Re-read 2026-12-11 (file A5290 +9A..145): the room is max[k] - dmg[k] of
       the k-th global slot, added to the k-th candidate, one pass from a random k until the damage is spent: the
-      port is exact, so this is GOG's behaviour. Not checked live: a TU-20 under real gun hits in the original.
+      port is exact, so this is GOG's behaviour. **Real rounds kill it** (campaign_check `SC_GUN_TEST=TU-20`: the
+      player's 20 mm round, 15 damage, through `damageAircraft`, 20 trials from fresh systems): every TU-20 down
+      after 6-28 rounds, MiG-21s after 2-5. The unkillable TU-20 came from the harness's single 60000 hit; the
+      harness now fires gun rounds at aircraft until they go down (sweep 169: MISN-5A won again). Live attempt
+      (`scripts/dosbox_x/tu20_gun.py`, TU-20 re-placed 100-400 m ahead of the player, Space held): all three
+      TU-20s went down, but also with the fire key not pressed, so by collision with the player; inconclusive,
+      a clean live test needs the player put in a TU-20's six with its heading and speed.
     - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
       sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).
