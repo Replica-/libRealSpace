@@ -260,6 +260,31 @@ void DebugStrike::autotestTick() {
                 t->plane->y = p.y;
                 t->plane->z = p.z;
                 t->object->position = p;
+                if (this->gunat_astern) {
+                    // how far the target's nose turned from the player's since the last copy
+                    Vector3D tf = t->plane->forward;
+                    Vector3D pf = this->player_plane->forward;
+                    float c = tf.DotProduct(&pf) / (std::max)(1e-6f, tf.Length() * pf.Length());
+                    float drift = acosf((std::max)(-1.0f, (std::min)(1.0f, c))) * 180.0f / (float) M_PI;
+                    if (((this->autotest_frame - this->gunat_start) / 18) % 20 == 0) {
+                        // and the player's nose above its track (angle of attack): the target sits on the track,
+                        // the rounds leave along the nose
+                        Vector3D pu = this->player_plane->upAxis();
+                        float aoa = atan2f(-dir.DotProduct(&pu), dir.DotProduct(&pf)) * 180.0f / (float) M_PI;
+                        printf("GUNAT DRIFT %.0f deg, player nose above its track %.1f deg\n", drift, aoa);
+                    }
+                    // track: the target also flies the player's track at its own speed. Not in the original's
+                    // copy (tu20_hits.py --astern): its target keeps its own world velocity, measured on the
+                    // wingman: 10 m right, 36 m back and 8 m down of the player in 15 frames after a copy
+                    Vector3D pv = this->player_plane->velocity;
+                    float pl = pv.Length();
+                    if (this->gunat_track && pl > 1e-3f) {
+                        t->plane->velocity = pv * (t->plane->velocity.Length() / pl);
+                    }
+                    t->plane->pitch = this->player_plane->pitch;
+                    t->plane->yaw = this->player_plane->yaw;
+                    t->plane->roll = this->player_plane->roll;
+                }
             }
             this->keyFireGun();
         }
@@ -276,8 +301,10 @@ void DebugStrike::autotestTick() {
             // gunat DIST FRAMES NAME: see DebugStrike.h; the named aircraft is made active (MISN-5A's TU-20s only
             // come after the MiG wave)
             int frames = 0;
-            std::string name;
-            is >> frames >> name;
+            std::string name, mode;
+            is >> frames >> name >> mode;
+            this->gunat_astern = mode == "astern" || mode == "track";
+            this->gunat_track = mode == "track";
             this->gunat_actor = nullptr;
             // an active one first (spawned by the mission, flying its own route), else the first inactive one
             for (int pass = 0; pass < 2 && this->gunat_actor == nullptr; pass++) {

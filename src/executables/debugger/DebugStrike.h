@@ -115,6 +115,11 @@ public:
     float gunat_distance{300.0f};
     int gunat_frames{0};
     int gunat_start{0};
+    // gunat ... astern: the player's pitch / yaw / roll copied onto the target at every placement (rounds from dead
+    // astern; tu20_hits.py --astern copies the original's matrix +2Ch the same way)
+    bool gunat_astern{false};
+    // gunat ... track: as astern, and the target's velocity turned onto the player's track (its own speed)
+    bool gunat_track{false};
     void autotestTick();
     // the nav map runs as its own activity over the flight: the debugger's map keeps the script going while it is
     // open ("map" opens it, "map" again closes it)

@@ -399,6 +399,22 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       mix with 16 % FUSELAGE fits passes from behind and to one side; its track angle was not logged. So the hits
       per kill follow the pass geometry, through the same part rule and damage model: no gap found. A shot-for-
       shot match would need the same pass in both games (log the original's track angle in tu20_hits.py).
+      Passes from dead astern, both games (2026-12-11): tu20_hits.py --astern copies the player's matrix (+2Ch, 3x3
+      int32 8.8) onto the target at every placement and logs each gun hit's round in the target's frame;
+      debugger `gunat DIST FRAMES NAME astern` copies pitch / yaw / roll the same way, and its GUN HIT lines give
+      the round's step in the target's frame. Original, MISN-5A run 3: TU-20s 25 (20 RWING + 5 FUS), 15 (10 RWING,
+      4 FUS, 1 ELEV), 8 (4 + 4); the rounds cross 1-14 m right of the centre line and 2-5 m low. Remake: 135, 178
+      and 115 hits, mostly LWING plus ELEVATOR, a few FUSELAGE; the rounds cross 4-16 m left at wing height. The
+      copy turns only the nose: in the original the target keeps its own world velocity (measured on the wingman:
+      10 m right, 36 m back, 8 m down of the player in 15 frames after a copy), so where the rounds cross follows
+      the target's track against the player's, and the two AIs differ there: between copies the original's TU-20
+      nose stays within 0-2 deg (10 once), the remake's turns 7-8 deg. With `gunat ... track` (the target's
+      velocity also turned onto the player's track) the remake's rounds cross at the gun's own offset, 1.2 m left
+      and about 3 m low (the player's nose sits 1-7 deg under its track in the remake; 2 deg in the original,
+      wingman probe), the gap between the wing boxes, so FUSELAGE only: 18 hits for a kill (two passes cut short
+      by the TU-20's climb got none). Every hit falls on the part its crossing point gives, and the hits per kill
+      follow the part mix as in SC_GUN_TEST, so the gun and damage code show no gap; what differs is how the
+      forced target flies, which is the AI's, not a gun test result.
     - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
       sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).

@@ -2,9 +2,10 @@
 # MISN-5A live gun trace (GAPS 12): fly out, unlimited ammo (DS:5108), gun the MiG wave, wait for the three
 # TU-20s (28-30 km north, about 4900 m), gun each; every hit line kept in out/misn5a_gun_trace.txt. Start
 # bridge.py and start.py MISN-5A on the dosbox_x3 instance first (ports 5595 / 5596).
+# TU20_FLAGS=--astern passes the TU-20s from dead astern (tu20_hits.py); OUT=FILE changes the log.
 cd /d/development/librealspace/scripts/dosbox_x
 export DBX_WORK='D:\development\librealspace\out\dosbox_x3' DBX_CMD_PORT=5596
-OUT=../../out/misn5a_gun_trace.txt
+OUT=${OUT:-../../out/misn5a_gun_trace.txt}
 : > $OUT
 sleep 65
 python -I keys.py --wait-flight "2:0B" "16:50*2.0" "21:26" "25:11" "30:1E" "50:1E" >> $OUT 2>&1
@@ -24,5 +25,5 @@ for i in $(seq 1 20); do
 done
 python -I objects.py >> $OUT 2>&1
 echo "TU-20s: $tu" >> $OUT
-for o in $tu; do timeout 400 python -I tu20_hits.py 150 $o 300 0.3 >> $OUT 2>&1; done
+for o in $tu; do timeout 400 python -I tu20_hits.py 150 $o 300 0.3 $TU20_FLAGS >> $OUT 2>&1; done
 echo TRACE_DONE >> $OUT

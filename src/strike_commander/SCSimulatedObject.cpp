@@ -990,7 +990,9 @@ bool GunSimulatedObject::partTest(SCMissionActors *entity, Vector3D a, Vector3D 
         if (touched) {
             this->hit_part_known = true;
             this->hit_part = part.name;
-            printf("GUN HIT %s on %s\n", entity->actor_name.c_str(), part.name.c_str());
+            // the step in the target's frame, as tu20_hits.py prints the original's (right, nose, up)
+            printf("GUN HIT %s on %s step right %.1f..%.1f nose %.1f..%.1f up %.1f..%.1f\n", entity->actor_name.c_str(),
+                   part.name.c_str(), s[2], e[2], s[0], e[0], s[1], e[1]);
             return true;
         }
     }
