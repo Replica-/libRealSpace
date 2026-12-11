@@ -1418,7 +1418,17 @@ void DebugStrike::autotestTick() {
                 }
             }
         } else if (cmd == "prog" && log != nullptr) {
-            // prog: each AI aircraft's current order and its start / update programs (opcode:arg)
+            // prog: the mission flags (GET / SET FLAG) and gameflow registers (STAT), then each AI aircraft's current
+            // order and its start / update programs (opcode:arg)
+            fprintf(log, "frame %d: flags", this->autotest_frame);
+            for (int16_t f : this->current_mission->mission->mission_data.flags) {
+                fprintf(log, " %d", f);
+            }
+            fprintf(log, " stat");
+            for (auto &r : this->current_mission->gameflow_registers) {
+                fprintf(log, " %d=%d", (int) r.first, (int) r.second);
+            }
+            fprintf(log, "\n");
             for (auto actor : this->current_mission->actors) {
                 if (actor->plane == nullptr || actor == this->current_mission->player) {
                     continue;

@@ -237,11 +237,18 @@ void SCProg::opInstantDestroyTarget(const PROG &instruction) {
     if (actor == nullptr) {
         return;
     }
-    // as in the original (4c6a:1b9a): the active bit is cleared and the destroyed bit set
+    // case 94h -> sub_524EB (GOG 5E271, exact): the world object is killed through its controller (sub_6BFBF ->
+    // sub_9B78D, vtable +0Ch), then sub_524B4 clears the active bit, sets the destroyed bit and runs the object's
+    // on-destroyed program (+4Ah) at once. The kill leaves an aircraft a falling wreck: MISN-2A's Learjet, killed by
+    // its own program 3 s after it appears, climbs on and dives into the ground about 30 s later in the original
+    // (checked live), and its on-destroyed program 6 sets flags 5 and 1 (flag 1 is the mission's success).
+    // So only the object dies here: onMissionUpdate's destroyed event runs the program (and, for a ground object,
+    // clears is_active and swaps in the destroyed shape); an aircraft keeps flying as a wreck until it hits the
+    // ground. Before, is_destroyed / is_active were set here, which skipped the event: the program never ran and a
+    // killed aircraft froze in the air.
+    actor->kill_credited = true;  // a scripted kill: no killer to credit
     actor->object->alive = false;
-    actor->is_active = false;
-    actor->is_destroyed = true;
-    if (actor->object->entity != nullptr && actor->object->entity->explos != nullptr &&
+    if (actor->plane == nullptr && actor->object->entity != nullptr && actor->object->entity->explos != nullptr &&
         actor->object->entity->explos->objct != nullptr) {
         actor->mission->explosions.push_back(new SCExplosion(actor->object->entity->explos->objct, actor->object->position));
     }

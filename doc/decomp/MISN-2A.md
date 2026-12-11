@@ -1,0 +1,70 @@
+# MISN-2A ("Learjet Intercept", Turkey): the remake against GOG's original (2026-12-11)
+
+Both games were flown with the same inputs and the same hands-off flight. The original ran under the DOSBox-X
+debugger; the remake ran in the headless debugger autotest.
+
+- **Inputs (both games):** take-off at full throttle, pull up, gear up, then four autopilots (to "Way Area", where
+  the Learjet scene starts), then hands off. Original: `scripts/dosbox_x/m2_watch.py` (fly2a's keys, plus every
+  aircraft and the mission flags every 5 s of wall time). Remake: autotest `takeoff` / `noai` / `gear` / four
+  `autopilot`, with `actors` and `prog` every 300 frames. The `prog` command now also prints the mission flags.
+- **Flags in the original:** `scripts/dosbox_x/m2_flags.py`. GOG keeps the mission block pointer at DS:36F2 (the
+  listing's word_706A0, read in FUN_5c6a_02aa = sub_51106). Its +48h is the flag count and +4Ah a far pointer to
+  the flag words. The count reads 9, as in the mission file's FLAG chunk.
+
+## The mission
+
+Cast and programs, from `scripts/mission_misn2A.txt`:
+
+- Player (F-16) at Wildcat Base. Mission program 0: take off from WP 1, fly to area 3 (the TWP base area), fly to
+  WP 2, play message 1, land at WP 2.
+- Zone 1 (TWP base) spawns relative to the player after the autopilot:
+  - JANET (#0, F-16, team 1, callsign Vixen). Programs 3 and 4: destroy target 11 until flag 5 is set, play
+    message 21 once (flag 4), then follow the player.
+  - LEARJET (#11, team 255, "Pigeon"). Update program 5: wait 3 s, then INSTANT DESTROY target 11 (itself).
+    On-destroyed program 6: opcode 80h 2, then set flags 5 and 1.
+  - Two Su-27s, TWPGOON #12 and TWPGOONR #13. Program 7: destroy the player.
+- MiG-29s #14 and #15 are in the cast (scene of area 2) and never appear in either game.
+- Success: flag 1, which the mission program copies into the gameflow registers (STAT). Wildcat Base's part
+  program plays message 20 ("Mission accomplished. Return to base.") once flag 1 is set (flag 3).
+- So the Learjet is scripted to die 3 s after it appears, and its death is what wins the mission.
+
+## What happens
+
+| | Original (GOG, DOSBox-X) | Remake before the fix | Remake after the fix |
+|---|---|---|---|
+| Zone 1 spawn after the autopilot: Learjet / Janet offset from the player (x, z) | (-1650, -1221) / (-2805, -266) 5 s after | (-1525, -1187) / (-2672, -240) 5 s after | same |
+| Su-27s at spawn | (-101746, 3632, -110690), (-101116, 3634, -109920) | (-101660, 3627, -110582), (-102297, 3627, -111353) | same |
+| Learjet after its 3 s timer | Becomes a wreck: climbs to about 2880, then dives east about 3.6 km and is out of the object list about 31 s after spawning (two runs) | Removed in mid-air (alive = 0, frozen at 2656); its on-destroyed program never runs | Becomes a wreck and its on-destroyed program runs; it sinks almost straight down at about 36 m/s (see "Left") |
+| Mission flags after the Learjet | `0 1 0 1 1 1 0 0 0` (flags 1, 3, 4, 5) | `0 0 0 0 0 0 0 0 0`, never set | `0 1 0 1 1 1 0 0 0` |
+| Radio | (not read) | "Target sighted" only | "Target sighted", "Mission accomplished. Return to base.", "Vixen: One for the history books." |
+| Janet | Stays about 1.5 km from the player | Same | Same |
+| Su-27 attack on the hands-off player | Missiles from 3-4 km behind, plus gun hits (earlier runs: one missile and three gun hits) | Sidewinders from 2.9-3.6 km; three missile hits | Five Sidewinders from 3.0-4.3 km; one hit (46 fuselage + 20 cockpit) kills |
+| Player shot down | 64-71 s after the first autopilot (game time) | about 67 s | about 65 s |
+| After the player's death | (not followed: the flight ends) | Janet kills TWPGOON #12 | (not followed) |
+
+## The fix
+
+The remake's INSTANT DESTROY (opcode 94h, `SCProg::opInstantDestroyTarget`) set `is_destroyed` and cleared
+`is_active` itself. `onMissionUpdate` then skipped the destroyed event, which is what runs the on-destroyed
+program. A killed aircraft also stopped being simulated and hung in the air.
+
+The listing's case 94h calls sub_524EB (GOG 5E271, an exact match). sub_524EB kills the world object through its
+controller (sub_6BFBF -> sub_9B78D, vtable +0Ch). Then sub_524B4 clears the active bit, sets the destroyed bit and
+runs the object's on-destroyed program (+4Ah) at once.
+
+The remake now kills only the object. The destroyed event runs the program; for a ground object the event also
+clears `is_active` and swaps in the destroyed shape. An aircraft flies on as a wreck until it hits the ground. The
+kill is not credited to anyone.
+
+This mattered beyond realism: before the fix, flag 1 could only be set if the player shot the Learjet down within
+its 3 s. So in normal play MISN-2A could not report success in the remake. campaign_check hid this, because its
+kill weapon shoots the Learjet as soon as it appears.
+
+## Left
+
+- **Wreck fall.** The original's Learjet wreck keeps its speed (about 150 m/s east, climbing first) and hits the
+  ground about 31 s after it appears. The remake's wreck loses its forward speed in a few seconds and sinks at
+  about 36 m/s, reaching the ground roughly a minute after the kill. This is the remake's dead-aircraft flight,
+  shared with weapon kills, so it is a separate item (GAPS 13).
+- The original's radio during the run was not read (no screenshot), and its fight after the player's death was
+  not followed.

@@ -522,3 +522,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       within 30 deg of the enemy's nose and of the player's velocity, at any distance. Ported (`onMusicUpdate`,
       `gogMusicFallback`, the attack / pursuit / jink ticks; the listing's under `SC_LISTING_COMBAT`). Remake
       MISN-1A after it: 1 -> 4 -> 6 -> 4 -> 9 held, as the original (before: 9 / 6 alternating every pass).
+
+## Mission comparisons
+
+13. **MISN-2A compared in both games (2026-12-11, `MISN-2A.md`).** Spawns, Janet's escort and the time until the
+    hands-off player is shot down (about 65 s after the first autopilot) agree. Fixed: INSTANT DESTROY (opcode 94h,
+    sub_524EB, GOG 5E271) skipped the on-destroyed program and froze a killed aircraft in mid-air. MISN-2A's Learjet
+    destroys itself 3 s after it appears, and its on-destroyed program sets flag 1, the mission's success flag. The
+    remake never set it, so the mission could not be won. After the fix the flags match the original's
+    (`0 1 0 1 1 1 0 0 0`, read live with `m2_flags.py`). Left `todo`: the dead aircraft's fall. The original's
+    Learjet wreck keeps about 150 m/s, climbs, then dives in about 31 s; the remake's loses its forward speed and
+    sinks at about 36 m/s. Sweep 171: all 15 missions as sweep 170.
