@@ -33,7 +33,7 @@ enum SoundEffectIds {
     ENGINE_START_MIL = 25,
     ENGINE_START_AFB = 26,
     ENGINE_SHUT_DOWN = 27,
-    ENGINE_MIL_SHUT_DOWN = 28,
+    ENGINE_MIL_TO_AFB = 28, // GOG 6865:0564 plays it from MIL when the throttle reaches the afterburner
     ENGINE_AFB_SHUT_DOWN = 29,
     ENGINE_AFB_TO_MIL = 30,
     GUN_HIT = 31,

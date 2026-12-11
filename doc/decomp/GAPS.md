@@ -369,8 +369,22 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).
       sub_441DC / sub_44DB9: GOG drops the listing's "closest approach beyond one frame" contact and fixes its
       wrong-object motion; the remake already behaves as GOG.
-    - New, not ported: GOG's **Alt+E** toggles a sound byte (DS:5120h) that starts / stops sound 0Dh (32B4:00F2,
-      683C:0097), and the AUDIO screen's 5th button for it (A6E2:0555); **rudder pedals** option (DS:5107h, joystick
+    - **Engine sound, ported 2026-12-11**: GOG's **Alt+E** (32B4:00F2) and the AUDIO screen's ENGINE button
+      (A6E2:0555: (126, 89) 71 x 9, NEWBUTNS.SHP 5 / 6, 7 greyed without a sound driver) flip DS:5120h, record +82h,
+      the last byte of OPTIONS.CFG (0 in OPTDFLT.CFG). Every frame (683C:0097) with it on: with a digital driver
+      (DS:511F, "gusdg"...) the digital engine sound of the aircraft in view (6865:0564), else the listing's FM
+      sequence 0Dh (657C:02E9, sub_59CFA: only with no music driver, DS:511C, and pitch-bent by the notch); off,
+      both are stopped. The digital one is a state machine on sounds 16h-1Eh by the engine's throttle notch (+31h:
+      0 off, 1-5 MIL, 6-10 afterburner) and the sound playing ([+8Eh]): start MIL 19h / AFB 1Ah when the notch
+      leaves 0, loops 17h / 18h, MIL->AFB 1Ch, AFB->MIL 1Eh, shut down 1Bh (from MIL) / 1Dh (from AFB); the four
+      transitions are cut after 2.5 s (frames x DS:322F > 280h, DS:322F being the frame time in 1/256 s), the two
+      shut-downs play out; a new aircraft in view goes straight to its loop. The sound ids are the remake's pack
+      ids: 28 (named ENGINE_MIL_SHUT_DOWN) is MIL->AFB, renamed. Remake: SCStrike::updateEngineSound (the player's
+      aircraft, channel 5, the listing's distance volume kept), replacing the throttle keys' own engine sounds;
+      `[Sound] engine`, on by default (the remake always had an engine sound); Alt+E action ENGINE_SOUND_TOGGLE.
+      Checked headless on MISN-1A (`throttle` steps): 1A 18 1E 17 1B 19 17 1C 18 1E 17 1B, as the table; `opt 26 0`
+      stops it; the button drawn. The FM sequence is not ported (no FM sound effects in the remake).
+    - New, not ported: **rudder pedals** option (DS:5107h, joystick
       axis 1, 34CC:00FA); Alt+J calibrates joystick 0 only; sub_12FC9 sets a new profile byte +96h (2 if FL > 12,
       1 if > 6), never read (2026-12-11: the only byte accesses to a pilot record's +96h are its two writers,
       1C0FB / 1C2AC: nothing to port); sub_55868 shifts on |x| or |y| or |z| (only an exact boundary differs).
@@ -404,7 +418,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     - New, not ported: sub_48862
       quantises the pitch stick to 1/16 (keyboard stick, a skipped gap); sub_22F53 / sub_28F08 add a per-frame
       DS:163E value (2026-12-11: a once-a-frame cache of the player's ground query 422C:038D, which sub_46889 /
-      49C2E / 4AED8 / 53586 (GOG 52D2:0000 ...) return for the player instead of recomputing: nothing to port); sub_59CFA's engine sound (the remake has no engine pitch at all). The FLIGHT screen's
+      49C2E / 4AED8 / 53586 (GOG 52D2:0000 ...) return for the player instead of recomputing: nothing to port); sub_59CFA's engine sound: GOG's FM fallback only, see the engine sound above. The FLIGHT screen's
       two extra buttons (be7e:0995, images from FONTS\NEWBUTNS.SHP: RUDDER 0-2, REALISTIC 3 / 4, ENGINE 5-7):
       RUDDER at (17, 131) is the rudder-pedal axis (DS:5107h, not ported). **REALISTIC, ported 2026-12-11**: record
       +68h (DS:5106h, OPTIONS.CFG byte 17h, 0 in OPTDFLT.CFG, set to 0 at start-up by sub_90923 before the file is

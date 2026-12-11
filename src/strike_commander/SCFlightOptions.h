@@ -53,6 +53,10 @@ public:
         // An aircraft with a <name>H.IFF (only F-16DES) takes that file's DYNM: 2/3 of the thrust, more induced
         // drag (ovr109 d10a:0953); a change in flight reloads the player's (be7e:1474). Off in OPTDFLT.CFG.
         REALISTIC_FLIGHT,
+        // GOG only (record +82h, DS:5120; OPTIONS.CFG byte 31h): the AUDIO screen's ENGINE button (A6E2:0555,
+        // NEWBUTNS.SHP 5 / 6) and Alt+E (32B4:00F2) switch the engine sound (683C:0097, 6865:0564). 0 in
+        // OPTDFLT.CFG; on by default here, the remake having always played the engine.
+        ENGINE_SOUND,
         COUNT
     };
     static bool get(Id id);

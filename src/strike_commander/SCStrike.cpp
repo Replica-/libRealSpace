@@ -985,6 +985,7 @@ std::map<int, SCStrike::KeyCommand> SCStrike::buildKeyCommandTable() {
     table[SimActionOfst::FIRE_GUN] = { &SCStrike::keyFireGun, true };
     table[SimActionOfst::FIRE_MISSILE] = { &SCStrike::keyFireMissile };
     table[SimActionOfst::TARGET_CLOSEST] = { &SCStrike::keyTargetClosest };
+    table[SimActionOfst::ENGINE_SOUND_TOGGLE] = { &SCStrike::keyEngineSoundToggle };
     table[SimActionOfst::TOGGLE_MOUSE] = { &SCStrike::keyToggleMouse };
     table[SimActionOfst::LANDING_GEAR] = { &SCStrike::keyLandingGear };
     table[SimActionOfst::TOGGLE_BRAKES] = { &SCStrike::keyToggleBrakes };
@@ -1219,52 +1220,15 @@ void SCStrike::keyRudderRight() {
 void SCStrike::keyThrottleUp() {
     if (this->player_plane->GetThrottle() == 0) {
         this->player_plane->SetThrottle(21);
-        if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
-            MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_START_MIL);
-            if (engine != nullptr) {
-                Mixer.playSoundVoc(engine->data, engine->size, 5, 0);
-            }
-        }
     }
     if (this->player_plane->GetThrottle() < 100) {
         this->player_plane->SetThrottle(this->player_plane->GetThrottle() + 1);
-    }
-    if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
-        if (!Mixer.isSoundPlaying(5)) {
-            if (this->player_plane->GetThrottle() > 0 && this->player_plane->GetThrottle() < 60) {
-                MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL);
-                if (engine != nullptr) {
-                    Mixer.playSoundVoc(engine->data, engine->size, 5, -1);
-                }
-            } else if (this->player_plane->GetThrottle() >= 60) {
-                MemSound *engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_AFB);
-                if (engine != nullptr) {
-                    Mixer.playSoundVoc(engine->data, engine->size, 5, -1);
-                }
-            }
-        }
     }
 }
 
 void SCStrike::keyThrottleDown() {
     if (this->player_plane->GetThrottle() > -30) {
         this->player_plane->SetThrottle(this->player_plane->GetThrottle() - 1);
-    }
-    if (this->player_plane->GetThrottle() == 0) {
-        if (!Mixer.isSoundPlaying(5)) {
-            MemSound *engine = nullptr;
-            int can_repeat = 0;
-            if (this->player_plane->GetThrottle() > 0 && this->player_plane->GetThrottle() < 60) {
-                engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL);
-                can_repeat = -1;
-            } else if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
-                engine = this->current_mission->sound.effect(SoundEffectIds::ENGINE_MIL_SHUT_DOWN);
-                can_repeat = 0;
-            }
-            if (engine != nullptr) {
-                Mixer.playSoundVoc(engine->data, engine->size, 5, can_repeat);
-            }
-        }
     }
 }
 
@@ -1342,6 +1306,109 @@ void SCStrike::keyFireMissile() {
             return;
         }
     }
+}
+
+// Alt+E (GOG 32B4:00F2): the engine sound byte DS:5120 flips (Alt alone, as Alt+M / Alt+S)
+void SCStrike::keyEngineSoundToggle() {
+    this->toggleAudioOption(SCGameOptions::ENGINE_SOUND);
+}
+
+// GOG 683C:0097 (every frame): with DS:5120 on, the digital engine sound of the aircraft in view (6865:0564, digital
+// driver; the FM sequence 0Dh of 657C:02E9 only without one); off, it is stopped. Sounds 16h-1Eh, by the engine's
+// throttle notch s (+31h: 0 off, 1-5 MIL, 6-10 afterburner) and the sound playing ([+8Eh]):
+//   none: s > 0 after s == 0 -> 19h (s < 6) / 1Ah start; else 17h MIL / 18h AFB loop, nothing (16h) for s == 0
+//   17h MIL: s == 0 -> 1Bh shut down, s >= 6 -> 1Ch (to AFB)     18h AFB: s == 0 -> 1Dh, s < 6 -> 1Eh (to MIL)
+//   19h: s == 0 -> 1Bh, s >= 6 -> 1Ch     1Ah: s == 0 -> 1Dh, s < 6 -> 1Eh     1Ch: s == 0 -> 1Dh, s < 6 -> 1Eh
+//   1Eh: s == 0 -> 1Bh, s >= 6 -> 1Ch     1Bh / 1Dh play out; 19h / 1Ah / 1Ch / 1Eh are cut after 2.5 s (frames x
+//   DS:322F > 280h, 1/256 s); when one ends the loop of s takes over. A one-shot kept playing leaves the last
+//   notch (3A5A) and object (3A5B) as they were; a new object in view goes straight to its loop. Without an
+//   aircraft in view the sound stops. The remake follows the player's aircraft.
+void SCStrike::updateEngineSound() {
+    SCMission *m = this->current_mission;
+    auto stop = [this]() {
+        if (this->engine_sound >= 0) {
+            Mixer.stopSound(5);
+        }
+        this->engine_sound = -1;
+    };
+    if (m == nullptr || this->player_plane == nullptr || m->sound.sounds.empty() || !m->sound_applied ||
+        !SCGameOptions::get(SCGameOptions::ENGINE_SOUND) || this->player_plane->ejected ||
+        this->player_plane->crached) {
+        stop();
+        return;
+    }
+    if (this->engine_sound >= 0 && !Mixer.isSoundPlaying(5)) {
+        this->engine_sound = -1;
+    }
+    int s = (std::clamp)(this->player_plane->GetThrottle() / 10, 0, 10);
+    int cur = this->engine_sound;
+    if (cur == 0x19 || cur == 0x1A || cur == 0x1C || cur == 0x1E) {
+        if (this->engine_sound_time > 2.5f) {
+            stop();
+            cur = -1;
+        }
+        this->engine_sound_time += 1.0f / (float) (std::max)(1, (int) this->player_plane->tps);
+    }
+    int next = -1;
+    if (this->player_plane == this->engine_last_plane) {
+        switch (cur) {
+        case -1:
+        case 0x16:
+            if (s > 0 && this->engine_last_stage == 0) {
+                next = s < 6 ? 0x19 : 0x1A;
+            } else if (s == 0) {
+                next = 0x16;
+            }
+            break;
+        case 0x17:
+            next = s == 0 ? 0x1B : (s >= 6 ? 0x1C : 0x17);
+            break;
+        case 0x18:
+            next = s == 0 ? 0x1D : (s < 6 ? 0x1E : 0x18);
+            break;
+        case 0x19:
+            if (s > 0 && s < 6) {
+                return;
+            }
+            next = s == 0 ? 0x1B : 0x1C;
+            break;
+        case 0x1A:
+        case 0x1C:
+            if (s >= 6) {
+                return;
+            }
+            next = s == 0 ? 0x1D : 0x1E;
+            break;
+        case 0x1B:
+        case 0x1D:
+            return;
+        case 0x1E:
+            if (s > 0 && s < 6) {
+                return;
+            }
+            next = s == 0 ? 0x1B : 0x1C;
+            break;
+        }
+    }
+    if (next == -1) {
+        next = s == 0 ? 0x16 : (s < 6 ? 0x17 : 0x18);
+    }
+    if (cur != next) {
+        stop();
+        this->engine_sound_time = 0.0f;
+    }
+    this->engine_last_stage = s;
+    this->engine_last_plane = this->player_plane;
+    if (next == 0x16 || next == this->engine_sound) {
+        return;
+    }
+    MemSound *sample = m->sound.effect((SoundEffectIds) next);
+    if (sample == nullptr) {
+        return;
+    }
+    printf("ENGINE: sound %02Xh, notch %d, was %d\n", next, s, cur);
+    Mixer.playSoundVoc(sample->data, sample->size, 5, (next == 0x17 || next == 0x18) ? -1 : 0);
+    this->engine_sound = next;
 }
 
 void SCStrike::keyToggleMouse() {
@@ -2061,15 +2128,9 @@ void SCStrike::keySingleTargetMode() {
     }
 }
 
-// Cran de manette des gaz : son moteur militaire sous 60 %, postcombustion au-delà.
+// Throttle notch key (the engine sound follows in updateEngineSound)
 void SCStrike::setThrottlePreset(int throttle) {
     this->player_plane->SetThrottle(throttle);
-    if (this->current_mission->sound.sounds.size() > 0 && this->current_mission->sound_applied) {
-        MemSound *engine = this->current_mission->sound.effect(throttle < 60 ? SoundEffectIds::ENGINE_MIL : SoundEffectIds::ENGINE_AFB);
-        if (engine != nullptr) {
-            Mixer.playSoundVoc(engine->data, engine->size, 5, -1);
-        }
-    }
 }
 
 // Les crans 10 à 50 partagent leurs touches avec les messages radio : inactifs quand le menu radio est ouvert.
@@ -3095,6 +3156,9 @@ void SCStrike::runFrame(void) {
         std::string name = this->miss_file_name;
         printf("STRIKE: mission relancee %s\n", name.c_str());
         this->setMission(name.c_str());
+    }
+    if (!this->pause_simu) {
+        this->updateEngineSound();
     }
     {
         // sub_59CFA (every frame, via sub_5AB79): the engine sound (slot 0Dh) is played at the distance between the

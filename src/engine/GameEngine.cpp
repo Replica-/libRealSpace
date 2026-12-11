@@ -140,7 +140,8 @@ void GameEngine::initKeyboard() {
         SimActionOfst::RUDDER_RIGHT,
         SimActionOfst::FIRE_GUN,
         SimActionOfst::FIRE_MISSILE,
-        SimActionOfst::TARGET_CLOSEST
+        SimActionOfst::TARGET_CLOSEST,
+        SimActionOfst::ENGINE_SOUND_TOGGLE
     };
     
     for (auto action : allActions) {
@@ -212,6 +213,9 @@ void GameEngine::initKeyboard() {
     // Ctrl+E (sub_13100: scancode 12h with byte_722D3 & 30h, the Ctrl bits; checked live in GOG: plain E does nothing)
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EJECT), SDL_SCANCODE_E,
                                 KEY_MOD_CTRL);
+    // Alt+E (GOG 32B4:00F2, xor byte DS:5120): engine sound on / off
+    m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::ENGINE_SOUND_TOGGLE),
+                                SDL_SCANCODE_E, KEY_MOD_ALT);
     // Alt+X (sub_26F7E case 2Dh): the "exit to DOS?" dialog
     m_keyboard->bindKeyToAction(CreateAction(InputAction::SIM_START, SimActionOfst::EXIT_GAME), SDL_SCANCODE_X,
                                 KEY_MOD_ALT);

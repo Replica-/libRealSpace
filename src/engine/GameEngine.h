@@ -109,6 +109,8 @@ enum SimActionOfst {
     FIRE_GUN = 75,
     FIRE_MISSILE = 76,
     TARGET_CLOSEST = 77,
+    // GOG's Alt+E (32B4:00F2): engine sound on / off
+    ENGINE_SOUND_TOGGLE = 78,
 };
 
 class GameEngine{

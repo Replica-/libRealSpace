@@ -40,6 +40,7 @@ const OptionInfo OPTION_INFO[SCGameOptions::COUNT] = {
     {"Sound", "speech", 1},
     {"Sound", "digital_fx", 0},
     {"Options", "realistic_flight", 0},
+    {"Sound", "engine", 1}, // OPTDFLT.CFG has 0
 };
 }
 
@@ -394,10 +395,12 @@ void SCFlightOptions::init() {
     // button at (17, 131) is the rudder-pedal joystick axis, not ported.)
     {
         TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\FONTS\\NEWBUTNS.SHP");
-        OptionsScreen &flight = this->screens[SCREEN_FLIGHT];
-        if (entry != nullptr && flight.loaded) {
+        if (entry != nullptr) {
             this->new_buttons.InitFromRAM("NEWBUTNS.SHP", entry->data, entry->size);
             this->new_buttons_loaded = true;
+        }
+        OptionsScreen &flight = this->screens[SCREEN_FLIGHT];
+        if (this->new_buttons_loaded && flight.loaded) {
             SCToggleButton *button = flight.panel.addToggleButton(
                 122 - flight.panel.position.x, 132 - flight.panel.position.y, 73, 10, this->new_buttons.GetEntry(3),
                 this->new_buttons.GetEntry(4),
@@ -451,6 +454,17 @@ void SCFlightOptions::init() {
     this->addOptionButton(SCREEN_AUDIO, 88, 63, 72, 11, AUDIO_MUSIC_UP, AUDIO_MUSIC_DOWN, SCGameOptions::MUSIC);
     this->addOptionButton(SCREEN_AUDIO, 88, 76, 72, 11, AUDIO_SOUND_FX_UP, AUDIO_SOUND_FX_DOWN, SCGameOptions::SOUND_FX);
     this->addOptionButton(SCREEN_AUDIO, 165, 63, 72, 11, AUDIO_SPEECH_UP, AUDIO_SPEECH_DOWN, SCGameOptions::SPEECH);
+    // GOG A6E2:0555: ENGINE at (126, 89), 71 x 9, NEWBUTNS.SHP images 5 / 6 (7, greyed, with no sound driver),
+    // record +82h
+    {
+        OptionsScreen &audio = this->screens[SCREEN_AUDIO];
+        if (this->new_buttons_loaded && audio.loaded) {
+            SCToggleButton *button = audio.panel.addToggleButton(
+                126 - audio.panel.position.x, 89 - audio.panel.position.y, 71, 9, this->new_buttons.GetEntry(5),
+                this->new_buttons.GetEntry(6), std::bind(&SCFlightOptions::onOption, this, SCGameOptions::ENGINE_SOUND));
+            this->option_buttons.push_back({button, SCGameOptions::ENGINE_SOUND});
+        }
+    }
     this->addButton(SCREEN_AUDIO, 129, 101, 59, 11, AUDIO_EXIT_UP, AUDIO_EXIT_DOWN, back);
 
     // EXIT GAME (RESTART.SHP) : élément vertical en mode 0.

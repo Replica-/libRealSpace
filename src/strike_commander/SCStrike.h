@@ -49,6 +49,12 @@ protected:
 
     /** Volume (0..128) that runFrame() gives the engine sound channel (5) at the start of every frame; derived activities may raise it. */
     int engine_channel_volume{5};
+    // updateEngineSound (GOG 6865:0564): engine sound on channel 5 ([+8Eh], -1 none), its time (DS:3A5D x 322F),
+    // the notch (3A5A) and aircraft (3A5B) of the last update
+    int engine_sound{-1};
+    float engine_sound_time{0.0f};
+    int engine_last_stage{0};
+    const void *engine_last_plane{nullptr};
 
     /**
      * @brief Hook, empty by default: called each frame once the camera of the current view has been placed, before the scene
@@ -326,6 +332,8 @@ protected:
     virtual void keyTargetClosest();
     void fireFromStation(int station);
     virtual void keyToggleMouse();
+    void keyEngineSoundToggle();
+    void updateEngineSound();
     virtual void keyAutopilot();
     virtual void keyLandingGear();
     virtual void keyToggleBrakes();
