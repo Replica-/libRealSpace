@@ -113,7 +113,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
    AI jet: roll rate (`maxRollRate()` reuses `max_turn_rate_dps`, the near-stall slowdown looks invented), the pitch
    servo's negative-alpha geometry term from sub_57C67 (set to 1), speed of sound / Mach (standard approximation),
    thrust curve and altitude lapse (never compared). Decides turning fights and whether escorts keep up.
-   `in progress` (status at the end of this item)
+   `done` (status at the end of this item)
    Units match (metres, m/s; GOG_BUILD.md "Units"). The "slow MiG" (remake MISN-1A, MiG-21R#6 down to 72 m/s) is
    not a bug by itself: at full throttle in a hard turn it bled 236 -> 139 kt in about 6 s, then regained about
    8 kt/s; the original's MiGs also fall to 96-144 m/s in the same fight (level_watch.tsv). Whether the bleed and
@@ -164,10 +164,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      speed or bank / pitch target (DS:4E6B, 4E85, 4E89, 4E8D) and one controller per tick (13fc:031c: fuzzy
      bands, hysteresis, level stick authority 4E55 / 4E58 / 4E5B; speed 13fc:0740) moves the stick; strike.asm's
      behaviours (ported in `SCPilot`) move the stick themselves. Porting it means porting GOG's behaviour layer
-     (1499, 1521, 1632, 167c, ovr003) with it. Decoded so far: GOG_BUILD.md, "How GOG's AI steers". `todo`
+     (1499, 1521, 1632, 167c, ovr003) with it. Decoded so far: GOG_BUILD.md, "How GOG's AI steers". `done` (2026-12-11, "Closed" at the end of 3b)
      Measured effect (item 2): in MISN-1A the remake's STERN catches and kills the MiGs, the original's never
      closes under about 1 km and kills nothing.
-     `in progress`: the controller (13fc:031c, 0373, 043e, 04eb, 055e, 0674, 0740) is ported as
+     the controller (13fc:031c, 0373, 043e, 04eb, 055e, 0674, 0740) is ported as
      `SCPilot::gogSteer` / `gogSpeedHold` (GOG_BUILD.md, "The controller, ported"); MISN-1A now has no kills, as
      the original. Left: the behaviour layer (1499, 1521, 1632, 167c, ovr003) still steers as the listing's build,
      the rudder, the speed brake and the 4EA1 flag (4EA1 was already `gog_pull`; rudder and brake ported 2026-12-11,
@@ -394,7 +394,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       need 14.6 min and three bombs (10 min and one bomb with the listing's drag predict). One run each.
     - New, not ported: sub_48862
       quantises the pitch stick to 1/16 (keyboard stick, a skipped gap); sub_22F53 / sub_28F08 add a per-frame
-      DS:163E value (unknown); sub_59CFA's engine sound (the remake has no engine pitch at all); the FLIGHT screen's
+      DS:163E value (2026-12-11: a once-a-frame cache of the player's ground query 422C:038D, which sub_46889 /
+      49C2E / 4AED8 / 53586 (GOG 52D2:0000 ...) return for the player instead of recomputing: nothing to port); sub_59CFA's engine sound (the remake has no engine pitch at all); the FLIGHT screen's
       two extra buttons (A272:06F5 / 0795, likely rudder pedals and one more).
     - Compared in detail (2026-12-10): sub_A6D3 (GOG 17cd:03c2, same 11-case table 17cd:05bc; only A7 differs: GOG
       also ends DESTROY_T when no weapon of the target's kind is loaded, mask FCh / F03h, 3922:287e; the remake already
