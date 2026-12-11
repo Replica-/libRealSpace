@@ -131,9 +131,34 @@ the wreck hits the ground about 25 s after the kill.
 The units taken for the roll step (+8 as deg/s in 24.8, +92h as `maxRollRate()`) were not checked live. The zero
 commands also apply to an empty jet after an ejection, which sets the same bit.
 
+## The Learjet before its kill
+
+Original: `wreck_track.py` from the spawn (frame 1583, the first frame after the autopilot fly-by) to the ground.
+Remake: `where LEARJET` every 10-20 frames, and the new `PLACE` log line of `placeRelativeToPlayer`.
+
+| | Original | Remake |
+|---|---|---|
+| Spawn offset from the player (x, z) | (-1657, -1219) | (-1650, -1200) |
+| Spawn velocity (x, z) | (106, -85), level | (109, -89), level (mission speed 140, heading 50.4) |
+| First 3 s | climbs at a steady ~48 m/s from the first frame, accelerates to ~180 m/s, turns ~40 deg right | level, then a gentle climb (~20 m/s at the kill), ~140 m/s, turns ~20 deg right |
+| Height at the kill | ~2790 (+160 m) | ~2655 (+30 m) |
+| After the kill | coasts up to 2883, then falls | coasts up to 2688, then falls |
+
+The spawn agrees. GOG's placement (sub_51EDC -> sub_53363, an exact match) also sets a heading-only orientation and
+the mission speed along the nose, as the remake does. The difference is the Learjet's maneuver. Its profile has
+goals 2 1 4 3, FL / AG / AA 0, and no order. The remake's combat selector picks the pursuit (7) of the player, at
+bearing -76 and 2050 m. A pursuit of a target at the same height does not climb at 20 deg. The original's climb,
+acceleration and turn look like the zoom climb (type 4: pitch 30, speed 400, 2 s) or another maneuver. Which one
+was not read live (pilot +0Dh, the running maneuver). Only the wreck's start point depends on it: the Learjet
+dies 3 s after it appears in both games.
+
+The `wreck_track.py` runs found two traps in the original:
+- Its autopilot fly-by holds the frame counter until a key or its own end.
+- Polling the debugger every 0.1-0.15 s during the fly-by crashed DOSBox-X twice; the bridge then reported a reset
+  connection. The script now leaves the debugger alone for 7 s after the autopilot key.
+
 ## Left
 
-- The Learjet's speed at the kill: about 112 m/s and climbing in the remake, about 148 m/s 3.6 s later in the
-  original. Its flight before the kill was not compared.
+- The Learjet's maneuver in its 3 s of life (see "The Learjet before its kill").
 - The original's fight after the player's death was not followed (it stops simulating).
 - Radio delivery during the original's autopilot fly-by and with RADIO damage was not read in its code.

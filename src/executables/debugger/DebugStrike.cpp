@@ -1383,6 +1383,11 @@ void DebugStrike::autotestTick() {
                         this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, a.TH, a.CN, a.VB, a.LY, a.FL,
                         a.AG, a.AA, a.SM, a.AR, a.EJ, f.TH, f.CN, f.VB, f.LY, f.FL, f.AG, f.AA, f.SM, f.AR,
                         actor->brain != nullptr ? actor->brain->pilotLevel() : -1);
+                fprintf(log, "frame %d: %s#%d goals", this->autotest_frame, actor->actor_name.c_str(), actor->actor_id);
+                for (uint8_t goal : actor->profile->ai.goal) {
+                    fprintf(log, " %d", (int) goal);
+                }
+                fprintf(log, "\n");
             }
         } else if (cmd == "alive" && log != nullptr) {
             fprintf(log, "frame %d: player alive %d crashed %d blown_up %d\n", this->autotest_frame,

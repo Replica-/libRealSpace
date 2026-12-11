@@ -541,5 +541,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     flight +96h bit 5, the bit an ejection sets: no thrust or lift, and zero angle-of-attack and sideslip commands,
     so the nose weathervanes into the airflow. It also stores a random roll byte (+98h). The remake's wreck kept its
     attitude, stalled, and the induced drag held it to 35 m/s. It now falls as the original's does: drag
-    k = 1.4-2.3e-4 per metre against 1.3-2.9e-4, read live with `wreck_track.py`. Left: the Learjet's speed at the
-    kill (remake 112 m/s, original about 148).
+    k = 1.4-2.3e-4 per metre against 1.3-2.9e-4, read live with `wreck_track.py`. The 112 m/s first noted for the
+    remake was the wreck a second after the kill. Comparing the Learjet from its spawn (2026-12-12): the spawn agrees
+    (offset, heading, 140 m/s, level). In its 3 s of life the original's climbs at ~48 m/s, reaches ~180 m/s and
+    turns 40 deg; the remake's pursues the player (maneuver 7), level at ~140 m/s. Left `todo`: which maneuver the
+    original's Learjet runs (pilot +0Dh not read). Only the wreck's start point depends on it.

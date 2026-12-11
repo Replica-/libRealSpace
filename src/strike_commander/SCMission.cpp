@@ -2068,6 +2068,11 @@ void SCMission::placeRelativeToPlayer(SCMissionActors *actor) {
         heading += 360.0f;
     }
     part->azymuth = (uint16_t) roundf(heading) % 360;
+    printf("PLACE %s#%d offset (%.0f %.0f %.0f) azimuth %d speed %d -> (%.1f %.1f %.1f) heading %.1f; player yaw %d "
+           "pitch %d roll %d\n",
+           actor->actor_name.c_str(), actor->actor_id, offset.x, offset.y, offset.z, (int) part->relative_azymuth,
+           (int) part->speed, position.x, position.y, position.z, heading, (int) player_plane->yaw,
+           (int) player_plane->pitch, (int) player_plane->roll);
 
     if (actor->plane != nullptr) {
         actor->plane->x = position.x;
