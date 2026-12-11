@@ -53,6 +53,20 @@ protected:
     bool music_eject_requested{false};
     bool music_shot_down_requested{false};
     bool music_landing_requested{false};
+    // GOG's selector state (6519:0004 / 6502:0061; reset at mission start by D6FB1): mission clock (frames x dt,
+    // DS:323D / 322F), time of the last request other than 20 (38E8), 20 requested once (38E3), time of the last
+    // enemy attack tick (38E6), the damage total last sampled (38E1), the clock's second last seen (38EA, 36FB), the
+    // "mission won" latch and its time (38EB / 38E4)
+    float music_clock{0.0f};
+    float music_request_time{0.0f};
+    bool music_landing_asked{false};
+    float music_attack_time{0.0f};
+    int music_damage_ref{0};
+    int music_last_second{0};
+    bool music_won_latch{false};
+    float music_won_time{0.0f};
+    bool gogMusicFallback(bool from_kill);
+    int playerDamagePoints();
     virtual void onMusicUpdate();
     virtual void onActorDestroyed(SCMissionActors *actor);
     void musicPollEvents();
@@ -129,7 +143,19 @@ public:
     RSMission *mission{nullptr};
     RSIntel intel;
     SCMissionActors *player_tail_seen{nullptr};
-    SCMissionActors *player_tail_threat{nullptr};  
+    SCMissionActors *player_tail_threat{nullptr};
+    // GOG DS:164D -> 165F: an enemy AI has the player as its target and the player's nose on it, within gun range
+    // (pursuit tick 167c:06c4, aspect 4E31 < 30) or jinking away from it (jink tick 167c:01e3): music 5
+    bool player_on_enemy_tail_seen{false};
+    bool player_on_enemy_tail{false};
+    // GOG DS:164E -> 1660: an enemy AI ran its attack tick (1724A, before its target test): music 6 for 20 s
+    bool enemy_attack_seen{false};
+    bool enemy_attack{false};
+    // GOG DS:1647 -> 1654: an enemy gun / SAM site ticked (4fbb:0097 entry, every tick); the listing's
+    // enemy_ground_active is its 10-tick search only. GOG DS:165E: the gun-site fire latched for the frame
+    bool enemy_site_tick{false};
+    bool enemy_ground_up{false};
+    bool gun_site_fire_latched{false};
     bool aa_missile_launched{false};               
     bool aa_missile_launched_last{false};          
     float ai_clock_stagger{0.0f};                  

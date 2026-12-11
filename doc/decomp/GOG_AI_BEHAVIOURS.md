@@ -392,6 +392,11 @@ Runs when the leader +132 is the player or the order is AAh.
   (504e:002e) and the gate passes for 07, else 06 when it passes; a ramming hit (the shooter is the object itself),
   side 1: 06 (gated); rammed by the player: DS:1648h. No ground-shooter 13h branch (the listing's), now gated to
   `SC_LISTING_COMBAT`.
+- **The player's six, DS:509A** = the frame latch of DS:5096 (3558:012e). Two writers, both for an enemy (+50h FFh)
+  whose target is the player: the pursuit tick (16e0:00b0, in gun range, |4E2D| and |4E2F| < 30) and the aim helper
+  1499:0517 (the listing's sub_6977) that every attack tick runs first (1720:00a0): the player within 30 deg of the
+  enemy's nose and the player's velocity within 30 deg of it, at any distance. The same block also raises DS:164D
+  (the player on an enemy's tail) and DS:164E (an enemy attack tick) for the music (GAPS item 12).
 - **Wingman calls 1911:04a6** (sub_BD3F): 10h on DS:509A (the player's six), 11h on DS:509C with +55h == player, and
   **13h on DS:165E** (the latch of DS:164C, set by the gun-site tick 4fbb:0097 while it fires at the player from
   within 2000, held 16 frames by DS:295A). DS:509C has no writer in the code read (only its clear, 3557:016d); see

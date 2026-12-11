@@ -1518,6 +1518,10 @@ void SCMissionActorsSwpn::fireGun() {
 
 void SCMissionActorsSwpn::onMissionUpdate(const MissionUpdateEvent &event) {
     if (!this->is_destroyed && this->is_active) {
+        // GOG's site tick 4fbb:0097 raises DS:1647 for an enemy site on every tick (the music's ground flag)
+        if (this->team_id == 255) {
+            this->mission->enemy_site_tick = true;
+        }
         // GOG's site tick 4fbb:00bf: while DS:295Ah counts down, DS:164Ch stays raised
         if (this->mission->gun_site_fire_hold > 0) {
             this->mission->gun_site_fire_at_player = true;

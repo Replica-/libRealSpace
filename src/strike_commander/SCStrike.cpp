@@ -3210,6 +3210,10 @@ void SCStrike::runFrame(void) {
             }
         }
         this->current_mission->enemy_air_up = enemy_air;
+        // GOG 3558:0043: DS:1647 -> 1654 and DS:164C -> 165E, read by the music selector
+        this->current_mission->enemy_ground_up = this->current_mission->enemy_site_tick;
+        this->current_mission->enemy_site_tick = false;
+        this->current_mission->gun_site_fire_latched = gun_site_fire;
         for (auto actor : this->current_mission->friendlies) {
             if (actor != this->current_mission->player && actor->brain != nullptr) {
                 actor->brain->wingmanStatus(this->current_mission->player, this->current_mission->wing_in_formation,

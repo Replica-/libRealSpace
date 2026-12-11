@@ -372,7 +372,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     - New, not ported: GOG's **Alt+E** toggles a sound byte (DS:5120h) that starts / stops sound 0Dh (32B4:00F2,
       683C:0097), and the AUDIO screen's 5th button for it (A6E2:0555); **rudder pedals** option (DS:5107h, joystick
       axis 1, 34CC:00FA); Alt+J calibrates joystick 0 only; sub_12FC9 sets a new profile byte +96h (2 if FL > 12,
-      1 if > 6), reader not traced; sub_55868 shifts on |x| or |y| or |z| (only an exact boundary differs).
+      1 if > 6), never read (2026-12-11: the only byte accesses to a pilot record's +96h are its two writers,
+      1C0FB / 1C2AC: nothing to port); sub_55868 shifts on |x| or |y| or |z| (only an exact boundary differs).
     - Map fixes: sub_47140 -> 534F6 (corrected in the tsv); sub_13100 starts at 1C44:0003; sub_55868 -> 61BA4;
       sub_5AB79 -> 683C9; overlay routines are at gog_file + 7E00h for `dis_gog.py`.
     - Sweep 158 (these fixes, item 10, `SC_DAMAGE_LOG=1`): all 15 missions as sweep 157. Every hit in that log is
@@ -427,3 +428,21 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       to whole units before scaling (sub_8548), sound and animation calls by id (sub_15155, sub_3E744's launch
       sound, sub_7A054's AUTOPILT), and items already ported (sub_CB45's 1Fh, sub_CC7A's gate, sub_3E744's missile
       at a pilot's +1ECh, SCAIBrain.cpp "GOG 4fbb", sub_53D92, the DS:163E cache).
+    - **Combat music** (2026-12-11; GOG's 13th frame event, 164E, led to it). GOG rewrote the tune selector sub_59302
+      (6519:0004, every 16 frames from 683c:018c) and its fallback sub_5923A (6502:0061); the remake followed the
+      listing. GOG's: no pass while 20 plays or is asked for, nor within 15 s of asking for 0Eh / 0Fh; the fallback
+      first (a won, finished mission: 0Ch once the enemies are gone, again within 45 s, then 14h if 20 was ever
+      asked for); with enemies: **9** the tail threat; **5** the player on an enemy's tail (DS:164D: an enemy
+      pursuing the player in gun range with the player's nose on it, 16e0:0108, or jinking from it, 1690:00ce; the
+      listing's 5 was an enemy on the player's six); **7** the player's damage total rose since the last sample
+      (taken once a second; the listing: 75 % damage); **6** a gun site firing at the player, or an enemy attack
+      tick (DS:164E, 1724A) within 20 s (the listing: 35 % damage); **4** an enemy aircraft; **13h** sites only.
+      "Enemy" has no distance: an enemy AI thought this frame (1646) / an enemy site ticked (1647, every tick); the
+      listing scanned 10 nm. A missile at the player (DS:509C) has no writer. From the kill handler (sub_5AA49) the
+      fallback uses the last pass's flags: 0Dh when they were 0, no 19 for the last aircraft. Live (MISN-1A,
+      `scripts/dosbox_x/music_watch.py`): 1653 set all along, 4 long before the MiGs, 6 for ~20 s after an attack
+      tick, then 9 held through the fight. GOG's tail threat (5096) has a second writer the remake lacked: every
+      enemy attack tick on the player (1720:00a0 -> 1499:0517, the listing's sub_6977) marks it when the player is
+      within 30 deg of the enemy's nose and of the player's velocity, at any distance. Ported (`onMusicUpdate`,
+      `gogMusicFallback`, the attack / pursuit / jink ticks; the listing's under `SC_LISTING_COMBAT`). Remake
+      MISN-1A after it: 1 -> 4 -> 6 -> 4 -> 9 held, as the original (before: 9 / 6 alternating every pass).

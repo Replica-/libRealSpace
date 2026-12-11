@@ -350,6 +350,13 @@ void SCAIBrain::gogAttackTick(const GogGeometry &g) {
     Vector3D nose = owner->plane->forward;
     Vector3D direction = g.rel;
     direction.Normalize();
+    // 1720:00a0 -> 1499:0517 (the listing's sub_6977), first step of every attack tick with a target: an enemy
+    // whose nose is within 30 deg of the player and of the player's velocity is on the player's six (DS:5096, the
+    // tail threat behind the wingman's 10h call and music 9), at any distance
+    if (g.target == owner->mission->player && owner->team_id == 255 && g.target->plane != nullptr &&
+        nose.AngleBetween(g.rel) < 30.0f && nose.AngleBetween(g.target->plane->worldVelocity()) < 30.0f) {
+        owner->mission->player_tail_seen = owner;
+    }
     // W = the selected station's predict (1499:03c0 -> weapon vtable +18h with the target, as the listing's sub_6469):
     // the gun's lead line (`gunPredict`), the nose for a missile (its predict is the zero vector) or no solution. W
     // only enters the 7 deg window (e / h between D and W); the snap and the steering use the line of sight D
@@ -423,6 +430,10 @@ bool SCAIBrain::gogTick() {
     int pitch = (int) floorf(pilot->NosePitch());
     int bank = (int) floorf(pilot->BankAngle());
     gog.timer -= tick_dt;
+    // the attack tick 1724A counts an enemy's tick in DS:164E before it tests its target (music 6)
+    if (gog.type == 22 && owner->team_id == 255) {
+        owner->mission->enemy_attack_seen = true;
+    }
     bool needs_target = gog.type == 22 || gog.type == 7 || gog.type == 3;
     if (gog.timer < 0.0f || (needs_target && g.target == nullptr)) {
         this->gogEnd();
@@ -445,6 +456,11 @@ bool SCAIBrain::gogTick() {
             std::abs(g.bearing) < 30 && std::abs(g.heading_diff) < 30) {
             owner->mission->player_tail_seen = owner;
         }
+        // 16e0:0108: an enemy chasing the player, in gun range, with the player's nose on it (4E31 < 30): DS:164D
+        if (g.target == owner->mission->player && owner->team_id == 255 && g.distance < (float) intel.range_gun &&
+            g.aspect < 30) {
+            owner->mission->player_on_enemy_tail_seen = true;
+        }
         pilot->CmdGuidance(g.rel, owner->plane->forward);
         pilot->CmdGogSpeed(wanted);
         break;
@@ -466,6 +482,10 @@ bool SCAIBrain::gogTick() {
     case 3: { // 167c:01e3 jink, table 167c:0297
         static const int pitches[8] = {30, 30, 30, 0, 0, -30, -30, -30};
         static const int turns[8] = {-30, 0, 30, -30, -30, -30, 0, 30};
+        // 1690:00ce: an enemy jinking away from the player (+17h, set at the start when its target is the player)
+        if (owner->team_id == 255 && gog.target == owner->mission->player) {
+            owner->mission->player_on_enemy_tail_seen = true;
+        }
         pilot->CmdGogTargets(turns[gog.state], pitches[gog.state], bank, false);
         pilot->CmdGogSpeed(this->levelTurnSpeed());
         break;

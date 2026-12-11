@@ -1258,6 +1258,10 @@ void SCMission::update() {
         this->ai_refresh_accumulator -= AI_REFRESH_INTERVAL;
         this->player_tail_threat = this->player_tail_seen;
         this->player_tail_seen = nullptr;
+        this->player_on_enemy_tail = this->player_on_enemy_tail_seen;
+        this->player_on_enemy_tail_seen = false;
+        this->enemy_attack = this->enemy_attack_seen;
+        this->enemy_attack_seen = false;
         this->aa_missile_launched_last = this->aa_missile_launched;
         this->aa_missile_launched = false;
         AIRefreshEvent ai_refresh_event;
@@ -1274,6 +1278,7 @@ void SCMission::update() {
         }
     }
 
+    this->music_clock += mission_update_event.delta_time;
     this->music_accumulator += mission_update_event.delta_time;
     if (this->music_accumulator > 1.0f) {
         this->music_accumulator = 1.0f;
@@ -1553,6 +1558,12 @@ void SCMission::musicRequest(int tune, const char *reason) {
     if (!musicIsPunctuation(tune)) {
         this->last_music_tune = tune;
     }
+    // GOG's request 6502:000b: 20 sets 38E3, any other tune stamps 38E8 (the selector's 15 s punctuation hold)
+    if (tune == 20) {
+        this->music_landing_asked = true;
+    } else {
+        this->music_request_time = this->music_clock;
+    }
     // MUSIC off (byte_7236B = 0): no tune is started
     if (!this->music_applied) {
         return;
@@ -1688,9 +1699,133 @@ bool SCMission::musicFallback() {
     return false;
 }
 
+int SCMission::playerDamagePoints() {
+    // GOG 504e:002e: the sum of the 23 damage bytes of the player's systems (max - left for each)
+    int total = 0;
+    for (auto &zone : this->player->object->entity->sysm) {
+        auto hz = this->player->plane->system_health.find(zone.first);
+        for (auto &system : zone.second) {
+            int left = system.second;
+            if (hz != this->player->plane->system_health.end()) {
+                auto hs = hz->second.find(system.first);
+                if (hs != hz->second.end()) {
+                    left = hs->second;
+                }
+            }
+            total += (std::max)(0, (int) system.second - left);
+        }
+    }
+    return total;
+}
+
+// GOG 6502:0061, run by the selector on every pass (from_kill false) and by the kill handler for an enemy's death
+// (sub_5AA49, from_kill true). A finished, won mission (+A1h and sub_1CB83 on +68h): 0Ch the first pass without
+// enemies (latch 38EB, time 38E4), 0Ch again within 45 s while none come back, an enemy clears the latch, and
+// after 45 s without enemies 14h if 20 was ever asked for. From a kill only: 0Dh when the last pass saw no enemy
+// and the clock's second has moved on. It stores the tune and answers whether it chose one. The listing's version
+// ran only when the enemies had just gone, and rescanned around the killed object (19 for the last aircraft).
+bool SCMission::gogMusicFallback(bool from_kill) {
+    int tune = -1;
+    const char *reason = "";
+    uint8_t flags = this->music_enemy_flags;
+    if (this->mission_over && this->mission_won) {
+        if (!this->music_won_latch) {
+            if (flags == 0) {
+                this->music_won_latch = true;
+                this->music_won_time = this->music_clock;
+                tune = 12;
+                reason = "mission gagnee, plus d'ennemis";
+            }
+        } else if (this->music_clock - this->music_won_time < 45.0f) {
+            if (flags == 0) {
+                tune = 12;
+                reason = "mission gagnee, plus d'ennemis";
+            } else {
+                this->music_won_latch = false;
+            }
+        } else if (flags != 0) {
+            this->music_won_latch = false;
+        } else if (this->music_landing_asked) {
+            tune = 20;
+            reason = "mission gagnee, 45 s sans ennemis";
+        }
+    }
+    int second = (int) floorf(this->music_clock) % 60;
+    if (flags == 0 && from_kill && tune < 0 && this->music_last_second < second) {
+        tune = 13;
+        reason = "fin de combat";
+    }
+    if (tune < 0) {
+        return false;
+    }
+    if ((uint32_t) tune != this->Mixer.getRequestedMusicID()) {
+        this->musicRequest(tune, reason);
+    }
+    return true;
+}
+
 void SCMission::onMusicUpdate() {
     SCPlane *player_plane = this->player->plane;
     if (player_plane->ejected || player_plane->crached || !this->player->object->alive) {
+        return;
+    }
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        // GOG 6519:0004, every 16 frames (683c:018c). Not while 20 plays or is asked for, nor within 15 s of asking
+        // for 0Eh / 0Fh. The enemy flags are this frame's events: an enemy AI thought (DS:1653), an enemy site
+        // ticked (1654), with no distance test (live MISN-1A: 1653 set all the way, tune 4 long before the MiGs).
+        uint32_t requested = this->Mixer.getRequestedMusicID();
+        if (this->Mixer.getMusicID() == 20 || requested == 20) {
+            return;
+        }
+        if ((requested == 14 || requested == 15) && this->music_clock - this->music_request_time < 15.0f) {
+            return;
+        }
+        uint8_t flags = (this->enemy_air_up ? 1 : 0) | (this->enemy_ground_up ? 2 : 0);
+        this->music_enemy_flags = flags;
+        int second = (int) floorf(this->music_clock) % 60;
+        int tune = -1;
+        const char *reason = "";
+        if (!this->gogMusicFallback(false) && flags != 0) {
+            this->music_combat_happened = true;
+            // DS:509C (a store fired at the player, listing sub_58ED5) has no writer in GOG: only the tail threat
+            if (this->player_tail_threat != nullptr) {
+                tune = 9;
+                reason = "avion ennemi dans les six heures";
+            } else if (this->player_on_enemy_tail) {
+                tune = 5;
+                reason = "le joueur dans les six heures d'un ennemi";
+            } else {
+                int damage = this->playerDamagePoints();
+                if (damage > this->music_damage_ref) {
+                    tune = 7;
+                    reason = "degats recus";
+                } else if (this->gun_site_fire_latched) {
+                    tune = 6;
+                    reason = "site de tir sur le joueur";
+                } else if (this->enemy_attack) {
+                    tune = 6;
+                    reason = "attaque ennemie";
+                    this->music_attack_time = this->music_clock;
+                } else if (this->music_clock - this->music_attack_time < 20.0f) {
+                    tune = 6;
+                    reason = "attaque ennemie (20 s)";
+                } else if (flags & 1) {
+                    tune = 4;
+                    reason = "avion ennemi actif";
+                } else if (flags & 2) {
+                    tune = 19;
+                    reason = "sites ennemis seuls";
+                }
+                // the damage reference is resampled once the clock's second has moved on (not at the minute wrap)
+                if (this->music_last_second < second) {
+                    this->music_damage_ref = damage;
+                }
+            }
+        }
+        this->music_last_second = second;
+        if (tune >= 0 && (uint32_t) tune != requested) {
+            this->musicRequest(tune, reason);
+        }
         return;
     }
     if (this->Mixer.getMusicID() == 20 || this->Mixer.getRequestedMusicID() != this->Mixer.getMusicID()) {
@@ -1745,6 +1880,30 @@ void SCMission::onActorDestroyed(SCMissionActors *actor) {
     }
     printf("MUSIC destroyed %s#%d team=%d by=%s\n", actor->actor_name.c_str(), actor->actor_id, actor->team_id,
            actor->last_hit_by != nullptr ? actor->last_hit_by->actor_name.c_str() : "none");
+    if (actor->team_id == 255 && std::getenv("SC_LISTING_COMBAT") == nullptr) {
+        // GOG sub_5AA49 -> 6502:0061 with the last pass's enemy flags (no rescan, no 19 for the last aircraft)
+        if (this->gogMusicFallback(true) || actor->last_hit_by != this->player) {
+            return;
+        }
+        int punctuation = 18;
+        if (type == EntityType::jet) {
+            punctuation = 16;
+        } else if (type == EntityType::swpn || type == EntityType::ground || type == EntityType::ship ||
+                   type == EntityType::carr) {
+            punctuation = 17;
+        }
+        int current = (int)this->Mixer.getMusicID();
+        this->music_resume_tune = current;
+        if (current == 5) {
+            this->music_resume_tune = 4;
+        } else if (current == 8) {
+            this->music_resume_tune = (this->music_enemy_flags & 1) ? 4 : 19;
+        } else if (current == 21) {
+            this->music_resume_tune = 19;
+        }
+        this->musicRequest(punctuation, "victoire du joueur");
+        return;
+    }
     if (actor->team_id == 255) {
         uint8_t before = this->music_enemy_flags;
         uint8_t after = this->musicScanEnemies(actor);
