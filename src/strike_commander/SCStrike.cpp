@@ -2621,8 +2621,13 @@ void SCStrike::findTarget(int direction) {
             continue;
         }
         // SMART TARGETING (byte_7235A, sub_3F8C0+0xA50): a candidate whose team byte (+50h) is neither enemy (FFh)
-        // nor neutral (0) is passed over and the search goes on to the next one
+        // nor neutral (0) is passed over and the search goes on to the next one (GOG 4A41:0A51 skips the player's own
+        // team instead: the same in every mission, whose teams are only 0, 1 = the player's side, and FFh); so is an
+        // aircraft whose pilot has ejected (plane flags bit 5, +75h / GOG +96h: an AI that bailed out of a live jet)
         if (smart && actor->team_id != 255 && actor->team_id != 0) {
+            continue;
+        }
+        if (smart && actor->plane != nullptr && actor->plane->ejected) {
             continue;
         }
         Vector3D delta = positionOf(actor) - own;

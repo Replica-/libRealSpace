@@ -412,3 +412,18 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       min(9 max(FL, 8) / 32, 5) g) has no GOG writer found (no C800h / 5A00h / 500h pattern; GOG's pull-out g callers
       compare against a fixed 4 g for the player); the remake uses it only in the listing's tournament / reflex
       scorer for ID 14, which runs only under `SC_LISTING_COMBAT`. Nothing to port.
+    - The 0.9 - 1.0 band (2026-12-11), with `scripts/decomp/const_diff.py`: the shape match ignores immediates, so
+      even "identical" routines could differ in a threshold. It aligns each matched pair, reports aligned
+      instructions whose numbers differ (moved data addresses filtered out) and, with `--struct`, the instructions
+      only one build has; routines Ghidra cut short (sub_3E744, sub_51106, sub_54121) are disassembled from the EXE.
+      All 245 cited routines at 0.7+ for constants, and the 46 cited at 0.9 - 1.0 structurally. Ported: **SMART
+      TARGETING** passes over an aircraft whose pilot has ejected (sub_3F8C0 +A6Bh, GOG 4A41:0A84; both builds,
+      the remake lacked it: an AI that bails out of a live jet stayed lockable). GOG compares the candidate's team
+      with the player's instead of FFh / 0: the same here (the 27 missions use teams 0, 1 and FFh only, the player
+      on 1). Everything else is the same behaviour: unit changes (sub_E246 150 / 30 deg in 8.8 vs whole degrees),
+      struct layout (bit flags -> bytes, string lookups -> slot bytes: sub_49242 FLAPS, sub_75746 LANDGEAR), a
+      dirty-flag cache (GOG 55472 recomputes the per-system shares remaining / max only after a hit; the remake's
+      `componentGain` reads them live), normalisation with an overflow pre-shift (611E:09C4), the speed truncated
+      to whole units before scaling (sub_8548), sound and animation calls by id (sub_15155, sub_3E744's launch
+      sound, sub_7A054's AUTOPILT), and items already ported (sub_CB45's 1Fh, sub_CC7A's gate, sub_3E744's missile
+      at a pilot's +1ECh, SCAIBrain.cpp "GOG 4fbb", sub_53D92, the DS:163E cache).
