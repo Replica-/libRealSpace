@@ -8,6 +8,9 @@ fire key (Space, 39h) is held HOLD seconds, unless --nofire (the control run). B
 kill handler stubs (load + 6B45h / 6B42h, IP 0020h, see hit_watch.py) log every hit with its partner's vtable (the
 round, missile or terrain), so only the hits on the target are counted. Ends when the target's vtable stops being an
 aircraft's (25F6h), on its kill call, or after SECONDS. DS:5104h is put back at the end.
+The hit's arg8 low byte is the touched part's zone code (the damage routine ovr079, file A5290, takes the systems
+whose slot zone byte matches; names at file offset 70FC0h in 8-byte rows): 0 COCKPIT, 1 FUSELAGE, 2 LWING, 3 RWING,
+4 ELEVATOR, 5 TAIL, 6 BIGSPHER (no part: drawn 1 / 1 / 2 / 3 there); the byte above it is junk from a pushed byte.
 
     python -I tu20_hits.py SECONDS DS_OBJ [AHEAD_M] [HOLD_S] [--nofire]      (DS_OBJ in hex, from objects.py)
 """
@@ -23,6 +26,7 @@ import sc  # noqa: E402
 PLANE_VT = 0x25F6
 IP = 0x0020
 MIDAIR = 0x5104
+ZONES = ["COCKPIT", "FUSELAGE", "LWING", "RWING", "ELEVATOR", "TAIL", "BIGSPHER"]
 
 
 def w(seg, off):
@@ -70,8 +74,10 @@ def main():
         vt = w(ds, a6)
         f = sc.frame_counter(delta)
         mine = a4 == obj
-        print("%s frame %d hit object %04X partner %04X vtable %04X arg8 %08X%s" % (
-            what, f, a4, a6, vt, a8, "  <- target" if mine else ""), flush=True)
+        zone = a8 & 0xFF
+        print("%s frame %d hit object %04X partner %04X vtable %04X arg8 %08X %s%s" % (
+            what, f, a4, a6, vt, a8, ZONES[zone] if what == "hit" and zone < len(ZONES) else "",
+            "  <- target" if mine else ""), flush=True)
         sc.ex("BPDEL *")
         sc.ex("BP %04X:%04X" % (ret_cs, ret_ip))
         sc.ex("RUN")
@@ -82,9 +88,10 @@ def main():
             if r[0] == ret_cs and (r[1] & 0xFFFF) == ret_ip and r == sc.regs("CS EIP"):
                 break
         arm()
-        return mine, vt
+        return mine, vt, zone
 
     hits = {}
+    zones = {}
     prev = player_pos()
     f0 = sc.frame_counter(delta)
     arm()
@@ -96,9 +103,11 @@ def main():
         sc.stop_v86()
         what = at_stub()
         if what is not None:
-            mine, vt = take_call(what)
+            mine, vt, zone = take_call(what)
             if mine and what == "hit":
                 hits[vt] = hits.get(vt, 0) + 1
+                if vt == 0x3032:
+                    zones[zone] = zones.get(zone, 0) + 1
             if mine and what == "kill":
                 result = "target killed"
                 break
@@ -130,6 +139,7 @@ def main():
     print("%s after %d cycles, %.1f s, %d frames; hits on the target by partner vtable: %s (total %d)" % (
         result, cycles, time.time() - t0, (f1 - f0) & 0xFFFF, {"%04X" % k: c for k, c in hits.items()},
         sum(hits.values())), flush=True)
+    print("gun hits by zone: %s" % {ZONES[z] if z < len(ZONES) else z: c for z, c in sorted(zones.items())}, flush=True)
 
 
 if __name__ == "__main__":

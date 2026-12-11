@@ -17,6 +17,8 @@
 //  not that a human can win the fights.
 //
 
+#include <random>
+#include <sstream>
 #include "../../strike_commander/precomp.h"
 #include "../../engine/gametimer.h"
 #include "../../engine/timer.h"
@@ -319,9 +321,36 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
         for (auto *a : mission->actors) {
             if (a == nullptr || a->plane == nullptr || a->actor_name != gun_test) continue;
             const int dmg = a->weaponDamage(&round);
+            for (const auto &p : a->object->entity->exte_parts) {
+                std::printf("GUNTEST part %c %-10s x %7.1f..%7.1f y %6.1f..%6.1f z %7.1f..%7.1f r %.1f\n", p.type,
+                            p.name.c_str(), p.min[0], p.max[0], p.min[1], p.max[1], p.min[2], p.max[2], p.radius);
+            }
+            for (const auto &z : a->object->entity->sysm) {
+                std::string sys;
+                for (const auto &s : z.second) {
+                    sys += " " + s.first + "=" + std::to_string(s.second);
+                }
+                std::printf("GUNTEST zone %s:%s\n", z.first.c_str(), sys.c_str());
+            }
+            std::printf("GUNTEST destroy threshold %d\n", a->object->entity->destroy_threshold);
             const auto fresh = a->plane->system_health;
             int killed = 0;
             std::string counts;
+            // SC_GUN_PARTS=NAME:W,NAME:W: each round touches a part drawn with these weights (e.g. the mix measured
+            // live), instead of no part (the 50/25/25 split)
+            std::vector<std::pair<std::string, int>> part_mix;
+            int part_total = 0;
+            if (const char *mix = std::getenv("SC_GUN_PARTS")) {
+                std::stringstream ss(mix);
+                std::string item;
+                while (std::getline(ss, item, ',')) {
+                    size_t colon = item.find(':');
+                    int weight = colon == std::string::npos ? 1 : std::atoi(item.c_str() + colon + 1);
+                    part_mix.push_back({item.substr(0, colon), weight});
+                    part_total += weight;
+                }
+            }
+            std::mt19937 part_rng(77);
             const char *trials_env = std::getenv("SC_GUN_TRIALS");
             const int trials = trials_env != nullptr ? (std::max)(1, std::atoi(trials_env)) : 20;
             for (int trial = 0; trial < trials; trial++) {
@@ -330,7 +359,17 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 int n = 0;
                 bool dead = false;
                 while (!dead && n < 5000) {
-                    dead = a->damageAircraft(dmg, false, "");
+                    std::string part;
+                    if (part_total > 0) {
+                        int r = (int) (part_rng() % (unsigned) part_total);
+                        for (auto &pm : part_mix) {
+                            if ((r -= pm.second) < 0) {
+                                part = pm.first;
+                                break;
+                            }
+                        }
+                    }
+                    dead = a->damageAircraft(dmg, false, part);
                     n++;
                 }
                 killed += dead ? 1 : 0;

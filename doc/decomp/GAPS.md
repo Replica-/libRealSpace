@@ -374,12 +374,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       MiG-21s (MISN-5A's first wave, which has to die before the TU-20s spawn 28-30 km north): 5, 3, 3, 4, 3 gun
       hits. TU-20s: **33 and 21** gun hits (a third went down on 2 hits from another aircraft, vtable 25F6: not
       counted). Remake (`SC_GUN_TEST`, now `SC_GUN_TRIALS=500` and `SC_GUN_DIST=300` for the round's range, damage
-      15 -> 14): MiG-21 median 3 (p10 2, p90 4), agrees; **TU-20 median 9 (p10 7, p90 16), 21+ in 5.6 %, 33+ in
-      3 %**, so both original TU-20s fall in the remake's top 6 %: the original's TU-20 likely takes 2-3x the hits.
-      Not yet explained. Candidate: where the rounds land. The remake test spreads hits 50/25/25 over the parts with
-      no part given; the live rounds all came from dead astern (the hit's arg8, e.g. FFD20002 / FFD28502, may carry
-      the part: not decoded, and the TU-20 runs' per-hit lines were not kept). Next: log arg8 per hit on a TU-20
-      and decode it in the hit handler (ovr089, file A61B0), then compare per-part counts with the remake.
+      15 -> 14): MiG-21 median 3 (p10 2, p90 4), agrees; with the 50/25/25 split, **TU-20 median 9 (p10 7, p90 16), 21+ in 5.6 %, 33+ in
+      3 %**, so both original TU-20s fall in the remake's top 6 %. **Explained, same damage model** (traced
+      2026-12-11, `scripts/dosbox_x/misn5a_gun_trace.sh`, out/misn5a_gun_trace.txt): the hit's arg8 low byte is the
+      touched part's zone code, which the damage routine (ovr079, file A5290) matches against each system slot's zone
+      byte (names at file 70FC0h: 0 COCKPIT, 1 FUSELAGE, 2 LWING, 3 RWING, 4 ELEVATOR, 5 TAIL, 6 BIGSPHER, the last
+      drawn 1 / 1 / 2 / 3 there: the 50/25/25 split). Second run: MiG-21s 3, 3, 2 hits (zones 1-3 mixed); TU-20s 20
+      (15 LWING + 5 FUSELAGE), 15 (12 + 3) and 45 (40 + 5) gun hits: the rounds mostly touch the left wing, first in
+      the TU-20's part order, and each kill comes once a few fuselage hits land, the wing zone (LWING 20 + FLAPS 6)
+      holding far less than the ~60 of 149 points the 40 % threshold needs. The remake's damage model fed the same
+      mix (`SC_GUN_PARTS=LWING:85,FUSELAGE:15`, 300 trials): median 34, p10 17, p90 64, which covers all five
+      original kills (15, 20, 21, 33, 45); `LWING:1` alone never kills, `FUSELAGE:1` median 16. So the 6-28 rounds
+      of the first test came from its BIGSPHER split, not from a different damage model. Where in-game rounds land
+      depends on the geometry (both games run GOG's first-part-in-file-order test, `GunSimulatedObject::partTest`);
+      not compared shot for shot.
     - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
       sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).
