@@ -487,12 +487,18 @@ void SCFlightOptions::draw(FrameBuffer *frameBuffer) {
     if (target.has_title) {
         frameBuffer->drawShape(&target.title);
     }
+    if (this->current == SCREEN_FLIGHT) {
+        // the cover copies bare background rows that the REALISTIC button now sits on: cover before the buttons
+        frameBuffer->drawShape(&target.panel.background);
+        this->coverJoystickPlate(frameBuffer);
+        for (auto button : target.panel.buttons) {
+            frameBuffer->drawShape(&button->appearance[button->getAppearance()]);
+        }
+        return;
+    }
     target.panel.draw(frameBuffer);
     if (this->current == SCREEN_DETAIL) {
         this->drawDetailPreview(frameBuffer);
-    }
-    if (this->current == SCREEN_FLIGHT) {
-        this->coverJoystickPlate(frameBuffer);
     }
 }
 
