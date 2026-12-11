@@ -302,7 +302,8 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
 
     // SC_GUN_TEST=NAME: how many full-damage rounds of the player's gun the named aircraft takes before the damage
     // share reaches its destroy threshold (damageAircraft: GOG's damage spread and kill test, no explosion or
-    // scoring), 20 trials from fresh systems, then exit. Hits land where no part is given (the 50/25/25 split).
+    // scoring), 20 trials from fresh systems (SC_GUN_TRIALS=N for more), then exit. Hits land where no part is given
+    // (the 50/25/25 split).
     if (const char *gun_test = std::getenv("SC_GUN_TEST")) {
         RSEntity *gun = (!plane->weaps_load.empty() && plane->weaps_load[0] != nullptr) ? plane->weaps_load[0]->objct
                                                                                       : nullptr;
@@ -312,14 +313,18 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
         }
         SCSimulatedObject round;
         round.obj = gun;
-        round.distance = 0.0f;
+        // SC_GUN_DIST=M: the distance the round has flown (TRCR damage falls with it), 0 by default
+        const char *dist_env = std::getenv("SC_GUN_DIST");
+        round.distance = dist_env != nullptr ? (float) std::atof(dist_env) : 0.0f;
         for (auto *a : mission->actors) {
             if (a == nullptr || a->plane == nullptr || a->actor_name != gun_test) continue;
             const int dmg = a->weaponDamage(&round);
             const auto fresh = a->plane->system_health;
             int killed = 0;
             std::string counts;
-            for (int trial = 0; trial < 20; trial++) {
+            const char *trials_env = std::getenv("SC_GUN_TRIALS");
+            const int trials = trials_env != nullptr ? (std::max)(1, std::atoi(trials_env)) : 20;
+            for (int trial = 0; trial < trials; trial++) {
                 a->plane->system_health = fresh;
                 std::srand(1000 + trial);
                 int n = 0;
@@ -332,8 +337,8 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 counts += dead ? " " + std::to_string(n) : " never";
             }
             a->plane->system_health = fresh;
-            std::printf("GUNTEST %s#%d: round damage %d, killed in %d of 20 trials; rounds:%s\n", a->actor_name.c_str(),
-                        a->actor_id, dmg, killed, counts.c_str());
+            std::printf("GUNTEST %s#%d: round damage %d, killed in %d of %d trials; rounds:%s\n", a->actor_name.c_str(),
+                        a->actor_id, dmg, killed, trials, counts.c_str());
         }
         return 0;
     }

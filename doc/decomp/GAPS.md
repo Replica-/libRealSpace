@@ -366,8 +366,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
       after 6-28 rounds, MiG-21s after 2-5. The unkillable TU-20 came from the harness's single 60000 hit; the
       harness now fires gun rounds at aircraft until they go down (sweep 169: MISN-5A won again). Live attempt
       (`scripts/dosbox_x/tu20_gun.py`, TU-20 re-placed 100-400 m ahead of the player, Space held): all three
-      TU-20s went down, but also with the fire key not pressed, so by collision with the player; inconclusive,
-      a clean live test needs the player put in a TU-20's six with its heading and speed.
+      TU-20s went down, but also with the fire key not pressed, so by collision with the player; inconclusive.
+      **Live test redone 2026-12-11** (`scripts/dosbox_x/tu20_hits.py`: mid-air collisions off, DS:5104 = 0; the
+      target put 300 m ahead along the player's flight path every cycle, Space held 0.3 s; hits counted at the hit
+      handler stub with their partner's vtable, gun round 3032h; Vulcan selected with W, unlimited ammo DS:5108 = 1
+      after a first run emptied the gun; easy gun hits DS:5109 = 0). Control run without firing: no hit, target up.
+      MiG-21s (MISN-5A's first wave, which has to die before the TU-20s spawn 28-30 km north): 5, 3, 3, 4, 3 gun
+      hits. TU-20s: **33 and 21** gun hits (a third went down on 2 hits from another aircraft, vtable 25F6: not
+      counted). Remake (`SC_GUN_TEST`, now `SC_GUN_TRIALS=500` and `SC_GUN_DIST=300` for the round's range, damage
+      15 -> 14): MiG-21 median 3 (p10 2, p90 4), agrees; **TU-20 median 9 (p10 7, p90 16), 21+ in 5.6 %, 33+ in
+      3 %**, so both original TU-20s fall in the remake's top 6 %: the original's TU-20 likely takes 2-3x the hits.
+      Not yet explained. Candidate: where the rounds land. The remake test spreads hits 50/25/25 over the parts with
+      no part given; the live rounds all came from dead astern (the hit's arg8, e.g. FFD20002 / FFD28502, may carry
+      the part: not decoded, and the TU-20 runs' per-hit lines were not kept). Next: log arg8 per hit on a TU-20
+      and decode it in the hit handler (ovr089, file A61B0), then compare per-part counts with the remake.
     - Same behaviour (code generation, layout, profiling): sub_5828E, sub_48400, sub_392F2, sub_38D89, sub_46392 /
       sub_47140 / sub_47211 (GOG's mass is a 16-bit integer), sub_46F5E, sub_4791E, sub_221F2, sub_53A94, sub_75C18,
       sub_12DB3, sub_7A79E, sub_1EFFE, sub_3F87F, sub_8E450, sub_9F784 (the remake already as GOG), sub_16988 (likely).
