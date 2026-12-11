@@ -84,7 +84,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
      without launching (GOG_BUILD "Who hits whom"); the remake's launches on the tick after its lock request. GOG's
      attack only launches once the weapon station reports the lock (167c:0a8a); the station's tick (4922:1dd1 on,
      state +13h: 0 / 1 / 2, request controls +21h / +22h) decides how long that takes.
-     `in progress` (2026-12-10): decoded (GOG_AI_BEHAVIOURS.md "AI missile lock"): a request steps the lock two
+     Decoded (2026-12-10, GOG_AI_BEHAVIOURS.md "AI missile lock"): a request steps the lock two
      distance ranks through every aircraft in the station's range / cone (2ec2:08a0 twice), the old lock never kept;
      no request: dropped outside range / cone. Read live in MISN-1A: options DS:510A = 0 (own side lockable), 510D =
      0, 5113 = 0; station range 80000, cone 90 (INFO, player and STERN). Ported as `SCAIBrain::stationTick` with
@@ -343,7 +343,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 
 12. **Ports that may follow the listing's build.** Of the 271 routine names cited in `src/`, 38 match GOG at
     0.7 - 0.9, 18 below and 12 not at all (GOG_BUILD.md, "Files"). Check each against GOG's code and list the ones
-    whose behaviour differs as new items (as item 3b was found). `in progress` (2026-12-10). Checked so far
+    whose behaviour differs as new items (as item 3b was found). `done` (2026-12-11, commits 7e1c2d5, 6d6ed73,
+    20ce382, 63d717a and the earlier ones named below): every Strike Commander routine cited in `src/` below 0.9 or
+    unmatched is covered below or in GOG_BUILD / GOG_AI_BEHAVIOURS; the cited names left are Pacific Strike,
+    the AIL drivers, the speech decoder and the credits (not in either STRIKE.EXE), sub_348C (cited for GOG's
+    ovr006 already), and sub_477F0 / sub_4812B (the flight model, item 3). Checked
     (listing vs GOG code; notes `audit12_physics.md` / `audit12_flow.md` in the session notes, findings re-read in
     GOG before acting):
     - Fixed: **realism factor** sub_53D92 (GOG 5FB0:01C1): GOG penalises mid-air collisions, G effects and sun glare
