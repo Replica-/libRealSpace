@@ -1875,6 +1875,20 @@ bool SCAIBrain::executeGoalAction() {
                 this->wander();
             }
             return true;
+        case OP_NOOP:
+            // GOG 17cd:05e8: "no order" (+10Ah = FFFFh) is an entry of the order table (17cd:090a). Its completion
+            // test (05bc -> 05a0) holds while airborne, and its handler 17cd:066b flies to the station point
+            // (1521:01ae) or else wanders (08f8 -> 17cd:0936), and returns "acted". The combat goal behind it is never
+            // reached: such a pilot fights only through the engage reaction. MISN-2A's Learjet (no order, goals
+            // 2 1 4 3) flies the navigate maneuver (15h) from its spawn to its kill in the original (maneuver_watch.py);
+            // the remake's fell through to combat and pursued the player.
+            if (std::getenv("SC_LISTING_COMBAT") != nullptr) {
+                return false;
+            }
+            if (!this->navSolutionToPoint()) {
+                this->wander();
+            }
+            return true;
         default:
             return false;
     }

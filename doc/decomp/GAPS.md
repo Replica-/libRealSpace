@@ -544,5 +544,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     k = 1.4-2.3e-4 per metre against 1.3-2.9e-4, read live with `wreck_track.py`. The 112 m/s first noted for the
     remake was the wreck a second after the kill. Comparing the Learjet from its spawn (2026-12-12): the spawn agrees
     (offset, heading, 140 m/s, level). In its 3 s of life the original's climbs at ~48 m/s, reaches ~180 m/s and
-    turns 40 deg; the remake's pursues the player (maneuver 7), level at ~140 m/s. Left `todo`: which maneuver the
-    original's Learjet runs (pilot +0Dh not read). Only the wreck's start point depends on it.
+    turns 40 deg; the remake's pursues the player (maneuver 7), level at ~140 m/s. `done` (2026-12-12): the
+    original's Learjet flies the navigate maneuver (15h). GOG's order handler gives an airborne AI with no order
+    (FFFFh, 17cd:066b) the station point or the wander and counts that as acted, so its combat goal never runs. The
+    remake now does the same (`executeGoalAction`, OP_NOOP). This changes every airborne AI without an order; sweep
+    174 is the same as 173 (campaign_check destroys enemies directly, so it shows little of this).

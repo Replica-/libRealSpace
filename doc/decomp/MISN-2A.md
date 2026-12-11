@@ -145,12 +145,24 @@ Remake: `where LEARJET` every 10-20 frames, and the new `PLACE` log line of `pla
 | After the kill | coasts up to 2883, then falls | coasts up to 2688, then falls |
 
 The spawn agrees. GOG's placement (sub_51EDC -> sub_53363, an exact match) also sets a heading-only orientation and
-the mission speed along the nose, as the remake does. The difference is the Learjet's maneuver. Its profile has
-goals 2 1 4 3, FL / AG / AA 0, and no order. The remake's combat selector picks the pursuit (7) of the player, at
-bearing -76 and 2050 m. A pursuit of a target at the same height does not climb at 20 deg. The original's climb,
-acceleration and turn look like the zoom climb (type 4: pitch 30, speed 400, 2 s) or another maneuver. Which one
-was not read live (pilot +0Dh, the running maneuver). Only the wreck's start point depends on it: the Learjet
-dies 3 s after it appears in both games.
+the mission speed along the nose, as the remake does. The difference was the Learjet's goal.
+
+Read live (`scripts/dosbox_x/maneuver_watch.py`): from its spawn to its kill the original's Learjet flies maneuver
+15h, the navigate maneuver (pilot +0Dh -> vtable 02CC). Its pilot has no order (+10Ah = FFFFh) and the goal list
+order (17cd:05e8), combat (1521:0d8a), wander (17cd:0936). `scripts/dosbox_x/goal_watch.py` breaks on those
+routines: other pilots called the combat goal every frame, the Learjet's never did.
+
+GOG's code: "no order" FFFFh is an entry of the order table (17cd:090a). Its completion test (05bc -> 05a0) holds
+while the aircraft is airborne; the flag it tests, `[[flight]]+20h`, is the on-ground flag of the flight code. Its
+handler 17cd:066b flies to the station point (1521:01ae, the remake's `navSolutionToPoint`) or else wanders
+(17cd:0936), and returns "acted". The combat goal behind it is never reached, so an airborne AI without an order
+fights only through the engage reaction. The wander's climb (height above ground, clamped to +-1000 m) and full
+throttle explain the original's 48 m/s climb, the acceleration and the turn.
+
+The remake's `executeGoalAction` returned false for no order, so its Learjet fell through to combat and pursued the
+player. It now runs GOG's handler (`SC_LISTING_COMBAT` keeps the old path). Remake after the fix: climbs at about
+50 m/s from the spawn, turns right as the original's does, speeds up to about 195 m/s, and is at about 2770 at its
+kill (original about 2790).
 
 The `wreck_track.py` runs found two traps in the original:
 - Its autopilot fly-by holds the frame counter until a key or its own end.
@@ -159,6 +171,5 @@ The `wreck_track.py` runs found two traps in the original:
 
 ## Left
 
-- The Learjet's maneuver in its 3 s of life (see "The Learjet before its kill").
 - The original's fight after the player's death was not followed (it stops simulating).
 - Radio delivery during the original's autopilot fly-by and with RADIO damage was not read in its code.
