@@ -39,6 +39,7 @@ const OptionInfo OPTION_INFO[SCGameOptions::COUNT] = {
     {"Sound", "sound_fx", 1},
     {"Sound", "speech", 1},
     {"Sound", "digital_fx", 0},
+    {"Options", "realistic_flight", 0},
 };
 }
 
@@ -96,6 +97,8 @@ void SCGameOptions::resetDefaults() {
     for (int k = 0; k < MUSIC; k++) {
         set((Id)k, OPTION_INFO[k].default_value != 0);
     }
+    // GOG's OPTDFLT.CFG also holds REALISTIC (byte 17h), after the audio bytes here
+    set(REALISTIC_FLIGHT, OPTION_INFO[REALISTIC_FLIGHT].default_value != 0);
     setDifficulty(0);
 }
 
@@ -387,6 +390,21 @@ void SCFlightOptions::init() {
     this->addOptionButton(SCREEN_FLIGHT, 121, 100, 76, 17, FLIGHT_SHOW_WEAPONS_UP, FLIGHT_SHOW_WEAPONS_DOWN,
                           SCGameOptions::SHOW_WEAPONS);
     this->addOptionButton(SCREEN_FLIGHT, 121, 119, 76, 11, FLIGHT_STALLS_UP, FLIGHT_STALLS_DOWN, SCGameOptions::STALLS);
+    // GOG be7e:0995 +0795: REALISTIC at (122, 132), 73 x 10, NEWBUTNS.SHP images 3 / 4, record +68h. (Its RUDDER
+    // button at (17, 131) is the rudder-pedal joystick axis, not ported.)
+    {
+        TreEntry *entry = Assets.GetEntryByName("..\\..\\DATA\\FONTS\\NEWBUTNS.SHP");
+        OptionsScreen &flight = this->screens[SCREEN_FLIGHT];
+        if (entry != nullptr && flight.loaded) {
+            this->new_buttons.InitFromRAM("NEWBUTNS.SHP", entry->data, entry->size);
+            this->new_buttons_loaded = true;
+            SCToggleButton *button = flight.panel.addToggleButton(
+                122 - flight.panel.position.x, 132 - flight.panel.position.y, 73, 10, this->new_buttons.GetEntry(3),
+                this->new_buttons.GetEntry(4),
+                std::bind(&SCFlightOptions::onOption, this, SCGameOptions::REALISTIC_FLIGHT));
+            this->option_buttons.push_back({button, SCGameOptions::REALISTIC_FLIGHT});
+        }
+    }
     this->addButton(SCREEN_FLIGHT, 131, 176, 59, 11, FLIGHT_EXIT_UP, FLIGHT_EXIT_DOWN, back);
 
     // GAMEPLAY (GAMEOPT.SHP)

@@ -127,6 +127,8 @@ protected:
     void onPlaneWreck(const PlaneWreckEvent &event) override;
 
 public:
+    // Take the entity's dynamics again (GOG be7e:1474: the REALISTIC option changed in flight); fuel is kept
+    void reloadDynamics();
     // STALLS option (byte_72354)
     void setRealisticStall(bool on) { this->realistic_stall = on; }
     float fuelBurnPerSecond();

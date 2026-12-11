@@ -791,6 +791,31 @@ void RSEntity::parseREAL_OBJT_JETP_LAND(uint8_t *data, size_t size) {
     this->landing_aim_height = bs.ReadShort();
     this->landing_pitch_steps = bs.ReadShort();
 }
+bool RSEntity::loadDynamicsFrom(uint8_t *data, size_t size) {
+    size_t off = 0;
+    while (off + 8 <= size) {
+        uint32_t chunk = ((uint32_t) data[off + 4] << 24) | ((uint32_t) data[off + 5] << 16) |
+                         ((uint32_t) data[off + 6] << 8) | (uint32_t) data[off + 7];
+        if (chunk > size - off - 8) {
+            return false;
+        }
+        if (memcmp(data + off, "FORM", 4) == 0 && chunk >= 4) {
+            if (memcmp(data + off + 8, "DYNM", 4) == 0) {
+                JDYN *previous = this->jdyn;
+                this->parseREAL_OBJT_JETP_DYNM(data + off + 12, chunk - 4);
+                if (previous != nullptr && previous != this->jdyn) {
+                    delete previous;
+                }
+                return true;
+            }
+            if (this->loadDynamicsFrom(data + off + 12, chunk - 4)) {
+                return true;
+            }
+        }
+        off += 8 + chunk + (chunk & 1);
+    }
+    return false;
+}
 void RSEntity::parseREAL_OBJT_JETP_DYNM(uint8_t *data, size_t size) {
     IFFSaxLexer lexer;
 

@@ -84,6 +84,9 @@ protected:
     MessageBus &messageBus = MessageBus::getInstance();
     void onEvent(const EventMessage &event);
 public:
+    // GOG's REALISTIC option (ovr109 d10a:0953): the entity's dynamics from <first 7 letters>H.IFF when on and
+    // the file exists, else from its own file. True if the H file was used.
+    bool loadEntityDynamics(RSEntity *entity, const std::string &name, bool realistic);
     // simulation steps in the frame being drawn: 2 / 4 under time compression, 6 in a time burst (SCStrike).
     // STRIKE.EXE draws at most 25 frames/s and scales one frame's time instead.
     int frame_steps{1};

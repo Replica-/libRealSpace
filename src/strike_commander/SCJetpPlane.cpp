@@ -142,6 +142,15 @@ void SCJetpPlane::loadFromEntity() {
     );
 }
 
+void SCJetpPlane::reloadDynamics() {
+    float fuel_kg = this->fuel_kg;
+    this->entity_loaded = false;
+    this->loadFromEntity();
+    this->fuel_kg = (std::min)(fuel_kg, this->fuel_capacity_kg);
+    this->fuel = (int)this->fuel_kg;
+    this->updateMass();
+}
+
 float SCJetpPlane::airDensity(float altitude_m) const {
     return this->airdens.densityAt(altitude_m);
 }

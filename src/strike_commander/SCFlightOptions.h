@@ -49,6 +49,10 @@ public:
         SOUND_FX,   // +7Ch byte_7236C, Alt+S (case 1Fh); every SoundFX play / stop tests it (sub_5A906 / sub_5A95E)
         SPEECH,     // +7Dh byte_7236D, digitized voices: Betty (sub_5AB09) and radio (sub_5AAB2)
         DIGITAL_FX, // +7Eh byte_7236E, digitized sound effects instead of the SOUNDFX sequences
+        // GOG only (record +68h, DS:5106; OPTIONS.CFG byte 17h): FLIGHT screen's REALISTIC button (NEWBUTNS.SHP).
+        // An aircraft with a <name>H.IFF (only F-16DES) takes that file's DYNM: 2/3 of the thrust, more induced
+        // drag (ovr109 d10a:0953); a change in flight reloads the player's (be7e:1474). Off in OPTDFLT.CFG.
+        REALISTIC_FLIGHT,
         COUNT
     };
     static bool get(Id id);
@@ -302,6 +306,9 @@ private:
         bool loaded{ false };
         bool has_title{ true };
     };
+    // GOG's FONTS\NEWBUTNS.SHP (be7e:0995 +011F): RUDDER 0-2, REALISTIC 3 / 4, ENGINE 5-7
+    PakArchive new_buttons;
+    bool new_buttons_loaded{ false };
     OptionsScreen screens[SCREEN_TOTAL];
     Screen current{ SCREEN_MAIN };
     Screen pending_screen{ SCREEN_MAIN };

@@ -247,6 +247,12 @@ protected:
 
 
 public:
+    // Read the first FORM DYNM found anywhere in an IFF buffer over this entity's dynamics (DYNM, STBL, ATMO, THRS,
+    // JDYN): GOG's REALISTIC option reads the DYNM of <name>H.IFF instead of the aircraft's own (ovr109 d10a:0953).
+    // True if one was found.
+    bool loadDynamicsFrom(uint8_t *data, size_t size);
+    // state of the REALISTIC option the dynamics were last read for (SCMission::loadEntityDynamics)
+    bool realistic_dynamics{false};
     struct WEAPS {
         int nb_weap;
         std::string name;

@@ -3962,6 +3962,16 @@ void SCStrike::applyGameOptions() {
         SCJetpPlane *jet = dynamic_cast<SCJetpPlane *>(this->player_plane);
         if (jet != nullptr) {
             jet->setRealisticStall(SCGameOptions::get(SCGameOptions::STALLS));
+            // be7e:1474: REALISTIC changed -> the player's dynamics object is loaded again (the AI's keep theirs)
+            bool realistic = SCGameOptions::get(SCGameOptions::REALISTIC_FLIGHT);
+            RSEntity *entity = this->player_plane->object != nullptr ? this->player_plane->object->entity : nullptr;
+            if (entity != nullptr && realistic != entity->realistic_dynamics && this->current_mission != nullptr &&
+                this->current_mission->player != nullptr && this->current_mission->player->object != nullptr) {
+                this->current_mission->loadEntityDynamics(entity,
+                                                          this->current_mission->player->object->member_name,
+                                                          realistic);
+                jet->reloadDynamics();
+            }
         }
     }
 }

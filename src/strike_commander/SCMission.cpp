@@ -722,9 +722,34 @@ RSEntity * SCMission::LoadEntity(std::string name) {
     TreEntry *entry = Assets.GetEntryByName((char *)tmpname.c_str());
     if (entry != nullptr) {
         objct->InitFromRAM(entry->data, entry->size, tmpname);
+        if (SCGameOptions::get(SCGameOptions::REALISTIC_FLIGHT)) {
+            this->loadEntityDynamics(objct, name, true);
+        }
         return objct;
     }
     return nullptr;
+}
+
+bool SCMission::loadEntityDynamics(RSEntity *entity, const std::string &name, bool realistic) {
+    if (entity == nullptr) {
+        return false;
+    }
+    entity->realistic_dynamics = realistic;
+    // the loader keeps the first 7 letters and writes "H.IFF" after them (d10a:0a7e); only F-16DESH.IFF exists
+    if (realistic && name.size() >= 7) {
+        std::string hname = Assets.object_root_path + name.substr(0, 7) + "H.IFF";
+        TreEntry *h = Assets.GetEntryByName((char *)hname.c_str());
+        if (h != nullptr && entity->loadDynamicsFrom(h->data, h->size)) {
+            printf("REALISTIC: %s takes the dynamics of %s\n", name.c_str(), hname.c_str());
+            return true;
+        }
+    }
+    std::string base = Assets.object_root_path + name + ".IFF";
+    TreEntry *entry = Assets.GetEntryByName((char *)base.c_str());
+    if (entry != nullptr) {
+        entity->loadDynamicsFrom(entry->data, entry->size);
+    }
+    return false;
 }
 // The original changes the camp counters at the moment a part is activated (sub_51EDC, not when it was already
 // destroyed), deactivated without being destroyed (sub_5242A) or destroyed (sub_53A94, once per part), and resets

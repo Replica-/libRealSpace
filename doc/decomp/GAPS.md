@@ -404,8 +404,19 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     - New, not ported: sub_48862
       quantises the pitch stick to 1/16 (keyboard stick, a skipped gap); sub_22F53 / sub_28F08 add a per-frame
       DS:163E value (2026-12-11: a once-a-frame cache of the player's ground query 422C:038D, which sub_46889 /
-      49C2E / 4AED8 / 53586 (GOG 52D2:0000 ...) return for the player instead of recomputing: nothing to port); sub_59CFA's engine sound (the remake has no engine pitch at all); the FLIGHT screen's
-      two extra buttons (A272:06F5 / 0795, likely rudder pedals and one more).
+      49C2E / 4AED8 / 53586 (GOG 52D2:0000 ...) return for the player instead of recomputing: nothing to port); sub_59CFA's engine sound (the remake has no engine pitch at all). The FLIGHT screen's
+      two extra buttons (be7e:0995, images from FONTS\NEWBUTNS.SHP: RUDDER 0-2, REALISTIC 3 / 4, ENGINE 5-7):
+      RUDDER at (17, 131) is the rudder-pedal axis (DS:5107h, not ported). **REALISTIC, ported 2026-12-11**: record
+      +68h (DS:5106h, OPTIONS.CFG byte 17h, 0 in OPTDFLT.CFG, set to 0 at start-up by sub_90923 before the file is
+      read, untouched by the ROOKIE / VETERAN / ACE presets and the realism factor). The jet dynamics loader (ovr109
+      d10a:0953, listing sub_A5D18 has no such test) builds `<first 7 letters of the file>H.IFF` and, if it exists,
+      reads FORM DYNM from it instead of the aircraft's own file; only F-16DESH.IFF ships (THRS 99600 N instead of
+      150000, JDYN induced drag 0.2 instead of 0.047). No player test there: every F-16 of the mission takes it.
+      Changing the option in flight reloads the player's object only (be7e:1474, via DS:5092). Remake: the button at
+      (122, 132) 73 x 10 (SCFlightOptions), key `[Options] realistic_flight`, SCMission::loadEntityDynamics /
+      RSEntity::loadDynamicsFrom, SCJetpPlane::reloadDynamics (fuel kept). Checked headless on MISN-1A: both F-16s
+      load 99600 N / 0.2 with the option, 150000 / 0.047 without; `opt 25 1` / `opt 25 0` in flight reloads the
+      player only, mass (fuel) kept.
     - Compared in detail (2026-12-10): sub_A6D3 (GOG 17cd:03c2, same 11-case table 17cd:05bc; only A7 differs: GOG
       also ends DESTROY_T when no weapon of the target's kind is loaded, mask FCh / F03h, 3922:287e; the remake already
       does, `canHoldOrder`), sub_44071 (GOG 504e:0141, same, the state passed as arguments instead of globals),
