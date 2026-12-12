@@ -27,15 +27,19 @@ _cache = {}
 def read_ds():
     import sc
     sc.stop_v86()
-    if "load" not in _cache:
-        _cache["load"] = sc.strike_load()
-        _cache["delta"] = sc.data_delta()
-    frame = sc.frame_counter(_cache["delta"])
-    data = b""
-    for off in range(0, 0x10000, 0x4000):
-        data += sc.mem("%X:%X" % (_cache["load"] + 0x6C4C, off), 0x4000)
-    sc.ex("RUN")
-    return data, frame
+    try:
+        if "load" not in _cache:
+            _cache["load"] = sc.strike_load()
+            if _cache["load"] is None:
+                raise sc.DebuggerError("could not find STRIKE.EXE in the DOS memory chain")
+            _cache["delta"] = sc.data_delta()
+        frame = sc.frame_counter(_cache["delta"])
+        # One dump instead of four reduces debugger traffic during scans.
+        data = sc.mem("%X:0" % (_cache["load"] + 0x6C4C), 0x10000)
+        return data, frame
+    finally:
+        # A failed dump or bridge reset must not strand the emulator at BREAK.
+        sc.ex("RUN")
 
 
 def objects(a, kinds=KINDS):

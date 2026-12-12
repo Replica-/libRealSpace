@@ -21,24 +21,38 @@ import socket
 import struct
 import sys
 import time
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.environ.get("DBX_WORK", os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "dosbox_x"))
 PORT = int(os.environ.get("DBX_CMD_PORT", "5576"))
+_command_lock = threading.RLock()
+
+
+class DebuggerError(RuntimeError):
+    """A debugger command failed or the DOSBox-X bridge disconnected."""
 
 
 def dbg(cmd, timeout=30):
-    s = socket.create_connection(("127.0.0.1", PORT))
-    s.settimeout(timeout + 5)
-    s.sendall(("@%g %s\n" % (timeout, cmd)).encode("latin-1"))
-    data = b""
-    while True:
-        chunk = s.recv(65536)
-        if not chunk:
-            break
-        data += chunk
-    s.close()
-    return data.decode("latin-1").splitlines()
+    # MEMDUMPBIN always writes MEMDUMP.BIN. Serialize requests so another
+    # local script cannot replace the file between command and read.
+    with _command_lock:
+        try:
+            with socket.create_connection(("127.0.0.1", PORT), timeout=timeout) as s:
+                s.settimeout(timeout + 5)
+                s.sendall(("@%g %s\n" % (timeout, cmd)).encode("latin-1"))
+                data = bytearray()
+                while True:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+        except OSError as e:
+            raise DebuggerError("debugger bridge failed during %r: %s" % (cmd, e)) from e
+        lines = data.decode("latin-1").splitlines()
+        if not lines or lines[0].startswith("ERR"):
+            raise DebuggerError("debugger command %r failed: %s" % (cmd, " | ".join(lines)))
+        return lines
 
 
 def ex(cmd):
@@ -53,14 +67,21 @@ def regs(names):
 def mem(addr, length):
     """Read emulated memory at 'seg:off' (MEMDUMPBIN into DOSBox-X's working folder; stop the emulation first)."""
     path = os.path.join(WORK, "MEMDUMP.BIN")
-    if os.path.exists(path):
-        os.remove(path)  # MEMDUMPBIN does not overwrite
-    ex("MEMDUMPBIN %s %X MEMDUMP.BIN" % (addr, length))
-    for _ in range(50):
-        if os.path.exists(path) and os.path.getsize(path) >= length:
-            break
-        time.sleep(0.1)
-    return open(path, "rb").read()
+    with _command_lock:
+        if os.path.exists(path):
+            os.remove(path)  # MEMDUMPBIN does not overwrite
+        ex("MEMDUMPBIN %s %X MEMDUMP.BIN" % (addr, length))
+        for _ in range(50):
+            if os.path.exists(path) and os.path.getsize(path) >= length:
+                break
+            time.sleep(0.1)
+        else:
+            raise DebuggerError("MEMDUMPBIN %s %X did not produce %d bytes" % (addr, length, length))
+        with open(path, "rb") as f:
+            data = f.read(length)
+        if len(data) != length:
+            raise DebuggerError("MEMDUMPBIN %s returned %d of %d bytes" % (addr, len(data), length))
+        return data
 
 
 def phys(addr, length):

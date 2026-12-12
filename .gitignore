@@ -30,6 +30,7 @@ libRealSpace/x64/*
 /SC/SC/x64/Debug
 /SC/x64/Debug
 out/
+.venv/
 .vscode
 CMakeFiles
 .clang-uml

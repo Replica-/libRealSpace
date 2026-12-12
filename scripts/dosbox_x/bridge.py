@@ -19,8 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EVENTS = os.path.join(HERE, "events.log")
 
 lock = threading.Lock()
+request_lock = threading.Lock()  # The debugger executes one stateful command at a time.
 dosbox = None
-buf = b""
 pending = {}  # id -> list of lines, or None while waiting
 cond = threading.Condition(lock)
 next_id = 1
@@ -32,7 +32,8 @@ def log_event(text):
 
 
 def reader(sock):
-    global dosbox, buf
+    global dosbox
+    buf = b""  # Each connection owns its parser state; an old reader cannot corrupt a reconnect.
     cur = None
     lines = []
     while True:
@@ -42,7 +43,8 @@ def reader(sock):
             data = b""
         if not data:
             with lock:
-                dosbox = None
+                if dosbox is sock:
+                    dosbox = None
                 cond.notify_all()
             log_event("DOSBOX DISCONNECTED")
             return
@@ -83,20 +85,28 @@ def accept_dosbox():
 
 def request(cmd, timeout):
     global next_id
-    with lock:
-        if dosbox is None:
-            return ["ERR dosbox not connected"]
-        rid = str(next_id)
-        next_id += 1
-        pending.pop(rid, None)
-        dosbox.sendall(("REQ %s %s\n" % (rid, cmd)).encode("latin-1"))
-        end = time.time() + timeout
-        while rid not in pending:
-            left = end - time.time()
-            if left <= 0 or dosbox is None:
-                return ["ERR timeout"]
-            cond.wait(left)
-        return pending.pop(rid)
+    # DOSBox-X's debugger is stateful, and MEMDUMPBIN writes a shared filename.
+    # Do not let concurrent command clients overlap on the debugger socket.
+    with request_lock:
+        with lock:
+            sock = dosbox
+            if sock is None:
+                return ["ERR dosbox not connected"]
+            rid = str(next_id)
+            next_id += 1
+            pending.pop(rid, None)
+            try:
+                sock.sendall(("REQ %s %s\n" % (rid, cmd)).encode("latin-1"))
+            except OSError as e:
+                return ["ERR dosbox send failed: %s" % e]
+            end = time.time() + timeout
+            while rid not in pending:
+                left = end - time.time()
+                if left <= 0 or dosbox is not sock:
+                    pending.pop(rid, None)
+                    return ["ERR dosbox disconnected" if dosbox is not sock else "ERR timeout"]
+                cond.wait(left)
+            return pending.pop(rid)
 
 
 def serve_client(c):
