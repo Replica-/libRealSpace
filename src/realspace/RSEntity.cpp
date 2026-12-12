@@ -1002,6 +1002,7 @@ void RSEntity::parseREAL_OBJT_JETP_WEAP_DAMG_SYSM(uint8_t *data, size_t size) {
         std::string sub_system = bs.ReadString(8);
         std::string main_system = bs.ReadString(8);
         this->sysm[main_system][sub_system] = pv;
+        this->sysm_records.push_back({pv, sub_system, main_system});
         this->health += pv;
     }
 }

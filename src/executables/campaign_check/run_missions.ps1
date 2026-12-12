@@ -10,11 +10,9 @@ param(
     [switch]$Full,
     [int]$Minutes = 45,
     [string]$LogDir = 'mission_logs',
-    # per-mission limits under -Minutes. MISN-5A for the time being: since the fixed 25.6 Hz tick one TU-20 is never
-    # destroyed by the gun: from minute 1.3 the gun hits it ~13 times a tick and each hit throws debris, so the work
-    # per tick keeps growing (10 game minutes took 45+ min); 2 minutes covers the kills up to the TU-20s. The
-    # air win took 6.4 game minutes before
-    [hashtable]$MissionMinutes = @{ 'MISN-5A' = 2 }
+    # per-mission limits under -Minutes, e.g. @{ 'MISN-5A' = 2 } (MISN-5A had that while a TU-20 could not be killed,
+    # until its systems were built as GOG's loader builds them: GAPS 15)
+    [hashtable]$MissionMinutes = @{}
 )
 if ($Missions.Count -eq 0) {
     if ($Full) {

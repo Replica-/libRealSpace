@@ -586,9 +586,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     remake's TU-20 adds FLCS 5 and comes to 149. Control (TU-20 8B4C, untouched): down after 11 damage calls at
     62/134 (46%). Lock (the same TU-20 from the same state, the remake's locked dmg[] written before its first damage
     call): the calls still add (HYDRLIC 0 -> 10, HARDPT3 and HARDPT5 0 -> 3, 47 -> 63 of 134), and it goes down after
-    10 calls. So the remake's immortal TU-20 is a port difference, not GOG behaviour: next, compare the remake's
-    TU-20 system table (FLCS, the 149 total) and its zone -> system lists with GOG's record (the zone bytes at +2Eh)
-    and the 40% threshold.
+    10 calls. So the remake's immortal TU-20 is a port difference, not GOG behaviour.
+    **Fixed (2026-12-13).** GOG's loader (ovr080 +48h, file A5488) builds the 47h-byte record from SYSM record by
+    record: slot = the system name's index in the 23 names, 0 (ENGINE) when it is not there (+0, file A5440); max =
+    the value's low byte, dmg = its high byte; zone = the zone name's index, 0 (COCKPIT) when it is not one of the 7
+    (seen live). The TU-20's file has ENGINE 15/FUSELAGE, FLCS 5/COCKPIT and RUDDER 5/RUDDER: FLCS overwrites ENGINE
+    (5, COCKPIT) and RUDDER goes to COCKPIT, 149 -> 134, exactly the live record. The remake now does the same
+    (`SCMissionActors::applyGogSystemTable`, from `RSEntity::sysm_records`, run before `system_health` is copied; the
+    cockpit damage display finds a system by name in any zone, as the F-16's ENGINE / RUDDER / ELEVATOR move too).
+    MISN-5A air: WON 6/6 in 6.4 game minutes, TU-20s down after 8, 9 and 17 damage calls (original 11 and 10 in the
+    two runs above). The MISN-5A cap in `run_missions.ps1` is gone.
 
 16. **MISN-3B compared in both games (2026-12-12, `MISN-3B.md`).** In the original the player's wingman (Miguel)
     slips back from his slot by 2-3% of the leader's speed, then engages the MiG leader at once; in the remake he held

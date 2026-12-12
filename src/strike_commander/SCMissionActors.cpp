@@ -619,6 +619,61 @@ std::string SCMissionActors::hitPart(SCSimulatedObject *weapon) {
     return nearest != nullptr ? nearest->name : "";
 }
 
+const char *const SCMissionActors::SYSTEM_SLOTS[23] = {
+    "ENGINE", "FUEL",   "RUDDER",  "ELEVATOR", "AILERON", "LWING",   "RWING",   "LANDGEAR",
+    "FLAPS",  "BRAKES", "HYDRLIC", "GUN",      "RADAR",   "RADIO",   "PLAYER",  "HARDPT1",
+    "HARDPT2", "HARDPT3", "HARDPT4", "HARDPT5", "HARDPT6", "HARDPT7", "HARDPT8"};
+const char *const SCMissionActors::SYSTEM_ZONES[7] = {"COCKPIT", "FUSELAGE", "LWING", "RWING",
+                                                      "ELEVATOR", "TAIL", "BIGSPHER"};
+
+// GOG ovr080 (file A5440): +48h reads the SYSM chunk record by record into the 47h-byte system record it has zeroed:
+// slot = the system name's index in the 23 slot names (+0, 8-byte compare), or 0 (ENGINE) for a name not in the table;
+// max[slot] = the value's low byte, dmg[slot] = its high byte, zone[slot] = the zone name's index, 0 (COCKPIT) for a
+// name not among the 7 zones (seen live: MISN-5A's TU-20, whose RUDDER zone "RUDDER" is COCKPIT there). A later
+// record for the same slot overwrites the earlier one. So a system the slots lack takes ENGINE's place: the TU-20's
+// FLCS 5/COCKPIT replaces its ENGINE 15/FUSELAGE, and its systems come to 134 (read live), not the file's 149.
+void SCMissionActors::applyGogSystemTable(RSEntity *entity) {
+    if (entity == nullptr || entity->sysm_gog || entity->sysm_records.empty()) {
+        return;
+    }
+    entity->sysm_gog = true;
+    int max[23] = {0};
+    int zone[23] = {0};
+    bool used[23] = {false};
+    for (const auto &rec : entity->sysm_records) {
+        int slot = 0;
+        for (int i = 0; i < 23; i++) {
+            if (rec.system == SYSTEM_SLOTS[i]) {
+                slot = i;
+                break;
+            }
+        }
+        int z = 0;
+        for (int i = 0; i < 7; i++) {
+            if (rec.zone == SYSTEM_ZONES[i]) {
+                z = i;
+                break;
+            }
+        }
+        max[slot] = rec.value & 0xFF;
+        zone[slot] = z;
+        used[slot] = true;
+        if ((rec.value >> 8) != 0) {
+            // dmg[slot] = high byte: no shipped aircraft is known to start damaged; say so if one does
+            printf("SYSM %s: %s starts with damage %d (not ported)\n", entity->name.c_str(), rec.system.c_str(),
+                   rec.value >> 8);
+        }
+    }
+    entity->sysm.clear();
+    entity->health = 0;
+    for (int i = 0; i < 23; i++) {
+        if (used[i]) {
+            entity->sysm[SYSTEM_ZONES[zone[i]]][SYSTEM_SLOTS[i]] = (uint16_t) max[i];
+            entity->health += max[i];
+        }
+    }
+}
+
 bool SCMissionActors::damageAircraft(int damage, bool blast, const std::string &part) {
     if (this->plane == nullptr || this->plane->system_health.empty()) {
         return false;
@@ -657,10 +712,7 @@ bool SCMissionActors::damageAircraft(int damage, bool blast, const std::string &
         // sizes each step from the room left in slot <position> (raw A5290+9Ah), not in the system being filled:
         // step = min(left, max - damage of that slot), added to the system (capped at its max) and taken off the
         // damage left in full. The listing (sub_9C9A0) used the filled system's room.
-        static const char *const slots[23] = {"ENGINE",  "FUEL",    "RUDDER",  "ELEVATOR", "AILERON", "LWING",
-                                              "RWING",   "LANDGEAR", "FLAPS",  "BRAKES",   "HYDRLIC", "GUN",
-                                              "RADAR",   "RADIO",   "PLAYER",  "HARDPT1",  "HARDPT2", "HARDPT3",
-                                              "HARDPT4", "HARDPT5", "HARDPT6", "HARDPT7",  "HARDPT8"};
+        const char *const *slots = SYSTEM_SLOTS;
         auto room_of_slot = [&](size_t slot) -> int {
             for (auto &z : health) {
                 auto it = z.second.find(slots[slot]);
@@ -671,13 +723,13 @@ bool SCMissionActors::damageAircraft(int damage, bool blast, const std::string &
             return 0;
         };
         std::vector<std::string> names;
-        for (const char *slot : slots) {
-            if (systems.count(slot) != 0 && names.size() <= 16) {
-                names.push_back(slot);
+        for (int s = 0; s < 23; s++) {
+            if (systems.count(slots[s]) != 0 && names.size() <= 16) {
+                names.push_back(slots[s]);
             }
         }
         for (auto &s : systems) {
-            // a system the slot table lacks (none in the shipped files) keeps the listing's place at the end
+            // a system the slot table lacks (none once applyGogSystemTable ran) keeps the listing's place at the end
             if (std::find(names.begin(), names.end(), s.first) == names.end()) {
                 names.push_back(s.first);
             }
@@ -769,7 +821,12 @@ bool SCMissionActors::damageAircraft(int damage, bool blast, const std::string &
         for (auto &z : health) {
             state += " " + z.first + ":";
             for (auto &s : z.second) {
-                state += " " + s.first + "=" + std::to_string(s.second);
+                int max = 0;
+                auto mz = maxima.find(z.first);
+                if (mz != maxima.end() && mz->second.count(s.first) != 0) {
+                    max = mz->second.at(s.first);
+                }
+                state += " " + s.first + "=" + std::to_string(s.second) + "/" + std::to_string(max);
             }
         }
         printf("DAMAGE %s#%d now %d%% of %d%% (%d/%d)%s\n", this->actor_name.c_str(), this->actor_id, pct, threshold,

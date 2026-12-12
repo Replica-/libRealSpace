@@ -90,6 +90,12 @@ public:
     // part is the EXTE part that was touched (its name is the zone); empty for a target without parts (BIGSPHER:
     // FUSELAGE 50%, LWING 25%, RWING 25%)
     bool damageAircraft(int damage, bool blast, const std::string &part = "");
+    // GOG's 23 system slots (names at raw 71030) and its 7 zone names (raw 70FC0)
+    static const char *const SYSTEM_SLOTS[23];
+    static const char *const SYSTEM_ZONES[7];
+    // Rebuild entity->sysm from its SYSM records the way GOG's loader (ovr080 +48h, file A5488) fills the aircraft's
+    // 47h-byte system record: once per entity, before system_health is copied from it.
+    static void applyGogSystemTable(RSEntity *entity);
     // the EXTE part a weapon touched (collision pass sub_44071 / sub_38DE6, zone pick sub_9C9A0): a missile always
     // gives FUSELAGE (sub_9D910, weapon type 8); a round the first part, in file order, its point touches; blasts and
     // bombs "" (the BIGSPHER split, see hitPart)

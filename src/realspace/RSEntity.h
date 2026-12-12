@@ -361,6 +361,15 @@ public:
     JDYN *jdyn{nullptr};
     uint16_t life{0};
     std::unordered_map<std::string, std::unordered_map<std::string, uint16_t>> sysm;
+    // the SYSM records as the file has them (value, system name, zone name), in file order: Strike Commander rebuilds
+    // `sysm` from them the way GOG's loader does (SCMissionActors::applyGogSystemTable); sysm_gog marks that done
+    struct SysmRecord {
+        uint16_t value;
+        std::string system;
+        std::string zone;
+    };
+    std::vector<SysmRecord> sysm_records;
+    bool sysm_gog{false};
     // OBJT/EXTE collision parts (sub_9BDE9), in file order (the part test takes the first one touched). Each is a
     // box (type 'B') or a sphere ('S', min = max = centre, radius set) in the model frame (x nose, y up, z right,
     // the vertices' mapping of the file's x right / y nose / z up). Its name is the SYSM zone a hit on it damages.

@@ -1800,15 +1800,32 @@ void SCCockpit::RenderMFDSDamage(Point2D pmfd_left, FrameBuffer *fb) {
     for (auto sysm : subsystem_names) {
         auto& subsystem_id = sysm.second;
         for (auto& kv : subsystem_id) {
-            std::string main_system = kv.first;
-            std::string sub_system = kv.second;
-            bool is_damaged = false;
-            uint16_t max_health = this->player_plane->object->entity->sysm[main_system][sub_system];
-            is_damaged = (this->player_plane->system_health[main_system][sub_system] < max_health);
+            const std::string &sub_system = kv.second;
+            // GOG keeps one slot per system whatever its zone (applyGogSystemTable moves the F-16's ENGINE, RUDDER
+            // and ELEVATOR to COCKPIT): look the system up by name in any zone
+            int max_health = -1;
+            int remaining = -1;
+            for (auto &zone : this->player_plane->object->entity->sysm) {
+                auto it = zone.second.find(sub_system);
+                if (it == zone.second.end()) {
+                    continue;
+                }
+                max_health = it->second;
+                remaining = max_health;
+                auto hz = this->player_plane->system_health.find(zone.first);
+                if (hz != this->player_plane->system_health.end()) {
+                    auto hs = hz->second.find(sub_system);
+                    if (hs != hz->second.end()) {
+                        remaining = hs->second;
+                    }
+                }
+                break;
+            }
+            bool is_damaged = max_health >= 0 && remaining < max_health;
             if (is_damaged) {
                 damage_shape = this->cockpit->MONI.MFDS.DAMG.ARTS.GetShape(sysm.first);
                 damage_shape->SetPosition(&damage_pos);
-                if (this->player_plane->system_health[main_system][sub_system]!=0) {
+                if (remaining != 0) {
                     damage_shape->SetColorReplacement(237);
                 }
                 fb->drawShape(damage_shape);

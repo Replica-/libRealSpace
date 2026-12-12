@@ -312,6 +312,7 @@ void SCMission::createAiPlane(SCMissionActors *actor) {
         part->position.y,
         part->position.z);
     actor->plane->yaw = (360 - part->azymuth) * 10.0f;
+    SCMissionActors::applyGogSystemTable(actor->object->entity);
     for (auto &sys : actor->object->entity->sysm) {
         for (auto &subsys : sys.second) {
             actor->plane->system_health[sys.first][subsys.first] = subsys.second;
@@ -506,6 +507,7 @@ void SCMission::loadMission() {
                         part->position.y,
                         part->position.z
                     );
+                    SCMissionActors::applyGogSystemTable(actor->object->entity);
                     for (auto &sys: actor->object->entity->sysm) {
                         for (auto &subsys: sys.second) {
                             actor->plane->system_health[sys.first][subsys.first] = subsys.second;
