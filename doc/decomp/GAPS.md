@@ -607,3 +607,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     and cleared by the first stick input; `formationGuidance` velocity x min(1/dt, 25)): Miguel slips (1055 -> 1297 m
     in 65 s) and fights the MiG leader with gun attacks as in the original. The slip starts about 60 s later than the
     original's.
+
+17. **MISN-3C compared in both games (2026-12-13, `MISN-3C.md`)** `in progress`. Fixed: the remake's game state
+    started with no wingman, so `TEAM0` (the briefing's pick) had no pilot when a mission was loaded straight in;
+    the original's untouched state casts Billy (read live), and `GameState.wingman` now starts as `BILLY`. The MiG-29s
+    come only once flag 3 >= 4 (targets destroyed); both games' runs set it over the target (`setflag 3,4`,
+    `m3c_watch.py`). Route and fight shape agree. Open: Billy slips back 4.4 m/s in the remake against 10.7 m/s in the
+    original (2 original runs, 3 remake runs, each consistent), so the MiG leader reaches the player (60 m, gun
+    attack) instead of meeting Billy 2.4 km back and turning away, and Billy breaks on the tail threat instead of
+    engaging the MiG-29R at about 200 s. Same open point as item 16's slip. Sweep 179 (Billy now flies in MISN-3C, 5BB,
+    7A, 7C, 12B, 13A) is the same as 178.

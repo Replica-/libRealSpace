@@ -296,6 +296,16 @@ void DebugStrike::autotestTick() {
         std::istringstream is(entry.second);
         std::string cmd, arg;
         is >> cmd >> arg;
+        if (cmd == "setflag") {
+            // setflag N,V: mission flag N = V (as scripts/dosbox_x/m3c_watch.py writes it in the original). Outside
+            // the chain below, which is at MSVC's nesting limit (C1061).
+            int n = 0, v = 0;
+            std::vector<int16_t> &flags = this->current_mission->mission->mission_data.flags;
+            if (std::sscanf(arg.c_str(), "%d,%d", &n, &v) == 2 && n >= 0 && (size_t) n < flags.size()) {
+                flags[n] = (int16_t) v;
+            }
+            continue;
+        }
         FILE *log = fopen("autotest.log", "a");
         if (cmd == "gunat") {
             // gunat DIST FRAMES NAME: see DebugStrike.h; the named aircraft is made active (MISN-5A's TU-20s only

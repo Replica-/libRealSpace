@@ -63,7 +63,9 @@ public:
     std::string player_name;
     std::string player_callsign;
     std::string player_firstname;
-    std::string wingman;
+    // TEAM0's pilot. GOG's untouched game state casts Billy ("Primetime", pilot 1): read live in MISN-3C started
+    // straight into the mission (scripts/dosbox_x/pilot_strings.py).
+    std::string wingman{"BILLY"};
     int32_t score{0};
     int32_t ground_kills{0};
     int32_t air_kills{0};
