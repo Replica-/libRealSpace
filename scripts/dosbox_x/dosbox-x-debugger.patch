@@ -1,0 +1,351 @@
+DOSBox-X debugger additions used by start.py / states.py / bplog.py / lock5a.py (2026-12-13).
+
+Base: https://github.com/joncampbell123/dosbox-x tag dosbox-x-v2026.12.01 (commit 9a9f97e), cloned to
+D:/development/dosbox-x-src. Apply with `git apply` there, then build Release x64 with the VS 2022 Build Tools:
+
+  MSBuild.exe vs/dosbox-x.sln -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
+
+(the projects ask for the VS 2019 toolset v142; v143 builds them). Output: bin/x64/Release/dosbox-x.exe.
+
+- debug.cpp: SAVESTATE path / LOADSTATE path (whole-machine state to a file, no prompts); BPLOG seg:off [IFW=...]
+  [IF=...] [M=...] [STOP] logging breakpoints (a line per hit with registers and memory, the game keeps running),
+  BPLOGDEL id, BPLOGFILE path; BPLIST shows them.
+- debug_mcp.cpp + pic.cpp: the control link's tick handler (ControlServer_Poll) added to the save-state table of
+  timer handlers. Without it every load restored that handler as NULL and crashed at the next tick (stock bug).
+- dosbox.cpp: exit with a message instead of calling a NULL CPU decoder or callback handler.
+
+diff --git a/src/debug/debug.cpp b/src/debug/debug.cpp
+index 36c909c..c601af6 100644
+--- a/src/debug/debug.cpp
++++ b/src/debug/debug.cpp
+@@ -680,10 +680,18 @@ public:
+ 	static bool				DeleteBreakpoint	(uint16_t seg, uint32_t off);
+ 	static bool				DeleteBreakpoint		(CBreakpoint* breakpoint);
+ 	static bool				DeleteByIndex		(uint16_t index);
++	static bool				DeleteLogBreakpoint	(uint32_t id);
+ 	static void				DeleteAll			(void);
+ 	static void				ShowList			(void);
+ 	static CBreakpoint*				ConsumeLastTriggered			(void);
+ 
++	// Logging breakpoint (BPLOG): on a hit, write a line with the registers and the memory the spec names, and keep
++	// running unless the spec says STOP. logSpec holds the spec's other tokens (IFW=..., M=...).
++	bool					logBp = false;
++	bool					logStop = false;
++	uint32_t				logId = 0;
++	uint32_t				logHits = 0;
++	std::string				logSpec;
+ 
+ private:
+ 	EBreakpoint	type;
+@@ -816,6 +824,134 @@ void CBreakpoint::ActivateBreakpointsExceptAt(PhysPt adr)
+ 	}
+ }
+ 
++/* Logging breakpoints (BPLOG). Spec tokens, evaluated at the hit with the debugger's expression parser (registers,
++ * hex, + - * / & | ...; '@' in front of an address reads a far pointer there, offset word then segment word):
++ *   IFW=SEG:OFF,VALUE   log only if the word at SEG:OFF equals VALUE (IFNW=...: only if it differs)
++ *   IF=EXPR,VALUE       log only if the expression equals VALUE (IFN=...: only if it differs)
++ *   M=SEG:OFF,LEN       dump LEN bytes (hex, at most 400h) from SEG:OFF; M=@SEG:OFF,LEN dumps from the far
++ *                       pointer stored at SEG:OFF, M=@SEG:OFF.DISP from DISP bytes past it (also in IFW)
++ *   STOP                (taken out at BPLOG time) also stop in the debugger after logging
++ * Lines go to the BPLOGFILE file, if one is open, and as an event over the control link. */
++static FILE* bplog_file = nullptr;
++static uint32_t bplog_next_id = 1;
++
++static bool BPLog_Address(char* text, uint16_t& seg, uint32_t& off)
++{
++	char* p = text;
++	bool deref = false;
++	if (*p == '@') { deref = true; p++; }
++	bool parsed = true;
++	seg = (uint16_t)GetHexValue(p, p, &parsed);
++	if (!parsed || *p != ':') return false;
++	p++;
++	off = GetHexValue(p, p, &parsed);
++	if (!parsed) return false;
++	if (deref) {
++		const PhysPt a = (PhysPt)GetAddress(seg, off);
++		uint16_t o = 0, s = 0;
++		if (mem_readw_checked(a, &o) || mem_readw_checked(a + 2, &s)) return false;
++		seg = s;
++		off = o;
++		// '.' then an expression: a displacement added to the pointer read (@SS:SP+4.45 = field 45h of the record)
++		if (*p == '.') {
++			p++;
++			off += GetHexValue(p, p, &parsed);
++			if (!parsed) return false;
++		}
++	}
++	return true;
++}
++
++/* Returns false if a condition in the spec does not hold (nothing logged). */
++static bool DEBUG_LogBreakpoint(CBreakpoint* bp)
++{
++	// The heavy-debug core checks an instruction twice at times (same time, same CS:EIP): one line per execution
++	static CBreakpoint* last_bp = nullptr;
++	static double last_t = -1.0;
++	static uint16_t last_cs = 0;
++	static uint32_t last_eip = 0;
++	const double now = PIC_FullIndex();
++	if (bp == last_bp && now == last_t && SegValue(cs) == last_cs && reg_eip == last_eip)
++		return false;
++	last_bp = bp; last_t = now; last_cs = SegValue(cs); last_eip = reg_eip;
++
++	std::vector<std::string> tokens;
++	{
++		std::istringstream in(bp->logSpec);
++		std::string t;
++		while (in >> t) tokens.push_back(t);
++	}
++	std::string mem;
++	int nmem = 0;
++	for (auto& t : tokens) {
++		std::vector<char> buf(t.begin(), t.end());
++		buf.push_back(0);
++		char* s = buf.data();
++		char* eq = strchr(s, '=');
++		if (!eq) continue;
++		*eq = 0;
++		std::string key(s);
++		char* arg = eq + 1;
++		char* comma = strrchr(arg, ',');
++		if (key == "IFW" || key == "IFNW" || key == "IF" || key == "IFN") {
++			if (!comma) continue;
++			*comma = 0;
++			char* p = comma + 1;
++			const uint32_t want = GetHexValue(p, p);
++			uint32_t have = 0;
++			if (key == "IFW" || key == "IFNW") {
++				uint16_t seg; uint32_t off; uint16_t w = 0;
++				if (!BPLog_Address(arg, seg, off)) return false;
++				if (mem_readw_checked((PhysPt)GetAddress(seg, off), &w)) return false;
++				have = w;
++			} else {
++				char* q = arg;
++				have = GetHexValue(q, q);
++			}
++			const bool equal = (have == want);
++			if ((key == "IFW" || key == "IF") ? !equal : equal) return false;
++		} else if (key == "M") {
++			if (!comma) continue;
++			*comma = 0;
++			char* p = comma + 1;
++			uint32_t len = GetHexValue(p, p);
++			if (len > 0x400) len = 0x400;
++			uint16_t seg; uint32_t off;
++			char head[64];
++			if (!BPLog_Address(arg, seg, off)) {
++				snprintf(head, sizeof(head), " M%d=?", nmem++);
++				mem += head;
++				continue;
++			}
++			snprintf(head, sizeof(head), " M%d=%04X:%04X:", nmem++, seg, (unsigned)off);
++			mem += head;
++			const PhysPt base = (PhysPt)GetAddress(seg, off);
++			for (uint32_t i = 0; i < len; i++) {
++				uint8_t v = 0;
++				char hx[4];
++				if (mem_readb_checked(base + i, &v)) { mem += "??"; continue; }
++				snprintf(hx, sizeof(hx), "%02X", v);
++				mem += hx;
++			}
++		}
++	}
++	bp->logHits++;
++	char line[512];
++	snprintf(line, sizeof(line),
++	         "BPLOG id=%u hit=%u t=%.3f CS:EIP=%04X:%08X EAX=%08X EBX=%08X ECX=%08X EDX=%08X ESI=%08X EDI=%08X "
++	         "EBP=%08X ESP=%08X DS=%04X ES=%04X SS=%04X FS=%04X GS=%04X FL=%08X",
++	         bp->logId, bp->logHits, PIC_FullIndex(), SegValue(cs), reg_eip, reg_eax, reg_ebx, reg_ecx, reg_edx,
++	         reg_esi, reg_edi, reg_ebp, reg_esp, SegValue(ds), SegValue(es), SegValue(ss), SegValue(fs),
++	         SegValue(gs), (unsigned)reg_flags);
++	std::string out = std::string(line) + mem;
++	if (bplog_file) {
++		fprintf(bplog_file, "%s\n", out.c_str());
++		fflush(bplog_file);
++	}
++	ControlServer_SendEvent("BPLOG", out);
++	return true;
++}
++
+ bool CBreakpoint::CheckBreakpoint(uint16_t seg, uint32_t off)
+ // Checks if breakpoint is valid and should stop execution
+ {
+@@ -828,6 +964,9 @@ bool CBreakpoint::CheckBreakpoint(uint16_t seg, uint32_t off)
+ 
+ 		if ((bp->GetType() == BKPNT_PHYSICAL) && bp->IsActive() &&
+ 		    (bp->GetLocation() == GetAddress(seg, off))) {
++			// A logging breakpoint logs and lets the program go on (unless it has STOP and its condition held)
++			if (bp->logBp && (!DEBUG_LogBreakpoint(bp) || !bp->logStop))
++				continue;
+ 			// Found
+ 			lastTriggered = bp;
+ 			if (bp->GetOnce()) {
+@@ -925,6 +1064,21 @@ void CBreakpoint::DeleteAll()
+ }
+ 
+ 
++bool CBreakpoint::DeleteLogBreakpoint(uint32_t id)
++{
++	for (auto i = BPoints.begin(); i != BPoints.end(); ++i) {
++		CBreakpoint* bp = *i;
++		if (bp->logBp && bp->logId == id) {
++			BPoints.erase(i);
++			bp->Activate(false);
++			if (lastTriggered == bp) lastTriggered = nullptr;
++			delete bp;
++			return true;
++		}
++	}
++	return false;
++}
++
+ bool CBreakpoint::DeleteByIndex(uint16_t index)
+ {
+ 	// Search matching breakpoint
+@@ -1035,7 +1189,10 @@ void CBreakpoint::ShowList(void)
+ 	std::list<CBreakpoint*>::iterator i;
+ 	for(i=BPoints.begin(); i != BPoints.end(); ++i) {
+ 		CBreakpoint* bp = (*i);
+-		if (bp->GetType()==BKPNT_PHYSICAL) {
++		if (bp->GetType()==BKPNT_PHYSICAL && bp->logBp) {
++			DEBUG_ShowMsg("%02X. BPLOG id=%u %04X:%04X hits=%u%s %s\n",nr,bp->logId,bp->GetSegment(),bp->GetOffset(),
++			              bp->logHits,bp->logStop ? " STOP" : "",bp->logSpec.c_str());
++		} else if (bp->GetType()==BKPNT_PHYSICAL) {
+ 			DEBUG_ShowMsg("%02X. BP %04X:%04X\n",nr,bp->GetSegment(),bp->GetOffset());
+ 		} else if (bp->GetType()==BKPNT_INTERRUPT) {
+ 			if (bp->GetValue()==BPINT_ALL) DEBUG_ShowMsg("%02X. BPINT %02X\n",nr,bp->GetIntNr());
+@@ -2811,6 +2968,73 @@ bool ParseCommand(char* str) {
+ 		return true;
+ 	}
+ 
++	if (command == "BPLOG") { // BPLOG seg:off [IFW=seg:off,value] [IF=expr,value] [M=[@]seg:off,len]... [STOP]
++		uint16_t seg = (uint16_t)GetHexValue(found,found);found++; // skip ":"
++		uint32_t ofs = GetHexValue(found,found);
++		CBreakpoint* bp = CBreakpoint::AddBreakpoint(seg,ofs,false);
++		bp->logBp = true;
++		bp->logId = bplog_next_id++;
++		std::istringstream in(found);
++		std::string t, spec;
++		while (in >> t) {
++			if (t == "STOP") bp->logStop = true;
++			else spec += (spec.empty() ? "" : " ") + t;
++		}
++		bp->logSpec = spec;
++		// Like BP: set it while stopped (in the program's own CPU mode, as the address is taken then); RUN arms it
++		DEBUG_ShowMsg("DEBUG: Set logging breakpoint id=%u at %04X:%04X%s %s\n",bp->logId,seg,ofs,
++		              bp->logStop ? " (stops)" : "",spec.c_str());
++		return true;
++	}
++
++	if (command == "BPLOGDEL") { // BPLOGDEL id: delete the logging breakpoint with that id
++		const uint32_t id = GetHexValue(found,found);
++		bool done = CBreakpoint::DeleteLogBreakpoint(id);
++		DEBUG_ShowMsg("DEBUG: Logging breakpoint deletion %s.\n",done ? "success" : "failure");
++		return done;
++	}
++
++	if (command == "BPLOGFILE") { // BPLOGFILE path: append logging breakpoint lines there; no path closes it
++		if (bplog_file) { fclose(bplog_file); bplog_file = nullptr; }
++		std::string path = trim(found);
++		if (path.empty()) { DEBUG_ShowMsg("DEBUG: Logging breakpoint file closed.\n"); return true; }
++		bplog_file = fopen(path.c_str(),"a");
++		DEBUG_ShowMsg("DEBUG: Logging breakpoint file %s %s.\n",path.c_str(),bplog_file ? "open" : "could not be opened");
++		return bplog_file != nullptr;
++	}
++
++	if (command == "SAVESTATE" || command == "LOADSTATE") { // SAVESTATE path / LOADSTATE path: save state to a file
++		extern bool use_save_file, noremark_save_state, force_load_state;
++		extern std::string savefilename;
++		std::string path = trim(found);
++		if (path.empty()) { DEBUG_ShowMsg("DEBUG: %s needs a file name.\n",command.c_str()); return false; }
++		const bool load = (command == "LOADSTATE");
++		if (load) {
++			FILE* f = fopen(path.c_str(),"rb");
++			if (!f) { DEBUG_ShowMsg("DEBUG: No state file %s.\n",path.c_str()); return false; }
++			fclose(f);
++		}
++		const bool old_use = use_save_file, old_noremark = noremark_save_state, old_force = force_load_state;
++		const std::string old_name = savefilename;
++		use_save_file = true;
++		savefilename = path;
++		noremark_save_state = true;  // no remark prompt
++		force_load_state = true;     // no version / program name prompt
++		bool ok = true;
++		try {
++			if (load) SaveState::instance().load(0);
++			else SaveState::instance().save(0);
++		} catch (...) {
++			ok = false;
++		}
++		use_save_file = old_use;
++		savefilename = old_name;
++		noremark_save_state = old_noremark;
++		force_load_state = old_force;
++		DEBUG_ShowMsg("DEBUG: State %s %s %s.\n",load ? "load from" : "save to",path.c_str(),ok ? "done" : "failed");
++		return ok;
++	}
++
+ #if C_HEAVY_DEBUG
+ 
+ 	if (command == "BPM") { // Add new breakpoint
+diff --git a/src/debug/debug_mcp.cpp b/src/debug/debug_mcp.cpp
+index 64eb329..a01dc63 100644
+--- a/src/debug/debug_mcp.cpp
++++ b/src/debug/debug_mcp.cpp
+@@ -712,3 +712,10 @@ bool DEBUG_MCP_IsCapturingOutput() { return false; }
+ void DEBUG_MCP_CaptureMessage(const char*) {}
+ 
+ #endif
++
++#if defined(C_DEBUG) && C_DEBUG
++// The debugger registers ControlServer_Poll as a timer tick handler: save states store tick handlers by their index
++// in pic.cpp's pic_state_timer_table, and one missing from the table came back as NULL after a load (crash at the
++// next tick). This entry puts it in the table.
++void *ControlServer_Poll_PIC_Timer = (void*)((uintptr_t)ControlServer_Poll);
++#endif
+diff --git a/src/dosbox.cpp b/src/dosbox.cpp
+index 622b80c..30f87b6 100644
+--- a/src/dosbox.cpp
++++ b/src/dosbox.cpp
+@@ -478,6 +478,7 @@ static Bitu Normal_Loop(void) {
+ 
+                 saved_allow = dosbox_allow_nonrecursive_page_fault;
+                 dosbox_allow_nonrecursive_page_fault = true;
++                if (GCC_UNLIKELY(cpudecoder == NULL)) { LOG_MSG("Normal loop: no CPU decoder"); E_Exit("Normal loop: no CPU decoder"); }
+                 ret = (*cpudecoder)();
+                 dosbox_allow_nonrecursive_page_fault = saved_allow;
+ 
+@@ -493,6 +494,7 @@ static Bitu Normal_Loop(void) {
+                     last_callback = (unsigned int)ret;
+ 
+                     dosbox_allow_nonrecursive_page_fault = false;
++                    if (GCC_UNLIKELY(CallBack_Handlers[ret] == NULL)) { LOG_MSG("Normal loop: no handler for callback %d at %04X:%08X",(int)ret,SegValue(cs),reg_eip); E_Exit("no callback handler"); }
+                     Bitu blah = (*CallBack_Handlers[ret])();
+                     dosbox_allow_nonrecursive_page_fault = saved_allow;
+ 
+diff --git a/src/hardware/pic.cpp b/src/hardware/pic.cpp
+index 90cd1ca..27054e1 100644
+--- a/src/hardware/pic.cpp
++++ b/src/hardware/pic.cpp
+@@ -1147,6 +1147,9 @@ extern void *KEYBOARD_TickHandler_PIC_Timer;			// Keyboard.cpp
+ extern void *KEYBOARD_TickHandler_PIC_Timer;			// Keyboard.cpp
+ //extern void *MIXER_Mix_NoSound_PIC_Timer;					// Mixer.cpp
+ extern void *MIXER_Mix_PIC_Timer;
++#if C_DEBUG
++extern void *ControlServer_Poll_PIC_Timer;				// debug_mcp.cpp
++#endif
+ 
+ //extern void *NE2000_Poller_PIC_Event;							// Ne2000.cpp
+ 
+@@ -1204,6 +1207,9 @@ const void *pic_state_timer_table[] = {
+ 	MIXER_Mix_PIC_Timer,
+ 
+ 	//NE2000_Poller_PIC_Event,
++#if C_DEBUG
++	ControlServer_Poll_PIC_Timer,	// last, so the indexes of the others stay as older states have them
++#endif
+ };
+ 
+ 

@@ -17,7 +17,7 @@ rotates in place) is copied onto the target every cycle as well, so the rounds c
 debugger `gunat DIST FRAMES NAME astern` does the same); the angle the target's nose had turned away from the
 player's since the last copy is logged every 20 cycles.
 
-    python -I tu20_hits.py SECONDS DS_OBJ [AHEAD_M] [HOLD_S] [--nofire] [--astern]   (DS_OBJ in hex, from objects.py)
+    python -I tu20_hits.py SECONDS DS_OBJ [AHEAD_M] [HOLD_S] [--nofire] [--astern] [--record] [--lock]   (DS_OBJ in hex, from objects.py)
 """
 import math
 import os
@@ -27,6 +27,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sc  # noqa: E402
+import lock_test as lock_lib  # noqa: E402
 
 PLANE_VT = 0x25F6
 IP = 0x0020
@@ -42,6 +43,10 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     fire = "--nofire" not in sys.argv
     astern = "--astern" in sys.argv
+    # --record: also break at the damage spread (ovr079) and print the target's damage record on each of its calls;
+    # --lock: on the first one, write the locked state the remake reached (lock_test.LOCKED_FULL) before it runs
+    lock = "--lock" in sys.argv
+    record = lock or "--record" in sys.argv
     drift = []
     secs = float(args[0])
     obj = int(args[1], 16)
@@ -52,6 +57,9 @@ def main():
     delta = sc.data_delta()
     ds = load + 0x6C4C
     stubs = {load + 0x6B45: "hit", load + 0x6B42: "kill"}
+    if record:
+        stubs[load + 0x6B25] = "dmg"  # ovr079 damage spread (stub image 6B250, entry 0 at +20h -> file A5290)
+    state = {"locked": False}
     midair = sc.mem("%X:%X" % (ds, MIDAIR), 1)[0]
     sc.ex("SM %X:%X 00" % (ds, MIDAIR))
     print("mid-air collisions byte was %d, now 0; target %04X vtable %04X; %s" % (
@@ -72,12 +80,60 @@ def main():
             return stubs[r[0]]
         return None
 
+    dmg_cs = load + 0x6B25
+
     def take_call(what):
         """Log the handler call the game is stopped at, run to its return point, re-arm. True if it is the
         target's kill."""
+        if what == "dmg":
+            handle_dmg()
+            arm()
+            return False, 0, 0
         ss, sp = sc.regs("SS ESP")
         st = sc.mem("%X:%X" % (ss, sp & 0xFFFF), 0x10)
         ret_ip, ret_cs, obj_off, obj_seg, a4, a6, a8 = struct.unpack_from("<HHHHHHI", st, 0)
+        return take_handler(what, st, ret_ip, ret_cs, obj_off, obj_seg, a4, a6, a8)
+
+    def handle_dmg():
+        """The damage spread call the game is stopped at (its stub entry): print / lock the target's record, run
+        to the call's return point. Leaves no breakpoint set."""
+        ss, sp = sc.regs("SS ESP")
+        st = sc.mem("%X:%X" % (ss, sp & 0xFFFF), 0x10)
+        ret_ip, ret_cs, obj_off, obj_seg, a4, a6, a8 = struct.unpack_from("<HHHHHHI", st, 0)
+        if True:
+            # far record (max[23] +0, dmg[23] +17h, zone[23] +2Eh, object +45h), then the damage word and the zone
+            rec = sc.mem("%X:%X" % (obj_seg, obj_off), 0x47)
+            mine = struct.unpack_from("<H", rec, 0x45)[0] == obj
+            if not mine:
+                print("dmg call (not the target): record %04X:%04X object %04X damage %d zone %d stack %s" % (
+                    obj_seg, obj_off, struct.unpack_from("<H", rec, 0x45)[0], a4, a6 & 0xFF, st.hex()), flush=True)
+            if mine:
+                if lock and not state["locked"]:
+                    for i in range(23):
+                        want = rec[i] if lock_lib.SLOTS[i] in lock_lib.LOCKED_FULL else 0
+                        sc.ex("SM %X:%X %02X" % (obj_seg, obj_off + 0x17 + i, want))
+                    state["locked"] = True
+                    print("record %04X:%04X written to the locked state" % (obj_seg, obj_off), flush=True)
+                    rec = sc.mem("%X:%X" % (obj_seg, obj_off), 0x47)
+                mx, dg = rec[0:23], rec[0x17:0x2E]
+                print("dmg call damage %d zone %d: record %04X:%04X damage %d/%d (%d%%) dmg %s" % (
+                    a4, a6 & 0xFF, obj_seg, obj_off, sum(dg), sum(mx), 100 * sum(dg) // max(1, sum(mx)),
+                    " ".join("%s=%d/%d" % (lock_lib.SLOTS[i], dg[i], mx[i]) for i in range(23) if mx[i])), flush=True)
+            sc.ex("BPDEL *")
+            sc.ex("BP %04X:%04X" % (ret_cs, ret_ip))
+            sc.ex("RUN")
+            t1 = time.time()
+            while time.time() - t1 < 10:
+                time.sleep(0.1)
+                r = sc.regs("CS EIP")
+                if r[0] == ret_cs and (r[1] & 0xFFFF) == ret_ip and r == sc.regs("CS EIP"):
+                    break
+            if mine:
+                dg = sc.mem("%X:%X" % (obj_seg, obj_off + 0x17), 23)
+                print("   after: damage %d" % sum(dg), flush=True)
+            sc.ex("BPDEL *")
+
+    def take_handler(what, st, ret_ip, ret_cs, obj_off, obj_seg, a4, a6, a8):
         vt = w(ds, a6)
         f = sc.frame_counter(delta)
         mine = a4 == obj
@@ -94,15 +150,28 @@ def main():
         print("%s frame %d hit object %04X partner %04X vtable %04X arg8 %08X %s%s%s" % (
             what, f, a4, a6, vt, a8, ZONES[zone] if what == "hit" and zone < len(ZONES) else "", rel,
             "  <- target" if mine else ""), flush=True)
-        sc.ex("BPDEL *")
-        sc.ex("BP %04X:%04X" % (ret_cs, ret_ip))
-        sc.ex("RUN")
+
+        def to_return():
+            sc.ex("BPDEL *")
+            sc.ex("BP %04X:%04X" % (ret_cs, ret_ip))
+            # the hit handler calls the damage spread on its way: keep its stub armed (--record)
+            if record:
+                sc.ex("BP %04X:%04X" % (dmg_cs, IP))
+            sc.ex("RUN")
+
+        to_return()
         t1 = time.time()
         while time.time() - t1 < 10:
             time.sleep(0.1)
             r = sc.regs("CS EIP")
-            if r[0] == ret_cs and (r[1] & 0xFFFF) == ret_ip and r == sc.regs("CS EIP"):
+            if r != sc.regs("CS EIP"):
+                continue
+            if r[0] == ret_cs and (r[1] & 0xFFFF) == ret_ip:
                 break
+            if record and r[0] == dmg_cs and (r[1] & 0xFFFF) == IP:
+                handle_dmg()
+                to_return()
+                t1 = time.time()
         arm()
         return mine, vt, zone
 

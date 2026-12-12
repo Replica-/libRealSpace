@@ -579,6 +579,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     23-slot table by list position, the original can lock an aircraft too: shoot a TU-20 there to check. Each hit
     also throws debris, so the locked run slows down tick by tick; `run_missions.ps1` caps MISN-5A at 2 game minutes
     for now (`-MissionMinutes`).
+    **Checked in the original (2026-12-13, `scripts/dosbox_x/lock5a.py`, from the save state misn5a_tu20).** The
+    original does NOT lock. Its TU-20 record (at B122:0004, above 640 KB: why `lock_test.py`'s conventional-memory
+    scan found nothing) has GOG's maxima, 134 in all: ENGINE 5, FUEL 5, RUDDER 5, ELEVATOR 10, AILERON 6, LWING 20,
+    RWING 20, LANDGEAR 1, FLAPS 6, BRAKES 5, HYDRLIC 10, GUN 5, RADAR 5, RADIO 2, PLAYER 5, HARDPT1-8 3 each. The
+    remake's TU-20 adds FLCS 5 and comes to 149. Control (TU-20 8B4C, untouched): down after 11 damage calls at
+    62/134 (46%). Lock (the same TU-20 from the same state, the remake's locked dmg[] written before its first damage
+    call): the calls still add (HYDRLIC 0 -> 10, HARDPT3 and HARDPT5 0 -> 3, 47 -> 63 of 134), and it goes down after
+    10 calls. So the remake's immortal TU-20 is a port difference, not GOG behaviour: next, compare the remake's
+    TU-20 system table (FLCS, the 149 total) and its zone -> system lists with GOG's record (the zone bytes at +2Eh)
+    and the 40% threshold.
 
 16. **MISN-3B compared in both games (2026-12-12, `MISN-3B.md`).** In the original the player's wingman (Miguel)
     slips back from his slot by 2-3% of the leader's speed, then engages the MiG leader at once; in the remake he held

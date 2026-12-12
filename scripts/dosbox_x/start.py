@@ -3,7 +3,8 @@
     python -I scripts/dosbox_x/bridge.py          (leave running; the debugger's link)
     python scripts/dosbox_x/start.py [MISN-1A]     (prints DOSBox-X's pid; flight starts ~20-30 s later)
 
-Then use sc.py / shot.py / stack.py / disasm.py in this folder. Stop it with Stop-Process -Id <pid> (only that
+Then use sc.py / shot.py / stack.py / disasm.py in this folder; states.py saves and loads whole-machine states by
+name, bplog.py sets breakpoints that log and keep running (both need the patched build, see EXE). Stop it with Stop-Process -Id <pid> (only that
 pid: other projects run their own DOSBox-X).
 
 Like scripts/run_original.ps1, it copies the small game files (not the CD image) to out/dosbox_x/game and patches
@@ -28,7 +29,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-EXE = r"D:\development\dosbox-x\app\bin\x64\Release\dosbox-x.exe"
+# The patched build (D:/development/dosbox-x-src, tag dosbox-x-v2026.12.01 plus save states and logging breakpoints
+# in src/debug/debug.cpp: SAVESTATE / LOADSTATE / BPLOG, see states.py and bplog.py) when it is there, else the
+# stock 2026.12.01 build. DBX_EXE picks another.
+PATCHED_EXE = r"D:\development\dosbox-x-src\bin\x64\Release\dosbox-x.exe"
+STOCK_EXE = r"D:\development\dosbox-x\app\bin\x64\Release\dosbox-x.exe"
+EXE = os.environ.get("DBX_EXE", PATCHED_EXE if os.path.exists(PATCHED_EXE) else STOCK_EXE)
 GAME_DIR = r"D:\Games\Strike Commander"
 # DBX_WORK / DBX_PORT (and DBX_CMD_PORT for bridge.py and sc.py) let a second instance run alongside the first
 # (normpath: a mount path with forward slashes made the game fail with "Runtime overlay error")
