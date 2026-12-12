@@ -1109,7 +1109,7 @@ void SCMissionActors::onAIRefresh(const AIRefreshEvent &event) {
         return;
     }
     if (this->isGroundVehicle() && this->object->alive) {
-        this->groundTick(1.0f / 25.0f); // SCMission::AI_REFRESH_INTERVAL
+        this->groundTick(SCAIBrain::TICK_DURATION);
         return;
     }
     if (this->profile == nullptr || !this->profile->ai.isAI) {

@@ -82,17 +82,23 @@ def main():
             o = sc.mem("%X:%X" % (ds, p), 0x60)
             vt = struct.unpack_from("<H", o, 0)[0]
             x, y, z = (v / 256.0 for v in struct.unpack_from("<iii", o, 0x12))
-            mv = ""
+            # the velocity the formation step reads from a leader (1911:1863: object +51h -> +8, int32 24.8 x3)
+            blk = struct.unpack_from("<H", o, 0x51)[0]
+            vel = struct.unpack_from("<iii", sc.mem("%X:%X" % (ds, blk), 0x14), 8) if blk else (0, 0, 0)
+            mv = "vel %.1f " % (math.sqrt(sum((v / 256.0) ** 2 for v in vel)))
             poff, pseg = struct.unpack_from("<HH", o, 0x55)
             if p != player and pseg and vt == 0x25F6:
                 pil = sc.mem("%X:%X" % (pseg, poff), 0x200)
                 moff, mseg = struct.unpack_from("<HH", pil, 0x0D)
                 if mseg or moff:
                     mvt = struct.unpack("<H", sc.mem("%X:%X" % (mseg, moff), 2))[0]
-                    mv = maneuver_watch.VTABLES.get(mvt, "vt %04X" % mvt)
+                    mv += maneuver_watch.VTABLES.get(mvt, "vt %04X" % mvt)
                 else:
-                    mv = "none"
+                    mv += "none"
+                mv += " lead %04X" % struct.unpack_from("<H", pil, 0x132)[0]
                 mv += " air %04X" % struct.unpack_from("<H", pil, 0x1F2)[0]
+                # formation flag (+162h, 1911:21e3), follow state (+136h), engaged sub-state (+14Dh), reaction (+1EAh)
+                mv += " form %d st %d sub %d react %d" % (pil[0x162], pil[0x136], pil[0x14D], pil[0x1EA])
             rows.append((p, n, vt, x, y, z, mv))
         sc.ex("RUN")
         pp = [r for r in rows if r[0] == player]

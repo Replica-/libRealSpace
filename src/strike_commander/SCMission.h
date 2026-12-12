@@ -43,9 +43,9 @@ protected:
     uint32_t tick_counter{0};
     
     float ai_refresh_accumulator{0.0f};
-    static constexpr float AI_REFRESH_INTERVAL = 1.0f / 25.0f;
+    static constexpr float AI_REFRESH_INTERVAL = 10.0f / 256.0f;  // one think per simulation tick (GameTimer::SIM_DT)
     float music_accumulator{0.0f};
-    static constexpr float MUSIC_UPDATE_INTERVAL = 16.0f / 25.0f;
+    static constexpr float MUSIC_UPDATE_INTERVAL = 16.0f * 10.0f / 256.0f;  // 16 frames
     bool music_combat_happened{false};
     uint8_t music_enemy_flags{0};
     int music_resume_tune{-1};
@@ -254,7 +254,9 @@ public:
     };
     std::vector<AIEjection> ai_ejections;
     void spawnEjection(Vector3D position, Vector3D velocity, Vector3D up);
-    void updateEjections(int tps, bool render);
+    void updateEjections(float tps, bool render);
+    // draws the debris, seats and chutes as they are (stepped by updateEjections in the simulation tick)
+    void renderEjections();
     // sub_3844F: throw count pieces picked at random from model's DEBR table around position, each with
     // 0.6 x velocity (0x99 / 256) plus its entry's base velocity and spreads; simulated and drawn with the ejections
     std::vector<SCSimulatedObject *> debris;
@@ -287,7 +289,7 @@ public:
     void setExitCode(uint8_t code, const char *reason);
     void takeTeamWeaponsFromStock(bool take_from_stock);
     MissionReport buildReport(const std::string &report_name);
-    uint32_t tps{0};
+    float tps{0.0f};
     float scene_wait_timer{0.0f};
     int32_t difficulty{0};
 };

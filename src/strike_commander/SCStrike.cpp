@@ -470,6 +470,17 @@ void SCStrike::autopilotCompute() {
     if (exit_heading >= 0.0f) {
         // a compass heading: remake azimuth = 180 - compass (z points south)
         this->autopilot_target_azimuth = 180.0f - exit_heading;
+        this->player_plane->frame_nose_scale = 1.0f;
+    } else {
+        // sub_49242 turns the aircraft to the jump direction: z cleared, then normalized with the approximate length
+        // (sub_5593A), which leaves the nose row short by that length's error; the span row is built normalized.
+        // Seen live in MISN-3B: (68, 232, 0)/256 = 0.944, where this gives (67, 232). Kept until the stick moves.
+        int64_t v[3] = {(int64_t) lroundf((destination3.x - jump_start.x) * 256.0f),
+                        (int64_t) lroundf(-(destination3.z - jump_start.z) * 256.0f), 0};
+        originalNormalize(v);
+        float scale = sqrtf((float) (v[0] * v[0] + v[1] * v[1])) / 256.0f;
+        this->player_plane->frame_nose_scale = scale > 0.0f ? scale : 1.0f;
+        printf("AUTOPILOT frame nose (%lld, %lld)/256, length %.4f\n", (long long) v[0], (long long) v[1], scale);
     }
     // sub_79DA0 after the jump (GOG a64b:091d, last argument 1, which doubles both offsets): A = right * 200 m,
     // B = forward * -100 m, from the leader's matrix once sub_3E469 has turned it to the exit heading. The heading
@@ -1347,7 +1358,7 @@ void SCStrike::updateEngineSound() {
             stop();
             cur = -1;
         }
-        this->engine_sound_time += 1.0f / (float) (std::max)(1, (int) this->player_plane->tps);
+        this->engine_sound_time += GameTimer::getInstance().getFrameDeltaTime();
     }
     int next = -1;
     if (this->player_plane == this->engine_last_plane) {
@@ -2326,7 +2337,7 @@ void SCStrike::updateTimeBurstKeys() {
 //   burst ends when it runs out, and the window dword_72A65 counts down; once it is negative the pause is set to
 //   4Ch / 256 = 0.297 s, so a held Tab bursts for 5 s, stops for 0.3 s and starts again.
 void SCStrike::updateTimeBurstFrame() {
-    float dt = 1.0f / (float) (std::max)(1, (int) this->player_plane->tps);
+    float dt = GameTimer::getInstance().getDeltaTime();
     if (this->burst_pause >= 0.0f) {
         this->burst_pause -= dt;
     }
@@ -2800,6 +2811,9 @@ SCMission *SCStrike::createMission(char const *missionName) {
     return new SCMission(missionName, &object_cache);
 }
 void SCStrike::setMission(char const *missionName) {
+    // the old mission's aircraft and objects go: nothing of theirs is interpolated or put back
+    this->render_interp.reset();
+    GameTimer::getInstance().resetSimClock();
     if (this->current_mission != nullptr) {
         this->current_mission->cleanup();
         delete this->current_mission;
@@ -3145,9 +3159,14 @@ void SCStrike::updateTouchdownSound() {
 }
 
 void SCStrike::runFrame(void) {
+    // the previous frame drew the interpolated state: everything below reads and steps the exact one
+    this->render_interp.restore();
+    // the simulation ticks due this frame (fixed 10/256 s each, GameTimer::SIM_DT)
+    const int sim_ticks = GameTimer::getInstance().takeSimTicks();
     if (this->restart_pending) {
         // exit 6: the mission is loaded again and flown from the start (raw 0x5792c -> 0x57807)
         this->restart_pending = false;
+        this->render_interp.reset();
         for (auto obj : this->simulated_objects) {
             delete obj;
         }
@@ -3215,7 +3234,7 @@ void SCStrike::runFrame(void) {
         !this->player_plane->crached && !this->player_plane->ejected && this->targetSearchMode(nullptr) != 0) {
         this->findTarget(1);
     }
-    this->updateWeaponCamera(1.0f / (float) (std::max)(1, (int) this->player_plane->tps));
+    this->updateWeaponCamera(GameTimer::getInstance().getFrameDeltaTime());
     this->ccrpUpdate();
     // loc_1CFA7: with no current target the air radar leaves single-target track (+1Bh = 0)
     if (this->cockpit->radar_mode == RadarMode::ASST && (this->target == nullptr || this->target->plane == nullptr)) {
@@ -3229,6 +3248,11 @@ void SCStrike::runFrame(void) {
     Renderer.setLight(&this->light);
     this->cockpit->paused = this->pause_simu;
     if (!this->pause_simu && this->camera_mode!=View::AUTO_PILOT) {
+    // one pass per simulation tick (STRIKE.EXE: one per drawn frame, at most 25.6 a second); the frame's drawing
+    // below shows the state interpolated between the last two ticks
+    for (int tick = 0; tick < sim_ticks; tick++) {
+        GameTimer::SimScope sim_scope;
+        this->render_interp.beginTick(this->player_plane, this->current_mission, this->simulated_objects);
         this->mfd_timeout--;
         this->updateTimeBurstKeys();
         // loc_4FFAE: a hit on the player (byte_6E4CF) drops time compression back to 1x and ends a Time Burst,
@@ -3349,16 +3373,21 @@ void SCStrike::runFrame(void) {
         }
         this->current_mission->frame_steps = sim_steps;
         for (int step = 0; step < sim_steps; step++) {
-        if (step > 0) {
-            this->current_mission->updateEjections(this->player_plane->tps, false);
-            for (auto objs: this->simulated_objects) {
-                if (objs->alive) {
-                    objs->Simulate(this->player_plane->tps);
-                }
+        // the ejection seats, chutes, debris and the SCStrike-owned objects step with everything else (the drawing
+        // only draws them now)
+        this->current_mission->updateEjections(GameTimer::SIM_HZ, false);
+        for (auto objs: this->simulated_objects) {
+            if (objs->alive) {
+                objs->Simulate(GameTimer::SIM_HZ);
             }
         }
         this->player_plane->Simulate();
-        this->updateGEffects(1.0f / (float) (std::max)(1, (int) this->player_plane->tps));
+        // the player's mission object follows the exact position each tick (the drawing sets it again from the
+        // interpolated one, which restore() does not undo)
+        if (this->player_plane->object != nullptr) {
+            this->player_plane->object->position = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        }
+        this->updateGEffects(GameTimer::SIM_DT);
         this->updateNavPoint();
         this->current_mission->update();
         if (this->current_mission->player_hit && (this->time_compression > 1 || this->time_burst)) {
@@ -3384,6 +3413,16 @@ void SCStrike::runFrame(void) {
             return;
         }
         }
+    }
+    }
+    // from here on the frame is drawn: the state shown is the blend between the last two ticks (restored at the
+    // start of the next frame)
+    if (this->pause_simu || this->camera_mode == View::AUTO_PILOT) {
+        // nothing steps (paused, or the autopilot's jump moves everything at once): the exact state
+        this->render_interp.reset();
+    } else {
+        this->render_interp.apply(this->player_plane, this->current_mission, this->simulated_objects,
+                                  GameTimer::getInstance().simAlpha());
     }
     // projection of this frame: the cockpit views take their FOV and centre from CKPT INFO, the director's cameras
     // (CHASE/TARGET/ROTA/COMP) their file FOV, centred (their CAMR viewport is the whole 320x200 screen); other
@@ -3824,11 +3863,10 @@ void SCStrike::runFrame(void) {
         this->player_plane->RenderSimulatedObject();
         for (auto objs: this->simulated_objects) {
             if (objs->alive) {
-                objs->Simulate(this->player_plane->tps);
                 objs->Render();
             }
         }
-        this->current_mission->updateEjections(this->player_plane->tps, true);
+        this->current_mission->renderEjections();
         switch (this->camera_mode) {
         case View::CAM_DIRECTOR:
         case View::MISSILE_CAM:

@@ -62,6 +62,7 @@
 #include "SCCockpit.h"
 #include "SCVirtualCockpit.h"
 #include "SCJetVirtualCockpit.h"
+#include "SCRenderInterp.h"
 #include "SCStrike.h"
 #include "SCObjectViewer.h"
 #include "SCDogFightMenu.h"

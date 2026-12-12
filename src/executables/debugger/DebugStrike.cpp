@@ -3858,7 +3858,7 @@ void DebugStrike::renderMenu() {
     }
     if (show_camera) {
         ImGui::Begin("Camera", &show_camera);
-        ImGui::Text("Tps %d", this->player_plane->tps);
+        ImGui::Text("Tps %.1f", this->player_plane->tps);
         ImGui::Text("Camera mode %d", this->camera_mode);
         ImGui::Text("Position [%.3f,%.3f,%.3f]", this->camera_pos.x, this->camera_pos.y, this->camera_pos.z);
         ImGui::Text("Pilot lookat [%d,%d]", this->pilote_lookat.x, this->pilote_lookat.y);

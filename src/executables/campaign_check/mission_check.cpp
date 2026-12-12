@@ -33,6 +33,7 @@ namespace {
 
 class FixedTimer : public Timer {
 public:
+    FixedTimer() { m_fixedDeltaTime = GameTimer::SIM_DT; }
     void update() override {
         m_deltaTime = m_fixedDeltaTime;
         m_totalTime += m_fixedDeltaTime;
@@ -45,7 +46,9 @@ public:
     float getFixedDeltaTime() const override { return m_fixedDeltaTime; }
 };
 
-constexpr int TICKS_PER_SECOND = 30;
+// the simulation tick of the game (GameTimer::SIM_DT = 10/256 s, 25.6 a second)
+constexpr float TICKS_PER_SECOND = GameTimer::SIM_HZ;
+constexpr int ticks(float seconds) { return (int) (seconds * TICKS_PER_SECOND + 0.5f); }
 constexpr float KILL_RANGE = 20000.0f;
 constexpr float SAFE_ALTITUDE = 1500.0f;
 
@@ -429,11 +432,11 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
     int player_shot_down = 0;
 
     const int max_ticks = (int)(max_minutes * 60.0f * TICKS_PER_SECOND);
-    const int dwell_ticks = 60 * TICKS_PER_SECOND;
+    const int dwell_ticks = ticks(60);
     size_t next_waypoint = 0;
     size_t next_area = 0;
     int tick = 0;
-    int next_jump = 20 * TICKS_PER_SECOND; // let the take-off and opening scripts run first
+    int next_jump = ticks(20); // let the take-off and opening scripts run first
     bool holding = false;
     int land_at = -1;
     std::string end_reason = "time limit";
@@ -489,7 +492,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 std::printf("LANDING TEST: overlay box x %d..%d z %d..%d\n", o.lx, o.hx, o.ly, o.hy);
             }
         }
-        for (int t = 0; t < 6 * TICKS_PER_SECOND; t++) {
+        for (int t = 0; t < ticks(6); t++) {
             GameTimer::getInstance().update();
             plane->Simulate();
             if (t % 3 == 0) {
@@ -516,7 +519,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
     float fuel_start = 0.0f;
     for (; tick < max_ticks; tick++) {
         GameTimer::getInstance().update();
-        if (fuel_speed <= 1.0f && tick % TICKS_PER_SECOND == 0 && plane->worldVelocity().Length() > 50.0f) {
+        if (fuel_speed <= 1.0f && tick % ticks(1) == 0 && plane->worldVelocity().Length() > 50.0f) {
             if (auto *jp = dynamic_cast<SCJetpPlane *>(plane)) {
                 fuel_speed = plane->worldVelocity().Length();
                 fuel_burn = jp->fuelBurnPerSecond();
@@ -525,14 +528,14 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
         }
 
         // Ground vehicles driving to a point (GRND FLY_TO_WP orders): one line per vehicle per minute while it moves.
-        if (tick % (TICKS_PER_SECOND * 60) == 0) {
+        if (tick % ticks(60) == 0) {
             for (auto *a : mission->actors) {
                 if (a->isGroundVehicle() && !a->is_destroyed &&
                     (a->ground_driving || a->ground_velocity.x != 0.0f || a->ground_velocity.z != 0.0f)) {
                     float dx = a->ground_point.x - a->object->position.x;
                     float dz = a->ground_point.z - a->object->position.z;
                     std::printf("CHECK: minute %.1f, vehicle %s#%d %s at (%.0f, %.0f) speed %.1f, %.0f from its point\n",
-                                tick / 1800.0f, a->actor_name.c_str(), a->actor_id,
+                                tick / (60.0f * TICKS_PER_SECOND), a->actor_name.c_str(), a->actor_id,
                                 a->ground_driving ? "driving" : "braking", a->object->position.x,
                                 a->object->position.z,
                                 sqrtf(a->ground_velocity.x * a->ground_velocity.x +
@@ -543,10 +546,10 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
         }
         // SC_TRACK=NAME: the named actors' positions every 15 s of simulation (compared with the original's hold_track.py)
         static const char *track_name = std::getenv("SC_TRACK");
-        if (track_name != nullptr && tick % (TICKS_PER_SECOND * 15) == 0) {
+        if (track_name != nullptr && tick % ticks(15) == 0) {
             for (auto *a : mission->actors) {
                 if (a->actor_name == track_name && a->object != nullptr) {
-                    std::printf("TRACK: minute %.2f %s#%d (%.0f, %.0f, %.0f) active %d alive %d\n", tick / 1800.0f,
+                    std::printf("TRACK: minute %.2f %s#%d (%.0f, %.0f, %.0f) active %d alive %d\n", tick / (60.0f * TICKS_PER_SECOND),
                                 a->actor_name.c_str(), a->actor_id, a->object->position.x, a->object->position.y,
                                 a->object->position.z, a->is_active ? 1 : 0, a->object->alive ? 1 : 0);
                 }
@@ -556,13 +559,13 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
         // how lethal the enemy is) and the plane is repaired.
         if (mission->player_saved_from_kill > 0) {
             player_shot_down += mission->player_saved_from_kill;
-            std::printf("CHECK: minute %.1f, player would have been shot down (by %s)\n", tick / 1800.0f,
+            std::printf("CHECK: minute %.1f, player would have been shot down (by %s)\n", tick / (60.0f * TICKS_PER_SECOND),
                         player->last_hit_by != nullptr ? player->last_hit_by->actor_name.c_str() : "?");
             mission->player_saved_from_kill = 0;
         }
         if (!player->object->alive) {
             player_shot_down++;
-            std::printf("CHECK: minute %.1f, player would have been shot down (by %s)\n", tick / 1800.0f,
+            std::printf("CHECK: minute %.1f, player would have been shot down (by %s)\n", tick / (60.0f * TICKS_PER_SECOND),
                         player->last_hit_by != nullptr ? player->last_hit_by->actor_name.c_str() : "?");
             for (auto &sys : player->object->entity->sysm) {
                 for (auto &sub : sys.second) {
@@ -571,7 +574,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
             }
         }
         if (std::getenv("SC_HOLD_NAV") != nullptr && player->health <= max_player_health - 1) {
-            std::printf("HIT: minute %.2f by %s damage %.0f\n", tick / 1800.0f,
+            std::printf("HIT: minute %.2f by %s damage %.0f\n", tick / (60.0f * TICKS_PER_SECOND),
                         player->last_hit_by != nullptr ? player->last_hit_by->actor_name.c_str() : "?",
                         max_player_health - player->health);
         }
@@ -596,7 +599,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                     if (const char *at = std::getenv("SC_HOLD_AT")) {
                         std::sscanf(at, "%f,%f,%f", &hold_point.x, &hold_point.y, &hold_point.z);
                     }
-                    std::printf("CHECK: minute %.1f, holding at nav point %d (%.0f, %.0f, %.0f)\n", tick / 1800.0f,
+                    std::printf("CHECK: minute %.1f, holding at nav point %d (%.0f, %.0f, %.0f)\n", tick / (60.0f * TICKS_PER_SECOND),
                                 hold_nav, hold_point.x, hold_point.y, hold_point.z);
                 }
             }
@@ -661,7 +664,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                     for (auto &ch : objective) {
                         if (ch == '\n' || ch == '\r') ch = ' ';
                     }
-                    std::printf("CHECK: minute %.1f, nav point %zu/%zu \"%s\"\n", tick / 1800.0f, next_waypoint + 1,
+                    std::printf("CHECK: minute %.1f, nav point %zu/%zu \"%s\"\n", tick / (60.0f * TICKS_PER_SECOND), next_waypoint + 1,
                                 mission->waypoints.size(), objective.c_str());
                     if (objective == "landing") {
                         landing = have_touchdown ? touchdown : wp->spot->position;
@@ -675,7 +678,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 // briefing tells the player where to look).
                 AREA *area = mission->mission->mission_data.areas[next_area];
                 if (area != nullptr) {
-                    std::printf("CHECK: minute %.1f, visiting area %zu \"%s\"\n", tick / 1800.0f, next_area,
+                    std::printf("CHECK: minute %.1f, visiting area %zu \"%s\"\n", tick / (60.0f * TICKS_PER_SECOND), next_area,
                                 area->AreaName);
                     placePlane(mission, plane, area->position.x, area->position.y, area->position.z);
                 }
@@ -688,30 +691,30 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 // the formation wingmen chase a leader that jumped 4-5 km back each time, low over the field.
                 if (!holding) {
                     std::printf("CHECK: minute %.1f, all nav points visited, holding over the landing spot\n",
-                                tick / 1800.0f);
+                                tick / (60.0f * TICKS_PER_SECOND));
                     holding = true;
                     placePlane(mission, plane, landing.x, landing.y, landing.z);
                 }
-                next_jump = tick + 20 * TICKS_PER_SECOND;
+                next_jump = tick + ticks(20);
             }
         }
 
-        if (land_at < 0 && tick % (10 * TICKS_PER_SECOND) == 0 && tick > 0) {
+        if (land_at < 0 && tick % ticks(10) == 0 && tick > 0) {
             int peek = peekSuccess();
             if (peek > 0 && success_seen_at < 0) {
                 success_seen_at = tick;
-                std::printf("CHECK: minute %.1f, the mission would now report success\n", tick / 1800.0f);
+                std::printf("CHECK: minute %.1f, the mission would now report success\n", tick / (60.0f * TICKS_PER_SECOND));
             }
             bool all_points = next_waypoint >= mission->waypoints.size() &&
                               next_area >= mission->mission->mission_data.areas.size();
             if (success_seen_at >= 0 && all_points) {
-                land_at = tick + 5 * TICKS_PER_SECOND;
+                land_at = tick + ticks(5);
                 placePlane(mission, plane, landing.x, landing.y, landing.z);
             }
         }
         // the automatic landing needs a few minutes (approach, glide path, roll-out)
-        if (land_at < 0 && tick >= max_ticks - (g_autoland ? 240 : 30) * TICKS_PER_SECOND) {
-            land_at = tick + 5 * TICKS_PER_SECOND;
+        if (land_at < 0 && tick >= max_ticks - ticks(g_autoland ? 240.0f : 30.0f)) {
+            land_at = tick + ticks(5);
             placePlane(mission, plane, landing.x, landing.y, landing.z);
         }
         // --autoland: instead of setting the plane down, run the game's automatic landing on the landing nav point
@@ -726,9 +729,9 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
             }
         }
 
-        if (mission->player_autoland != nullptr && tick % (10 * TICKS_PER_SECOND) == 0) {
+        if (mission->player_autoland != nullptr && tick % ticks(10) == 0) {
             std::printf("AUTOLAND: minute %.1f pos %.0f %.0f %.0f ground %.0f speed %.0f on_ground %d landed %d\n",
-                        tick / 1800.0f, plane->x, plane->y, plane->z, mission->area->getY(plane->x, plane->z),
+                        tick / (60.0f * TICKS_PER_SECOND), plane->x, plane->y, plane->z, mission->area->getY(plane->x, plane->z),
                         plane->worldVelocity().Length(), (int) plane->on_ground, (int) plane->landed);
         }
         if (land_at < 0 && next_waypoint > 0 && mission->player_autoland == nullptr) {
@@ -795,7 +798,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 if (!e->object->alive) {
                     if (air) kills_air++;
                     else kills_ground++;
-                    std::printf("CHECK: minute %.1f, destroyed %s %s\n", tick / 1800.0f, air ? "aircraft" : "ground",
+                    std::printf("CHECK: minute %.1f, destroyed %s %s\n", tick / (60.0f * TICKS_PER_SECOND), air ? "aircraft" : "ground",
                                 e->actor_name.c_str());
                 }
             }
@@ -834,7 +837,7 @@ int runMissionCheck(const std::string &mission_file, float max_minutes, bool dum
                 "air_kills=%d/%d ground_kills=%d/%d air_left=%d ground_left=%d friendlies_lost=%d navpoints=%zu "
                 "dry_run=%s stat2=%d player_shot_down=%d\n",
                 name.c_str(), g_strike_neutral ? "neutral" : (strike ? "strike" : "air"), success ? "WON" : "NOT_WON", report.results[0],
-                (int)static_cast<uint16_t>(report.results[1]), report.exit_code, end_reason.c_str(), tick / 1800.0f, kills_air, enemy_planes,
+                (int)static_cast<uint16_t>(report.results[1]), report.exit_code, end_reason.c_str(), tick / (60.0f * TICKS_PER_SECOND), kills_air, enemy_planes,
                 kills_ground, enemy_ground, air_left, ground_left, friendly_lost, mission->waypoints.size(),
                 result_progs.empty() ? "none" : (result_progs_pure ? "yes" : "impure"), (int)report.results[2], player_shot_down);
     if (fuel_speed > 1.0f) {

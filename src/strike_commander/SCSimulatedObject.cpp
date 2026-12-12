@@ -287,7 +287,7 @@ Vector3D SCSimulatedObject::stepMissFixed(Vector3D velocity, Vector3D &nose, Vec
     return fromOriginal88(this->miss_velocity);
 }
 
-std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
+std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(float tps) {
     this->tps = tps;
     float deltaTime = 1.0f / (float)tps;
     Vector3D position = {this->x, this->y, this->z};
@@ -403,7 +403,7 @@ std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(int tps) {
     level_up = level_right.CrossProduct(&nose);
     this->missile_roll = atan2f(up.DotProduct(&level_right), up.DotProduct(&level_up));
 
-    if (!this->is_simulated && this->run_iterations % tps == 0) {
+    if (!this->is_simulated && this->run_iterations % (std::max)(1, (int) lroundf(tps)) == 0) {
         if (this->run_iterations == 0) {
             printf("MISSILE %s fuse=%d exte=%.1f life=%d\n", this->obj->name.c_str(), (int)this->obj->missile_fuse_radius,
                    this->obj->exte_radius, (int)this->obj->missile_flight_time);
@@ -540,7 +540,7 @@ bool SCSimulatedObject::contactWith(SCMissionActors *entity, const Vector3D &p0,
     return (r0 + move * s).Length() < reach;
 }
 
-void SCSimulatedObject::Simulate(int tps) {
+void SCSimulatedObject::Simulate(float tps) {
     if (!this->alive) {
         return;
     }
@@ -758,7 +758,7 @@ void SCSimulatedObject::Simulate(int tps) {
         }
     }
 }
-std::tuple<Vector3D, Vector3D> GunSimulatedObject::ComputeTrajectory(int tps) {
+std::tuple<Vector3D, Vector3D> GunSimulatedObject::ComputeTrajectory(float tps) {
     float deltaTime = 1.0f / static_cast<float>(tps);
     Vector3D position = { this->x, this->y, this->z };
     Vector3D velocity = { this->vx, this->vy, this->vz };
@@ -883,7 +883,7 @@ std::tuple<Vector3D, Vector3D> GunSimulatedObject::ComputeTrajectory(int tps) {
     this->run_iterations++;
     return { position, velocity };
 }
-std::tuple<Vector3D, Vector3D> GunSimulatedObject::ComputeTrajectoryUntilGround(int tps) {
+std::tuple<Vector3D, Vector3D> GunSimulatedObject::ComputeTrajectoryUntilGround(float tps) {
 
     Vector3D position{0,0,0};
     Vector3D velocity{0,0,0};
@@ -1342,7 +1342,7 @@ bool GunSimulatedObject::CheckGunHit(SCMissionActors *entity) {
     return true;
 }
 
-void GunSimulatedObject::Simulate(int tps) {
+void GunSimulatedObject::Simulate(float tps) {
     if (!this->alive) {
         return;
     }
@@ -1553,7 +1553,7 @@ void GunSimulatedObject::Render() {
     }
 }
 
-void DumbSimulatedObject::Simulate(int tps) {
+void DumbSimulatedObject::Simulate(float tps) {
     Vector3D gravity_force = { 0.0f, -this->weight * GRAVITY, 0.0f };
     Vector3D acceleration = gravity_force * (1.0f / this->weight);
     Vector3D position = {
@@ -1595,7 +1595,7 @@ void DumbSimulatedObject::Render() {
     );
 }
 
-void AgravSimulatedObject::Simulate(int tps) {
+void AgravSimulatedObject::Simulate(float tps) {
     this->tps = tps;
     float deltaTime = 1.0f / (float)tps;
     if (!this->airdens.isLoaded()) {
@@ -1630,7 +1630,7 @@ void AgravSimulatedObject::Simulate(int tps) {
     }
 }
 
-void DebrisSimulatedObject::Simulate(int tps) {
+void DebrisSimulatedObject::Simulate(float tps) {
     AgravSimulatedObject::Simulate(tps);
     if (this->alive && this->mission != nullptr && this->mission->area != nullptr &&
         this->y <= this->mission->area->getY(this->x, this->z)) {
@@ -1676,7 +1676,7 @@ int AgravSimulatedObject::seekerSignature(int aspec) {
     return (int)(this->obj->radar_signature->unknown1 * this->lifetime_left / this->obj->decoy_lifetime);
 }
 
-std::tuple<Vector3D, Vector3D> GuidedBombSimulatedObject::ComputeTrajectory(int tps) {
+std::tuple<Vector3D, Vector3D> GuidedBombSimulatedObject::ComputeTrajectory(float tps) {
     this->tps = tps;
     float deltaTime = 1.0f / (float)tps;
     Vector3D position = {this->x, this->y, this->z};
@@ -1759,7 +1759,7 @@ std::tuple<Vector3D, Vector3D> GuidedBombSimulatedObject::ComputeTrajectory(int 
 // arming timer (DATA byte +5Fh, started at release by sub_9FD1C) has run out, strikes what its EXTE sphere touches
 // and, like any weapon, dies on contact; the terrain pass (sub_44BD5) needs no arming. Either way its explosion
 // object (EXPL) is the blast.
-void GuidedBombSimulatedObject::Simulate(int tps) {
+void GuidedBombSimulatedObject::Simulate(float tps) {
     if (!this->alive) {
         return;
     }
@@ -1862,7 +1862,7 @@ void AgmSimulatedObject::explode(Vector3D position) {
 // MissileBody_GuidanceTick_42A4E : poursuite avec anticipation (MissileBody_SteerToTarget_42738), propulsion jusqu'à la
 // vitesse maximale (MissileBody_BoostPhase_42632) puis croisière dans l'axe du nez (MissileBody_SetCruiseVelocity_42A1B),
 // vol balistique sans cible.
-std::tuple<Vector3D, Vector3D> AgmSimulatedObject::ComputeTrajectory(int tps) {
+std::tuple<Vector3D, Vector3D> AgmSimulatedObject::ComputeTrajectory(float tps) {
     this->tps = tps;
     float deltaTime = 1.0f / (float)tps;
     Vector3D position = {
@@ -1978,7 +1978,7 @@ std::tuple<Vector3D, Vector3D> AgmSimulatedObject::ComputeTrajectory(int tps) {
     level_up = level_right.CrossProduct(&nose);
     this->missile_roll = atan2f(up.DotProduct(&level_right), up.DotProduct(&level_up));
 
-    if (this->run_iterations % tps == 0 && this->target != nullptr) {
+    if (this->run_iterations % (std::max)(1, (int) lroundf(tps)) == 0 && this->target != nullptr) {
         Vector3D delta = this->target->object->position - position;
         printf("AGM %s t=%.1fs vitesse %.1f m/s %s cible %s à %.0f m, %.1f° du nez\n", this->obj->name.c_str(),
                (float)this->run_iterations / (float)tps, velocity.Length(), this->no_thrust ? "croisière" : "propulsion",
@@ -1993,7 +1993,7 @@ std::tuple<Vector3D, Vector3D> AgmSimulatedObject::ComputeTrajectory(int tps) {
 // Missile_UpdateSeekerAndFuse_42458 : durée de vol, chercheur une image sur 5 (aspect 5 : cible gardée à target_range
 // au plus et dans le cône tracking_cone du nez), touché ; traînée allumée pendant tout le vol
 // (SmokeTrail_EnableIfModelHasSmok_3D566 au lancement).
-void AgmSimulatedObject::Simulate(int tps) {
+void AgmSimulatedObject::Simulate(float tps) {
     if (!this->alive) {
         return;
     }
@@ -2226,7 +2226,7 @@ bool EjectionSeatSimulatedObject::readyForChute() {
     return this->y - ground < this->chute_ceiling;
 }
 
-void EjectionSeatSimulatedObject::Simulate(int tps) {
+void EjectionSeatSimulatedObject::Simulate(float tps) {
     if (tps <= 0) {
         return;
     }
@@ -2293,7 +2293,7 @@ EjectedPilotSimulatedObject::~EjectedPilotSimulatedObject() {
     }
 }
 
-void EjectedPilotSimulatedObject::Simulate(int tps) {
+void EjectedPilotSimulatedObject::Simulate(float tps) {
     if (tps <= 0) {
         return;
     }
@@ -2417,10 +2417,10 @@ void EjectedPilotSimulatedObject::stabilise(const Vector3D &velocity, float rho,
     this->canopy_nose = f;
     this->canopy_up = u;
     this->run_iterations++;
-    if (this->tps > 0 && this->run_iterations % this->tps == 0) {
+    if (this->tps > 0 && this->run_iterations % (std::max)(1, (int) lroundf(this->tps)) == 0) {
         Vector3D down = {0.0f, -1.0f, 0.0f};
         printf("CANOPY t=%ds C=%.2f k=%.2f nose %.1f deg off vertical, flow %.1f deg off vertical, rates %.1f %.1f\n",
-               this->run_iterations / this->tps, C, k, f.AngleBetween(down), speed > 0.0f ? v.AngleBetween(down) : 0.0f,
+               (int) (this->run_iterations / this->tps), C, k, f.AngleBetween(down), speed > 0.0f ? v.AngleBetween(down) : 0.0f,
                this->stbl_rate1, this->stbl_rate2);
     }
 }

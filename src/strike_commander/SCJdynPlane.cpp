@@ -98,7 +98,7 @@ void SCJdynPlane::Simulate() {
     if (ftps < 1.0f) {
         ftps = 1.0f;
     }
-    this->tps = (uint32_t)(ftps + 0.5f);
+    this->tps = ftps;
     if (this->chaff_timer > 0) {
         this->chaff_timer -= dt;
     }

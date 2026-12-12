@@ -35,6 +35,9 @@ GAME_DIR = r"D:\Games\Strike Commander"
 WORK = os.path.normpath(os.environ.get("DBX_WORK", os.path.join(REPO, "out", "dosbox_x")))
 GAME = os.path.join(WORK, "game")
 PORT = int(os.environ.get("DBX_PORT", "5575"))
+# DBX_CYCLES: CPU speed. At 25000 (the default) the original flies at ~25.6 frames a second, the frame step DS:322F
+# = 10/256 s that the remake's fixed simulation tick copies; lower values give fewer, longer frames (18000: 16-21).
+CYCLES = int(os.environ.get("DBX_CYCLES", "25000"))
 
 SKIP_EXT = {".pdf", ".ico", ".lnk", ".hashdb", ".info", ".script"}
 
@@ -72,7 +75,7 @@ mcp_server = {port}
 [cpu]
 core = auto
 cputype = auto
-cycles = fixed 25000
+cycles = fixed {cycles}
 [dos]
 xms = true
 ems = true
@@ -114,7 +117,7 @@ def main():
         os.remove(log)
     conf = os.path.join(WORK, "sc.conf")
     with open(conf, "w", encoding="ascii") as f:
-        f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat")))
+        f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES))
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE="NUL",
                SDL_DISKAUDIODELAY="0")
     # DOSBox-X runs in WORK, so MEMDUMPBIN files land there

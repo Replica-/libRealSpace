@@ -180,7 +180,7 @@ class SCAIBrain {
     friend class DebugStrike;
     friend class SCPilot;
 public:
-    static constexpr float TICK_DURATION = 1.0f / 25.0f;
+    static constexpr float TICK_DURATION = 10.0f / 256.0f;  // one simulation tick, GameTimer::SIM_DT
     // the time this think stands for: STRIKE.EXE thinks once per drawn frame (at most 25 a second) and its timers
     // add the frame time (dword_70458), which time compression or a time burst stretches by 2, 4 or 6
     float tick_dt{TICK_DURATION};

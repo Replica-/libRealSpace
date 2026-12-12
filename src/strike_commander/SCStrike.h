@@ -294,6 +294,8 @@ protected:
     bool zoom_cockpit{false};
     int world_lod{BLOCK_LOD_MAX};
     std::vector<SCSimulatedObject*> simulated_objects;
+    // the state drawn between two simulation ticks (SCRenderInterp.h)
+    SCRenderInterp render_interp;
     SCSimulatedObject* ejected_object{nullptr};
     bool restart_pending{false};
     void endFlightFromDialog(int choice);

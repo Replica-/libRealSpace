@@ -148,7 +148,23 @@ void SCMission::spawnDebris(RSEntity *model, Vector3D position, Vector3D velocit
     }
 }
 
-void SCMission::updateEjections(int tps, bool render) {
+void SCMission::renderEjections() {
+    for (auto piece : this->debris) {
+        if (piece->alive) {
+            piece->Render();
+        }
+    }
+    for (auto &ejection : this->ai_ejections) {
+        if (ejection.seat->alive) {
+            ejection.seat->Render();
+        }
+        if (ejection.chute != nullptr && ejection.chute->alive) {
+            ejection.chute->Render();
+        }
+    }
+}
+
+void SCMission::updateEjections(float tps, bool render) {
     if (tps <= 0) {
         return;
     }

@@ -497,6 +497,10 @@ void SCJetpPlane::processInput() {
         this->elevator = (std::clamp)(-this->stick_norm_y, -1.0f, 1.0f);
         this->rollers = (std::clamp)(-this->stick_norm_x, -1.0f, 1.0f);
     }
+    // a rotation rebuilds the orientation frame with a unit nose (see SCPlane::frame_nose_scale)
+    if (this->elevator != 0.0f || this->rollers != 0.0f) {
+        this->frame_nose_scale = 1.0f;
+    }
 
     float V = sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz);
 
@@ -897,7 +901,7 @@ void SCJetpPlane::Simulate() {
     float dt = GameTimer::getInstance().getDeltaTime();
     if (dt <= 0.0f)
         dt = 1.0f / 30.0f;
-    this->tps = (uint32_t)(1.0f / dt + 0.5f);
+    this->tps = 1.0f / dt;
     this->fps_knots = this->tps * (3600.0f / 6082.0f);
 
     if (this->chaff_timer > 0)

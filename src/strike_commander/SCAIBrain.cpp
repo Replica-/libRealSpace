@@ -3120,7 +3120,9 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
     float correction = step * (behind ? 76.0f / 256.0f : 25.0f / 256.0f);
     step -= correction;
     while (formation.clock >= 0.125f) {
-        formation.nose[formation.index] = lead_nose;
+        // 1911:1cba stores the leader's frame nose as it is: after an autopilot jump the player's is short
+        // (SCPlane::frame_nose_scale), and the mean nose x step falls behind the leader by as much
+        formation.nose[formation.index] = lead_nose * lead->frame_nose_scale;
         if (lead_stick > 2.0f) {
             formation.span[formation.index] = (formation.span[formation.index] + lead_span) * 0.5f;
         } else {
@@ -3153,7 +3155,9 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
     PlaneKinematicEvent event;
     event.plane = plane;
     event.engaged = true;
-    event.velocity = motion * (1.0f / dt);
+    // 1911:214c: velocity = motion x DS:322B, the frame rate clamped to 25 (5b34:07b2), while the frame lasts DS:322F
+    // = 10/256 s at the 25.6 Hz the simulation ticks at: the wingman keeps 25 x 10/256 = 0.977 of the motion
+    event.velocity = motion * (std::min)(1.0f / dt, 25.0f);
     SCPilot::AttitudeFromAxes(lead_nose, mean_span, event.yaw, event.pitch, event.roll);
     MessageBus::getInstance().publish(std::make_unique<PlaneKinematicEvent>(event));
     return true;

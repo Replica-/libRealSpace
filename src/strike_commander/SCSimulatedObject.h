@@ -13,7 +13,7 @@ protected:
     float last_py{0.0f};
     float last_pz{0.0f};
 
-    int tps{30};
+    float tps{30.0f};
     SCSmokeSet smoke_set;
     int run_iterations{0};
     SCRenderer &Renderer = SCRenderer::getInstance();
@@ -63,9 +63,9 @@ public:
     ~SCSimulatedObject();
 
     void GetPosition(Vector3D *position);
-    virtual void Simulate(int tps);
+    virtual void Simulate(float tps);
     virtual void Render();
-    virtual std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
+    virtual std::tuple<Vector3D, Vector3D> ComputeTrajectory(float tps);
     bool CheckCollision(SCMissionActors *entity);
     // missile contact (collision pass sub_441DC): the two EXTE spheres (missile and object, model +10h) overlap at the
     // end of the step or at the closest approach of the two moves within it (p0 -> p1 for the missile)
@@ -111,10 +111,10 @@ public:
     float durd_av2{0.0f};
     float durd_dir_x{0.0f};
     float durd_dir_z{0.0f};
-    void Simulate(int tps);
+    void Simulate(float tps);
     void Render();
-    std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
-    std::tuple<Vector3D, Vector3D> ComputeTrajectoryUntilGround(int tps);
+    std::tuple<Vector3D, Vector3D> ComputeTrajectory(float tps);
+    std::tuple<Vector3D, Vector3D> ComputeTrajectoryUntilGround(float tps);
     bool CheckGunHit(SCMissionActors *entity);
     bool partTest(SCMissionActors *entity, Vector3D a, Vector3D b);
 };
@@ -123,7 +123,7 @@ class DumbSimulatedObject : public SCSimulatedObject {
     int fps{0};
     int current_frame{0};
 public:
-    void Simulate(int tps);
+    void Simulate(float tps);
     void Render();
 };
 
@@ -132,7 +132,7 @@ class AgravSimulatedObject : public DumbSimulatedObject {
 
 public:
     float lifetime_left{0.0f};
-    void Simulate(int tps);
+    void Simulate(float tps);
     int seekerSignature(int aspec);
 };
 
@@ -140,7 +140,7 @@ public:
 // DYNM, removed when its INFO lifetime has run out or when the dynamics stop it on the ground (sub_3CF1D)
 class DebrisSimulatedObject : public AgravSimulatedObject {
 public:
-    void Simulate(int tps);
+    void Simulate(float tps);
     void Render();
 };
 
@@ -152,8 +152,8 @@ class GuidedBombSimulatedObject : public SCSimulatedObject {
     RSAirdens airdens;
 
 public:
-    void Simulate(int tps);
-    std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
+    void Simulate(float tps);
+    std::tuple<Vector3D, Vector3D> ComputeTrajectory(float tps);
 };
 
 // AGM-65D : instance MISS (Missile_UpdateSeekerAndFuse_42458) et corps MISS (MissileBody_GuidanceTick_42A4E).
@@ -162,8 +162,8 @@ class AgmSimulatedObject : public SCSimulatedObject {
     void explode(Vector3D position);
 
 public:
-    void Simulate(int tps);
-    std::tuple<Vector3D, Vector3D> ComputeTrajectory(int tps);
+    void Simulate(float tps);
+    std::tuple<Vector3D, Vector3D> ComputeTrajectory(float tps);
 };
 
 // EJEC object (EJECSEAT.IFF, class vtable 32F6h). Its EJEC DATA record (parsed by sub_A6CA0) holds the launch speed
@@ -186,7 +186,7 @@ public:
     // loc_4F351: the chute replaces the seat once the timer has run out and the seat is under chute_ceiling above
     // the ground
     bool readyForChute();
-    void Simulate(int tps);
+    void Simulate(float tps);
     void Render();
 };
 
@@ -202,6 +202,6 @@ class EjectedPilotSimulatedObject : public SCSimulatedObject {
 public:
     EjectedPilotSimulatedObject();
     ~EjectedPilotSimulatedObject();
-    void Simulate(int tps);
+    void Simulate(float tps);
     void Render();
 };

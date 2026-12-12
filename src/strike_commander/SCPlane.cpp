@@ -608,7 +608,7 @@ void SCPlane::init() {
     this->twist = 0;
 
     this->status = 580000;
-    this->alive = this->tps << 2;
+    this->alive = (int) this->tps << 2;
     this->flaps = 0;
     this->spoilers = 0;
     this->rollers = 0;

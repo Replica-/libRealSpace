@@ -558,3 +558,26 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     times the player's speed, close to 1.5-2 km about 100 s (game) after the autopilot, and start attack passes
     (on Gwen, then on the player) at about 110-116 s. This changes every AI dogfight where the MVRS list has code 4
     or 5; sweep 175 is the same as 174.
+
+15. **Fixed simulation tick (2026-12-12).** STRIKE.EXE steps everything once per drawn frame by DS:322F, which its
+    frame timer (5b34:07b2) sets to 1/fps truncated to 1/256 s, fps clamped to 25: 10/256 s at 25.6 frames a second,
+    as read live at `cycles = fixed 25000`. The remake stepped once per rendered frame by the smoothed display time.
+    Now flight models, AI, weapons, debris and the mission tick at a fixed 10/256 s (`GameTimer::SIM_DT`,
+    `takeSimTicks`, `SimScope`), however fast the display runs; the frame is drawn with aircraft, ground objects and
+    weapons interpolated between the last two ticks (`SCRenderInterp.h`). `tps` is now a float (25.6).
+    campaign_check steps the same tick. MISN-3B runs agree with the earlier ones.
+    The tick changes the order of `rand()` draws, so dry-run outcomes move: in MISN-5A one TU-20 is never destroyed
+    by the gun (the GOG damage split, sized from the slot table, stops landing), the run holds to the 45-minute limit
+    with over 100 000 hits logged, and air mode ends NOT_WON 5/6 (sweep 175: WON 6/6). Whether the original can leave
+    a TU-20 like that is not checked.
+
+16. **MISN-3B compared in both games (2026-12-12, `MISN-3B.md`).** In the original the player's wingman (Miguel)
+    slips back from his slot by 2-3% of the leader's speed, then engages the MiG leader at once; in the remake he held
+    the slot exactly, broke for 4 s instead, and the MiG wingmen never left formation. Measured inside GOG's formation
+    guidance (1911:17f2, `form_probe.py`): the autopilot jump leaves the player's orientation frame with a nose row
+    of length 0.944 (the jump direction normalized with the approximate length, sub_5593A -> sub_5828E), which the
+    flight model keeps until the stick moves, and 17f2 multiplies the motion by DS:322B (the frame rate clamped to
+    25) while a frame lasts 10/256 s (x 0.977). The remake now does both (`SCPlane::frame_nose_scale`, set by the jump
+    and cleared by the first stick input; `formationGuidance` velocity x min(1/dt, 25)): Miguel slips (1055 -> 1297 m
+    in 65 s) and fights the MiG leader with gun attacks as in the original. The slip starts about 60 s later than the
+    original's.

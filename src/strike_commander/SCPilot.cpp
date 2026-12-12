@@ -972,19 +972,19 @@ void SCPilot::BeginManual() {
 }
 
 bool SCPilot::CmdRollTo(float bank_deg, float deadzone_deg) {
-    return this->rollToAngle(bank_deg, deadzone_deg, 1.0f / 25.0f);
+    return this->rollToAngle(bank_deg, deadzone_deg, SCAIBrain::TICK_DURATION);
 }
 
 bool SCPilot::CmdPitchTo(float pitch_deg, float deadzone_deg) {
-    return this->pitchToAngle(pitch_deg, deadzone_deg, 1.0f / 25.0f);
+    return this->pitchToAngle(pitch_deg, deadzone_deg, SCAIBrain::TICK_DURATION);
 }
 
 bool SCPilot::CmdGuidance(Vector3D direction) {
-    return this->guidanceSolution(direction, 1.0f / 25.0f);
+    return this->guidanceSolution(direction, SCAIBrain::TICK_DURATION);
 }
 // AI_InterceptDispatcher_6F5C -> sub_702A(plane, D, W): the gun line W stands in for the nose
 bool SCPilot::CmdGuidance(Vector3D direction, Vector3D reference_dir) {
-    return this->guidanceSolution(direction, 1.0f / 25.0f, &reference_dir);
+    return this->guidanceSolution(direction, SCAIBrain::TICK_DURATION, &reference_dir);
 }
 
 // Matrix_OrthonormalizeKeepRow1_57660 : nez garde, envergure = ancienne envergure projetee ; attitude en dixiemes de degre

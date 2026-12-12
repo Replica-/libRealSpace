@@ -238,7 +238,7 @@ public:
     float lift_drag_force {0.0f};
     float gravity_force {0.0f};
 
-    int tps{0};
+    float tps{0.0f};
     int fps{0};
     /* plane velocity */
     float vx{0.0f};
@@ -288,6 +288,12 @@ public:
 
     int control_stick_x{0};
     int control_stick_y{0};
+    // Length of the nose row of the original's orientation frame (object +2Ch, what vtable +3Ch gives the formation
+    // guidance). The autopilot jump (sub_49242) builds it from the jump direction normalized with the approximate
+    // length (sub_5593A -> sub_5828E), which is up to ~6% long, so the nose comes out short; the player's flight
+    // model leaves the frame alone until the stick moves (seen live in MISN-3B: (68, 232, 0)/256, |0.944|, for 100 s
+    // of hands-off flight; the first roll gave |0.998|). Wingmen of the player step along that nose and slip back.
+    float frame_nose_scale{1.0f};
 
     float pitch_speed{0.0f};
     float yaw_speed{0.0f};
