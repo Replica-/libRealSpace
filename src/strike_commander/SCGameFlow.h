@@ -109,6 +109,10 @@ protected:
     // Le script s'arrête après l'instruction en cours (commandes de Pacific Strike : PLAY_SCENE, RETURN_TO_MENU…).
     bool script_stopped{ false };
     bool player_loadout_pending{false};
+    // Auto-save ([Gameplay] auto_save in config.ini): set when the campaign moves to a new mission, written to
+    // AUTOSAVE.SAV once the flow is idle in that mission's first scene (runFrame).
+    bool autosave_pending{false};
+    void autoSave();
     uint8_t weapon_loadout_id{ 255 };
     void applyMissionReport(void);
     void setMusic(uint8_t track);

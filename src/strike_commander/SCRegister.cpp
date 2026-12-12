@@ -79,6 +79,17 @@ void SCRegister::init() {
     m_zoneCallsign->onclick = [this](void*, int){ activateEditor(2); };
     zones.push_back(m_zoneCallsign);
 
+    // a new game starts with the names set in config.ini ([Gameplay] player_firstname / player_lastname), if any;
+    // they stay editable here
+    Config &config = Config::getInstance();
+    std::string first = config.getString("Gameplay", "player_firstname", "");
+    std::string last = config.getString("Gameplay", "player_lastname", "");
+    if (!first.empty()) {
+        GameState.player_firstname = first;
+    }
+    if (!last.empty()) {
+        GameState.player_name = last;
+    }
     m_editorFirstName->setText(GameState.player_firstname);
     m_editorName->setText(GameState.player_name);
     m_editorCallsign->setText(GameState.player_callsign);

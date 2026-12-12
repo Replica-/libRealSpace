@@ -163,7 +163,7 @@ void TOGameFlow::loadGame(std::string filename) {
 // Copie de SCGameFlow::saveGame : fichier de Tactical Operations (SCState::SaveTO).
 void TOGameFlow::saveGame(std::string filename) {
     if (filename.empty()) {
-        this->frequest->requested_file = "";
+        if (this->frequest != nullptr) this->frequest->requested_file = "";
         return;
     }
     // Der Lade-Dialog listet nur .sav/.SAV: Endung ergaenzen, falls sie fehlt
@@ -175,7 +175,9 @@ void TOGameFlow::saveGame(std::string filename) {
     GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
 
     GameState.SaveTO(filename);
-    this->frequest->requested_file = "";
+    if (this->frequest != nullptr) {  // null for the auto-save
+        this->frequest->requested_file = "";
+    }
 }
 
 // Copie de SCGameFlow::createScen : écran de Tactical Operations (TOScene).

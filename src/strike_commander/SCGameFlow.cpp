@@ -100,7 +100,7 @@ void SCGameFlow::loadGame(std::string filename) {
 
 void SCGameFlow::saveGame(std::string filename) {
     if (filename.empty()) {
-        this->frequest->requested_file = "";
+        if (this->frequest != nullptr) this->frequest->requested_file = "";
         return;
     }
     // Der Lade-Dialog listet nur .sav/.SAV: Endung ergaenzen, falls sie fehlt
@@ -112,9 +112,19 @@ void SCGameFlow::saveGame(std::string filename) {
     GameState.current_scene = this->gameFlowParser.game.game[this->current_miss]->scen[this->current_scen]->info.ID;
 
     GameState.Save(filename);
-    this->frequest->requested_file = "";
+    if (this->frequest != nullptr) {  // null for the auto-save
+        this->frequest->requested_file = "";
+    }
 }
 
+
+void SCGameFlow::autoSave() {
+    if (this->gameFlowParser.game.game[this->current_miss]->scen.empty()) {
+        return;
+    }
+    this->saveGame("AUTOSAVE.SAV");  // virtual: Tactical Operations writes its own file format
+    printf("GAMEFLOW: auto-save AUTOSAVE.SAV, mission %d scene %d\n", this->current_miss, GameState.current_scene);
+}
 
 void SCGameFlow::returnFromScene(std::vector<EFCT *> *script, uint8_t id) { this->createScen(); }
 // Sortie de l'écran d'armement : le test WEAPON_LOADOUT réussit si le joueur part en vol, et le script reprend. Le vol
@@ -1006,8 +1016,16 @@ void SCGameFlow::runFrame(void) {
         this->current_miss = this->next_miss;
         this->next_miss = 0;
         this->current_scen = 0;
+        this->autosave_pending = Config::getInstance().getInt("Gameplay", "auto_save", 1) != 0;
         this->createMiss();
         return;
+    }
+    // the new mission's opening script, its conversations and flights are done: the flow waits in a scene, the
+    // same state a save from the menu records
+    if (this->autosave_pending && this->efect == nullptr && !this->script_waiting && this->fly_mission.empty() &&
+        !this->mission_report_pending && !GameState.player_dead && this->frequest == nullptr) {
+        this->autosave_pending = false;
+        this->autoSave();
     }
     int fpsupdate = 0;
     fpsupdate = (SDL_GetTicks() / 10) - this->fps > 12;
