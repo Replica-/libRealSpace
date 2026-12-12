@@ -549,3 +549,12 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     (FFFFh, 17cd:066b) the station point or the wander and counts that as acted, so its combat goal never runs. The
     remake now does the same (`executeGoalAction`, OP_NOOP). This changes every airborne AI without an order; sweep
     174 is the same as 173 (campaign_check destroys enemies directly, so it shows little of this).
+
+14. **MISN-3A compared in both games (2026-12-12, `MISN-3A.md`).** Four remake runs (the autopilot shifted by 0-150
+    frames) and three original runs (`m3_watch.py`: every plane's position and running maneuver each second).
+    Fixed: the zoom climb's score (GOG 1797:020e) starts at 0, not 3. Its 1000 m and floor tests are on the height
+    above ground (4E91), not the distance; the Immelmann's +3 (1797:0108) is too. Before the fix, a MiG with the
+    player behind it zoom-climbed 22-24 times in a row and flew 33 km away. Now both games' MiG-29s pursue at 1.27-1.30
+    times the player's speed, close to 1.5-2 km about 100 s (game) after the autopilot, and start attack passes
+    (on Gwen, then on the player) at about 110-116 s. This changes every AI dogfight where the MVRS list has code 4
+    or 5; sweep 175 is the same as 174.

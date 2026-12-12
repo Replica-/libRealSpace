@@ -214,14 +214,19 @@ int SCAIBrain::gogEvaluate(int type, const GogGeometry &g) {
         if (std::abs(g.bearing) <= 89 || !(g.aspect > 89 || g.distance >= gun)) {
             return 0;
         }
-        if (gog.last_type == 4 && g.distance < 1000.0f) {
-            return 9;
+        // 1797:025d..02ba: the score starts at 0; only a zoom climb right after another one gets 9 (low) or +3,
+        // and the floor / 1000 tests read the height above ground (4E91), not the distance
+        int score = 0;
+        if (gog.last_type == 4) {
+            if (height < 1000.0f) {
+                return 9;
+            }
+            score += 3;
         }
-        int score = 3;
         score += g.aspect < 155 ? 1 : 3;
-        if (g.distance < floor) {
+        if (height < floor) {
             score += 4;
-        } else if (g.distance < 1000.0f) {
+        } else if (height < 1000.0f) {
             score += 2;
         }
         return (std::min)(score, 8);
@@ -234,7 +239,7 @@ int SCAIBrain::gogEvaluate(int type, const GogGeometry &g) {
         if (g.distance < 2.0f * gun && std::abs(g.bearing) < 20 && std::abs(g.heading_diff) > 160) {
             return 7;
         }
-        int score = g.distance < 1000.0f ? 3 : 0;
+        int score = height < 1000.0f ? 3 : 0;  // 1797:0108: the height above ground (4E91), not the distance
         if (std::abs(g.bearing) >= 151) {
             score += 3;
         } else if (std::abs(g.bearing) >= 91) {

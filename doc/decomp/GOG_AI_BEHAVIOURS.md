@@ -249,12 +249,15 @@ All need 4E1C == 6 in their evaluate. Durations count down at +13 (+12 for type 
 pilots (under the floor) only climb or turn level. Ends at 2.0 s.
 
 **Type 4 zoom climb.** Evaluate 1797:020e: height <= 4E51 (8333); last maneuver a split-S (type 6) -> 9. Else needs
-|4E2D| > 89 and (4E31 > 89 or distance >= 4E39); if the last was type 4: 9 when distance < 1000, else base 3;
-4E31 < 155 +1, else +3; distance < 4E5E[level] +4, else distance < 1000 +2; capped at 8. Start 167c:1003: duration
+|4E2D| > 89 and (4E31 > 89 or distance >= 4E39). The score starts at **0**; if the last was type 4: 9 when the
+height 4E91 < 1000, else +3. Then 4E31 < 155 +1, else +3; height < 4E5E[level] +4, else height < 1000 +2; capped
+at 8. (Re-read 2026-12-12: the 1000 and floor tests are on 4E91, the height, not the distance; an earlier reading
+started the score at 3 for every zoom, which made a MiG with the player behind it zoom away for good instead of
+pursuing: MISN-3A.md.) So a first zoom high up scores 1 or 3 against the pursuit's 5 (plus the MVRS weight and the +-1 roll each). Start 167c:1003: duration
 2.0 s. Tick 167c:103f: 4E89 = 30 (0 when speed 4E83 < 100), 4E85 = 400; bank and heading left alone.
 
 **Type 5 Immelmann.** Evaluate 1797:0086: height <= 8333, speed >= 200, pitch -10..20, 504e:002e(+D8) == 0 (not
-damaged: the sum of the 23 slots' damage; read 2026-12-10). Head-on (distance < 2 x 4E39, |4E2D| < 20, |4E2F| > 160) -> 7. Else (distance < 1000 ? 3 : 0) plus
+damaged: the sum of the 23 slots' damage; read 2026-12-10). Head-on (distance < 2 x 4E39, |4E2D| < 20, |4E2F| > 160) -> 7. Else (height 4E91 < 1000 ? 3 : 0; 1797:0108, not the distance) plus
 |4E2D| >= 151 -> +3, >= 91 -> +1. Start 167c:02a7: 8.0 s, state 0. Tick 167c:02e4 (table 03c0), 4E85 = 400:
 state 0 bank target 0 until |bank| < 20; 1: bank 0 and pitch stick = 4E55[level] until pitch > 35; 2: stick
 4E55[level] until pitch < 30 (over the top); 3: pitch target 0 until pitch < 15, then end.
