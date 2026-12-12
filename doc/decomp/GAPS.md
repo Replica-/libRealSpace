@@ -570,6 +570,15 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     by the gun (the GOG damage split, sized from the slot table, stops landing), the run holds to the 45-minute limit
     with over 100 000 hits logged, and air mode ends NOT_WON 5/6 (sweep 175: WON 6/6). Whether the original can leave
     a TU-20 like that is not checked.
+    Old (72a49e2) against new, MISN-5A air, `SC_DAMAGE_LOG=1` (which now prints the damage % and every system): the
+    same kills up to TU-20#6, then TU-20#7 dies on its 7th hit in the old build and never in the new. After its 7th
+    hit in the new run it stands at 38% of its 40% threshold and is locked: `damageAircraft` sizes each step from the
+    room left in table slot <list position>, and every system with health left sits at a position whose slot is
+    empty (LWING [LWING, FLAPS] and RWING [AILERON, RWING] map to ENGINE / FUEL, both 0; the fuselage's HYDRLIC,
+    HARDPT1/3/5 to AILERON, LANDGEAR, BRAKES, GUN, all 0). Same code, different hit order. If GOG does index the
+    23-slot table by list position, the original can lock an aircraft too: shoot a TU-20 there to check. Each hit
+    also throws debris, so the locked run slows down tick by tick; `run_missions.ps1` caps MISN-5A at 2 game minutes
+    for now (`-MissionMinutes`).
 
 16. **MISN-3B compared in both games (2026-12-12, `MISN-3B.md`).** In the original the player's wingman (Miguel)
     slips back from his slot by 2-3% of the leader's speed, then engages the MiG leader at once; in the remake he held

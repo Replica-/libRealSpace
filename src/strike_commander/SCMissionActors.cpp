@@ -764,6 +764,17 @@ bool SCMissionActors::damageAircraft(int damage, bool blast, const std::string &
     }
     int pct = pilot_hit ? 100 : (sum_max > 0 ? sum_dmg * 100 / sum_max : 0);
     int threshold = this->object->entity->destroy_threshold;
+    if (std::getenv("SC_DAMAGE_LOG") != nullptr) {
+        std::string state;
+        for (auto &z : health) {
+            state += " " + z.first + ":";
+            for (auto &s : z.second) {
+                state += " " + s.first + "=" + std::to_string(s.second);
+            }
+        }
+        printf("DAMAGE %s#%d now %d%% of %d%% (%d/%d)%s\n", this->actor_name.c_str(), this->actor_id, pct, threshold,
+               sum_dmg, sum_max, state.c_str());
+    }
     if (pct >= threshold * 8 / 10) {
         this->plane->damaged_smoking = true;
     }

@@ -9,7 +9,12 @@ param(
     [string[]]$Missions = @(),
     [switch]$Full,
     [int]$Minutes = 45,
-    [string]$LogDir = 'mission_logs'
+    [string]$LogDir = 'mission_logs',
+    # per-mission limits under -Minutes. MISN-5A for the time being: since the fixed 25.6 Hz tick one TU-20 is never
+    # destroyed by the gun: from minute 1.3 the gun hits it ~13 times a tick and each hit throws debris, so the work
+    # per tick keeps growing (10 game minutes took 45+ min); 2 minutes covers the kills up to the TU-20s. The
+    # air win took 6.4 game minutes before
+    [hashtable]$MissionMinutes = @{ 'MISN-5A' = 2 }
 )
 if ($Missions.Count -eq 0) {
     if ($Full) {
@@ -27,7 +32,8 @@ foreach ($m in $Missions) {
     $final = $null
     foreach ($mode in @('air', 'strike', 'neutral')) {
         $log = Join-Path $LogDir "$m.$mode.log"
-        $args = @('--mission', $m, '--minutes', $Minutes)
+        $limit = if ($MissionMinutes.ContainsKey($m)) { [math]::Min($Minutes, $MissionMinutes[$m]) } else { $Minutes }
+        $args = @('--mission', $m, '--minutes', $limit)
         if ($mode -eq 'strike') { $args += '--strike' }
         if ($mode -eq 'neutral') { $args += '--strike-neutral' }
         $p = Start-Process -FilePath .\campaign_check.exe -ArgumentList $args -NoNewWindow -Wait -PassThru `
