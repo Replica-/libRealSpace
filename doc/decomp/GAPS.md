@@ -606,7 +606,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     25) while a frame lasts 10/256 s (x 0.977). The remake now does both (`SCPlane::frame_nose_scale`, set by the jump
     and cleared by the first stick input; `formationGuidance` velocity x min(1/dt, 25)): Miguel slips (1055 -> 1297 m
     in 65 s) and fights the MiG leader with gun attacks as in the original. The slip starts about 60 s later than the
-    original's.
+    original's. **Rechecked 2026-12-13** after the average frame rate (24.75), the 1.098 game clock and the slot on
+    the short frame (item 17): Miguel reaches the slot 1012 m back at 24 s after the jump and slips to about 1460 m at
+    95 s, 6.5 m/s (original: 1000 m at 20 s, 1530 m at 95 s, 7.1 m/s); he fights the MiG leader (bearing 51) about
+    123 s after the jump (original about 110 s). The late start is gone.
 
 17. **MISN-3C compared in both games (2026-12-13, `MISN-3C.md`)** `in progress`. Fixed: the remake's game state
     started with no wingman, so `TEAM0` (the briefing's pick) had no pilot when a mission was loaded straight in;

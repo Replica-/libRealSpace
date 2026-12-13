@@ -64,3 +64,18 @@ to 1/256 s (also the frame step). Read live (`scripts/dosbox_x/step_globals.py`)
 
 The remake now steps its simulation at the original's 25000-cycle rate, a fixed 10/256 s (25.6 a second), and
 draws in between (see `GameTimer::SIM_DT`), so frame-counted behaviour lines up with these runs.
+
+## Recheck (2026-12-13)
+
+After the original's average frame rate (`GameTimer::ORIGINAL_FPS` 24.75), its game clock (1.098x real time) and the
+formation slot built on the leader's short frame (`MISN-3C.md`), the remake's MISN-3B (debugger autotest
+`m3c_form_long.txt`: manual take-off, autopilot at frame 2400, `actors` every 120 frames) gives Miguel, in game
+seconds after the jump:
+
+| game s | 13 | 24 | 46 | 68 | 90 | 101 |
+|---|---|---|---|---|---|---|
+| Miguel behind the player | 998 | 1012 | 1093 | 1231 | 1411 | 1513 |
+
+Original: 1000 m at 20 s, 1530 m at 95 s. Miguel then fights the MiG leader ("wingman engages AMMIG29: fights",
+bearing 51) at 170.8 s of mission time, about 123 s after the jump, where the original's goes to state 3 against the
+leader about 110 s after the autopilot. The earlier remake broke for 4 s instead.
