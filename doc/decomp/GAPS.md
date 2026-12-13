@@ -674,4 +674,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     short agree. Differs: the remake's lead MiG comes back to the player about 60 s sooner, so Billy engages at
     150 s (original 220-250 s): after the head-on pass it turns back at 8-9 g and 21-25 deg/s where the
     original's makes 6-7.7 g and 13-20 deg/s on the same command, bleeding 24-31 against about 10 m/s^2.
-    Next: the MiG-21's lift and drag at high load. States `misn5b_pass` (92 s), `misn5b_accel` (120 s).
+    **Fixed (2026-12-14):** GOG turns the airframe with a 24.8 integer matrix, a byte cosine table and floored
+    products (GOG_BUILD.md "The attitude step"); at about 1 deg a frame half the turn is lost. Ported for AI planes
+    (`SCJetpPlane::gogRotate`): the MiG now turns 14-20 deg/s, about 7.5 g; sweep 185 = 184. Still differs: Billy
+    engages on the MiG's second pass (168.6 s game) where the original's does not. States `misn5b_pass` (92 s),
+    `misn5b_accel` (120 s).

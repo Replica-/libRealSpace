@@ -113,12 +113,14 @@ mididevice = none
 joysticktype = none
 [log]
 logfile = {log}
+[capture]
+captures = {captures}
 [autoexec]
 mount c "{game}"
 imgmount d "{cd}" -t iso -fs iso
 c:
 if not exist C:\TURKEY.PAK copy D:\*.PAK C:\ > NUL
-SCCD.EXE -g
+{run}
 """
 
 
@@ -134,7 +136,13 @@ def main():
         os.remove(log)
     conf = os.path.join(WORK, "sc.conf")
     with open(conf, "w", encoding="ascii") as f:
-        f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES))
+        # DBX_CAPTURE=DIR: record the whole run (DOSBox-X's AVI, ZMBV video and PCM sound) into DIR, by DXCAPTURE
+        captures = os.environ.get("DBX_CAPTURE", "")
+        run = "DXCAPTURE /V /A SCCD.EXE -g" if captures else "SCCD.EXE -g"
+        if captures:
+            os.makedirs(captures, exist_ok=True)
+        f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES,
+                            captures=captures or os.path.join(WORK, "capture"), run=run))
     # Headless (no game window, no sound, the debugger's console hidden) by the shared launcher, see
     # dosdbg/launch.py. DBX_VISIBLE=1 shows them. DOSBox-X runs in WORK, so MEMDUMPBIN files and the link's own
     # log (control.log) land there.

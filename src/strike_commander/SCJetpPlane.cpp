@@ -309,6 +309,16 @@ void SCJetpPlane::updateForces() {
     this->acceleration.x = this->lift_vector.x + this->side_vector.x + this->drag_vector.x + this->thrust_vector.x;
     this->acceleration.y = this->lift_vector.y + this->side_vector.y + this->drag_vector.y + this->thrust_vector.y;
     this->acceleration.z = this->lift_vector.z + this->side_vector.z + this->drag_vector.z + this->thrust_vector.z;
+    // debug: SC_FORCELOG=NAME prints that aircraft's force terms every tick, in kN, as scripts/dosbox_x/force_all.py
+    // reads the original's (GOG 5401:0712)
+    static const char *force_log = std::getenv("SC_FORCELOG");
+    if (force_log != nullptr && this->pilot != nullptr && this->pilot->actor_name == force_log) {
+        printf("FORCE %s notch %.1f q %.0f alpha %.2f eff %.2f | thrust %.1f lift %.1f drag %.1f Cd %.3f | speed %.1f "
+               "alt %.0f mass %.0f\n",
+               force_log, this->thrust / 10.0f, this->dynamic_pressure, this->alpha_deg, this->alpha_eff_deg,
+               this->thrust_force / 1000.0f, this->lift_force / 1000.0f, this->drag_force / 1000.0f, this->Cd,
+               sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz), this->y, this->mass_kg);
+    }
 }
 
 void SCJetpPlane::updateAcceleration() {
@@ -418,14 +428,28 @@ void SCJetpPlane::updatePosition() {
     // "skip si negligeable", calibree pour le tick DOS a taux fixe (~15-30 Hz). A framerate
     // variable/eleve, l'increment par tic passe sous ce seuil et l'avion ne tournerait jamais :
     // on ne le reproduit PAS ici.
-    if (dPitch != 0.0f) {
-        this->ptw.rotateM(dPitch, 1, 0, 0);
-    }
-    if (dYaw != 0.0f) {
-        this->ptw.rotateM(dYaw, 0, 1, 0);
-    }
-    if (dRoll != 0.0f) {
-        this->ptw.rotateM(dRoll, 0, 0, 1);
+    if (this->usesGogRotation()) {
+        // GOG turns the attitude once a frame with its fixed-point rotation (gogRotate): the angles of the remake's
+        // ticks are summed until one original frame has passed
+        this->gog_acc_pitch += this->pitch_speed * dt;
+        this->gog_acc_roll += this->roll_speed * dt;
+        this->gog_acc_yaw += this->yaw_speed * dt;
+        this->gog_acc_time += dt;
+        if (this->gog_acc_time >= GameTimer::ORIGINAL_CLOCK_RATE / ORIGINAL_FPS) {
+            this->gogRotate(this->gog_acc_pitch, this->gog_acc_roll, this->gog_acc_yaw);
+            this->gog_acc_pitch = this->gog_acc_roll = this->gog_acc_yaw = 0.0f;
+            this->gog_acc_time = 0.0f;
+        }
+    } else {
+        if (dPitch != 0.0f) {
+            this->ptw.rotateM(dPitch, 1, 0, 0);
+        }
+        if (dYaw != 0.0f) {
+            this->ptw.rotateM(dYaw, 0, 1, 0);
+        }
+        if (dRoll != 0.0f) {
+            this->ptw.rotateM(dRoll, 0, 0, 1);
+        }
     }
     this->hitShake(dt);
 
@@ -473,6 +497,198 @@ void SCJetpPlane::updatePosition() {
     const float alpha = 0.1f;
     Vector3D rawAngularVelocity(-dPitch, -dYaw, -dRoll);
     this->angular_velocity = rawAngularVelocity * alpha + this->angular_velocity * (1.0f - alpha);
+}
+
+namespace {
+
+// GOG's sine and cosine (6415:004f / 6415:0093) of a 24.8 angle in degrees, 24.8 results: a byte table of
+// floor(256 cos) in quarter degrees (live load+67B7h; entry 240 is 127, 0 reads 256), indexed by the angle >> 6, so
+// a negative angle rounds away from zero
+int32_t gogCosTable(int index) {
+    static int32_t table[361];
+    static bool built = false;
+    if (!built) {
+        for (int i = 0; i <= 360; i++) {
+            double v = std::floor(256.0 * std::cos(i / 4.0 * 3.14159265358979323846 / 180.0) - 1e-9);
+            table[i] = (int32_t) (std::min)(255.0, (std::max)(0.0, v));
+        }
+        built = true;
+    }
+    return index == 0 ? 256 : table[index];
+}
+
+int32_t gogSin(int32_t raw) {
+    int32_t b = raw >> 6;
+    if (b < 0) {
+        b += 0x5A0;
+    }
+    bool negative = false;
+    int32_t index;
+    if (b < 360) {
+        index = 360 - b;
+    } else if (b < 720) {
+        index = b - 360;
+    } else if (b < 1080) {
+        negative = true;
+        index = 1080 - b;
+    } else {
+        negative = true;
+        index = b - 1080;
+    }
+    int32_t v = gogCosTable((std::clamp)(index, 0, 360));
+    return negative ? -v : v;
+}
+
+int32_t gogCos(int32_t raw) {
+    int32_t b = raw >> 6;
+    if (b < 0) {
+        b = -b;
+    }
+    bool negative = false;
+    if (b >= 360) {
+        negative = true;
+        b -= 720;
+        if (b < 0) {
+            b = -b;
+        } else if (b >= 360) {
+            negative = false;
+            b = -(b - 720);
+        }
+    }
+    int32_t v = gogCosTable((std::clamp)(b, 0, 360));
+    return negative ? -v : v;
+}
+
+int32_t gogMul(int32_t a, int32_t b) {  // imul + shrd 8: the product of two 24.8 values, floored
+    return (int32_t) (((int64_t) a * (int64_t) b) >> 8);
+}
+
+void gogCross(const int32_t a[3], const int32_t b[3], int32_t out[3]) {  // 611e:0230
+    int32_t r[3] = {gogMul(a[1], b[2]) - gogMul(a[2], b[1]), gogMul(a[2], b[0]) - gogMul(a[0], b[2]),
+                    gogMul(a[0], b[1]) - gogMul(a[1], b[0])};
+    out[0] = r[0];
+    out[1] = r[1];
+    out[2] = r[2];
+}
+
+void gogNormalize(int32_t v[3]) {  // 611e:0aec: v x 256 / |v|, idiv (toward zero)
+    double len = std::sqrt((double) v[0] * v[0] + (double) v[1] * v[1] + (double) v[2] * v[2]);
+    if (len <= 0.0) {
+        return;
+    }
+    for (int k = 0; k < 3; k++) {
+        v[k] = (int32_t) ((double) v[k] * 256.0 / len);
+    }
+}
+
+// One axis of 611e:1fad: a' = c a + s b, b' = c b - s a_old (products floored), skipped under 0x38 (0.22 deg)
+bool gogTurnRows(int32_t a[3], int32_t b[3], int32_t raw) {
+    if (std::abs(raw) < 0x38) {
+        return false;
+    }
+    int32_t c = gogCos(raw);
+    int32_t s = gogSin(raw);
+    for (int k = 0; k < 3; k++) {
+        int32_t oa = a[k];
+        int32_t ob = b[k];
+        a[k] = gogMul(oa, c) + gogMul(ob, s);
+        b[k] = gogMul(ob, c) - gogMul(oa, s);
+    }
+    return true;
+}
+
+}  // namespace
+
+bool SCJetpPlane::usesGogRotation() const {
+    static const char *mode = std::getenv("SC_GOG_ROTATION");
+    if (mode != nullptr && mode[0] == '0') {
+        return false;
+    }
+    return this->pilot != nullptr && this->pilot->actor_name != "PLAYER";
+}
+
+// GOG's attitude step (4000:7eb5 .. 8014, the object's +30h method 4741:01dd -> 611e:1fad): rows span / nose / up in
+// 24.8 integers, turned about the span (pitch), the nose (roll) then the up axis (yaw) by GOG's table sine and
+// cosine with floored products; after each turn past 0x38 the two other rows are rebuilt by cross products from the
+// kept one (pitch 611e:2714 keeps the span, roll 2795 the nose, yaw 281a the up row) and all three normalised. At
+// about 1 deg a frame the floors lose a large, attitude-dependent part of the turn: the MISN-5B MiG-21 pitching at
+// 28-31 deg/s turns its nose 0.5 deg a frame instead of 1.2 (out/m5b/servo2.txt, rot_test).
+// The remake's axes map to GOG's world as (x, -z, y); span = row 0, up = row 1, nose = -row 2. Remake angles have
+// GOG's sign for pitch and yaw (Matrix::rotateM) and the opposite one for roll.
+void SCJetpPlane::gogRotate(float pitch_deg, float roll_deg, float yaw_deg) {
+    Matrix &m = this->ptw;
+    auto toGog = [](float x, float y, float z, int32_t out[3]) {
+        out[0] = (int32_t) lroundf(x * 256.0f);
+        out[1] = (int32_t) lroundf(-z * 256.0f);
+        out[2] = (int32_t) lroundf(y * 256.0f);
+    };
+    bool outside = !this->gog_rows_seeded;
+    for (int r = 0; r < 3 && !outside; r++) {
+        for (int c = 0; c < 3; c++) {
+            if (fabsf(m.v[r][c] - this->gog_written[r][c]) > 1e-4f) {
+                outside = true;
+                break;
+            }
+        }
+    }
+    int32_t (&g)[3][3] = this->gog_rows;
+    if (outside) {
+        toGog(m.v[0][0], m.v[0][1], m.v[0][2], g[0]);
+        toGog(-m.v[2][0], -m.v[2][1], -m.v[2][2], g[1]);
+        toGog(m.v[1][0], m.v[1][1], m.v[1][2], g[2]);
+        this->gog_rows_seeded = true;
+    }
+    int32_t *span = g[0];
+    int32_t *nose = g[1];
+    int32_t *up = g[2];
+    int32_t raw_pitch = (int32_t) std::floor(pitch_deg * 256.0f);
+    int32_t raw_roll = (int32_t) std::floor(-roll_deg * 256.0f);
+    int32_t raw_yaw = (int32_t) std::floor(yaw_deg * 256.0f);
+    // pitch (611e:1fe6 then 2714): nose = c nose + s up, up = c up - s nose; up = span x nose, nose = up x span
+    if (gogTurnRows(nose, up, raw_pitch)) {
+        gogCross(span, nose, up);
+        gogCross(up, span, nose);
+        gogNormalize(span);
+        gogNormalize(nose);
+        gogNormalize(up);
+    }
+    // roll (21ee then 2795): span = c span - s up, up = c up + s span; up = span x nose, span = nose x up
+    if (gogTurnRows(up, span, raw_roll)) {
+        gogCross(span, nose, up);
+        gogCross(nose, up, span);
+        gogNormalize(span);
+        gogNormalize(nose);
+        gogNormalize(up);
+    }
+    // yaw (23eb then 281a): span = c span + s nose, nose = c nose - s span; span = nose x up, nose = up x span
+    if (gogTurnRows(span, nose, raw_yaw)) {
+        gogCross(nose, up, span);
+        gogCross(up, span, nose);
+        gogNormalize(span);
+        gogNormalize(nose);
+        gogNormalize(up);
+    }
+    // back to the remake's rows, normalised (its transforms take the matrix as orthonormal)
+    auto fromGog = [](const int32_t in[3], float sign, float out[3]) {
+        float x = in[0] / 256.0f, y = in[2] / 256.0f, z = -in[1] / 256.0f;
+        float n = sqrtf(x * x + y * y + z * z);
+        if (n < 1e-6f) {
+            n = 1.0f;
+        }
+        out[0] = sign * x / n;
+        out[1] = sign * y / n;
+        out[2] = sign * z / n;
+    };
+    float rows[3][3];
+    fromGog(span, 1.0f, rows[0]);
+    fromGog(up, 1.0f, rows[1]);
+    fromGog(nose, -1.0f, rows[2]);
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) {
+            m.v[r][c] = rows[r][c];
+            this->gog_written[r][c] = rows[r][c];
+        }
+    }
 }
 
 void SCJetpPlane::processInput() {

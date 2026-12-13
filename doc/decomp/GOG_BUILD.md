@@ -353,6 +353,30 @@ axis, distance flown +38h += the step's length. Start (as before): nose x (TRCR 
 shooter's velocity. 20 mm: 900 +- 40 m/s, scatter 0.2 -> 1.0 m, life 2.0 s; the rounds stop at about 1650 m. Ported
 in `GunSimulatedObject::ComputeTrajectory` (drag at 22.5 original frames a game second). `round_dump.py`.
 
+## The attitude step: GOG's fixed-point rotation (read and measured 2026-12-14, MISN-5B)
+
+The pitch servo (52e0:0bb0, listing sub_4791E) is the remake's law: q' = q x [flight +12h] / 100 (0.2 for the
+MiG-21 and the F-16), target rate +-2 sqrt(q' |err|) clamped to err x DS:322B (the frame rate), acceleration
+(target - rate) x DS:322B clamped to 3 q', rate (+04h pitch, +0Ch yaw) += acceleration x DS:322F (the frame time;
+DS:3235, the position step, is the same value). Read live (`servo_all.py`): a MiG-21 pulling holds 28-31 deg/s.
+
+The rate turns the object once a frame (4000:7eb5 .. 8014): angles = rates x DS:322F into the object's +30h method
+(4741:01dd -> 611e:1fad), which turns the rows +2Ch span / nose / up (24.8 integers, east-north-up) about the span
+(611e:1fe6, pitch), the nose (21ee, roll) and the up axis (23eb, yaw), in that order. Each turn: c, s from a byte
+table of floor(256 cos) in quarter degrees (load+67B7h, 6415:004f / 0093, angle >> 6, so a negative angle rounds
+away from zero; cos is 255 for any angle from 0.25 to 5.25 deg), a' = c a + s b, b' = c b - s a with every product
+floored (imul + shrd 8); skipped under 0x38 (0.22 deg). After a turn the other two rows are rebuilt by cross
+products (611e:0230, floored) from the kept one (pitch keeps the span: 2714; roll the nose: 2795; yaw the up row:
+281a) and all three normalised (0aec: v x 256 / |v|, truncated).
+
+At about 1 deg a frame the floors eat a large part of the turn, more or less with the attitude (the floor of s x up
+runs toward -inf on each world axis): the MISN-5B MiG-21 at 28 deg/s (1.2 deg a frame) turned its nose 0.2-1.1 deg
+a frame, on average 51% of the angle asked (`rot_test`: the rows before and after the +30h call, 259 frames). So
+its alpha builds slowly, it pulls 6-7.7 g instead of the 9 its command asks and keeps its speed. Ported for AI planes
+in `SCJetpPlane::gogRotate` (the remake's ticks summed into one step per original frame, 1 / 24.75 real s); the
+player keeps the float rotation (at 24.75 Hz the step would show on screen). Not ported: the second half of the
+step, which turns the pitch and yaw rates by the roll angle (4000:7f2b .. 800d).
+
 ## Who hits whom: the MISN-1A fight (measured 2026-12-09)
 
 - Every hit on an aircraft (gun round, missile, ram, terrain) goes through the aircraft hit handler, overlay ovr089

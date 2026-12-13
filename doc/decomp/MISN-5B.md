@@ -53,6 +53,28 @@ aircraft with logging breakpoints) has MAX_G 8 for the MiG-21 and a load demand 
 0 (pitch stick 16 / 12 / 8 of 16), var38 about 9, the alpha command 5.5-10.5 deg as m / q / gain x 1.5 x g - 3
 (gain 4.5). In the original the level-2 MiG's demand was 8 in 222 frames of 372, 0 in 109, 3 in 41.
 
-So the original's MiG makes less of the same command and loses far less speed doing it. Next: the MiG-21's lift
-and drag at high load, read live (the force parts at 5401:078C, `mass_watch.py`, during a pull) against the
-remake's (`SCJetpPlane`, MiG-21 JDYN), and the bank hold's hunting (roll rate of the MiG-21 at full roll stick).
+So the original's MiG makes less of the same command and loses far less speed doing it.
+
+## The cause: the original turns the airframe by less than its rate
+
+Read live from `misn5b_pass` with logging breakpoints (new probes):
+- Forces (`force_all.py`, the force sum 5401:061b for every aircraft at the mass call's return 5401:0712; the four
+  vectors in kN): the lift is gain 4.5 x q x (alpha + 3), the drag the remake's polar (Cd 4.9 at 4.4 deg effective
+  in both), thrust 79.9 kN at full throttle. The MiG's body alpha (lift direction in the body frame) stays at
+  0.7-2 deg for seconds while its command is 5.1-8.4: the lift, 440-610 kN, is 6-7.7 g where the remake's alpha
+  reached its command and gave 9.
+- The pitch servo (`servo_all.py`, 52e0:0bb0 at the square root's returns): the remake's law, q' = q x 0.2 / 100;
+  the MiG's pitch rate is 28-31 deg/s, at its target.
+- The attitude step (the rows before and after the object's +30h call, 4000:8002 / 8017): for a pitch angle of 1.2
+  deg a frame the nose turned 0.2-1.1 deg, 51% on average. GOG turns its 24.8 integer matrix with a byte cosine
+  table and floored products, then rebuilds the rows by cross products (GOG_BUILD.md, "The attitude step").
+
+**Ported** for AI planes (`SCJetpPlane::gogRotate`). The remake's MIG-21A now turns 14-20 deg/s at about 7.5 g
+after the pass and bleeds 277 -> 164 m/s in 6.6 s (before: 21-25 deg/s, 8-9 g, 283 -> 136 m/s in 6 s; original
+13-20 deg/s, 6-7.7 g, about 10 m/s^2). Billy's kill comes at 367 s game (one kill, as the original's run 1 at about
+350 s real) where it came at 254 and 309 s.
+
+Still different: Billy's "one on your tail" call and engagement at 168.6 s game. Its timing did not move: it is the
+lead MiG's second pass (closest 1.26 km at 172 s), which the original also flies (1.17 km at about 170 s, an attack
+from 1.19 km, then away) without Billy engaging; the original's Billy engaged on a later attack (220-250 s real).
+Next: what the original's Billy does on that second pass (his maneuver and the tail-threat flag DS:5096).

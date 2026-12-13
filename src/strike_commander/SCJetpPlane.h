@@ -101,6 +101,19 @@ protected:
     float m_seed_yaw{0.0f};
     float m_seed_roll{0.0f};
 
+    // GOG's fixed-point orientation (611e:1fad, see gogRotate): the rows span / nose / up in the original's world
+    // axes (east, north, up), 24.8 integers, the master state of an AI plane's attitude. The angles of the
+    // remake's ticks are summed and applied once per original frame (1 / ORIGINAL_FPS real s).
+    bool gog_rows_seeded{false};
+    int32_t gog_rows[3][3]{};
+    float gog_acc_pitch{0.0f};
+    float gog_acc_roll{0.0f};
+    float gog_acc_yaw{0.0f};
+    float gog_acc_time{0.0f};
+    float gog_written[3][3]{};  // the float rows last written from gog_rows (an outside write reseeds them)
+    bool usesGogRotation() const;
+    void gogRotate(float pitch_deg, float roll_deg, float yaw_deg);
+
     // Idem cote position : `position` (Vector3D) est l'etat maitre de l'integration, mais du code
     // externe (autopilote, teleport, "set altitude") ecrit x/y/z directement. On resynchronise
     // `position` depuis x/y/z quand ils divergent de la derniere valeur ecrite par updatePosition().
