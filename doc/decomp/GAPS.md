@@ -660,8 +660,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     the player (and passed low). Now bursts from beyond about 750 m fall short and the MiG hits from 400-760 m. The
     remaining low passes at 600-700 m are that flight (drop plus the drag on the common climb), with the aim exact.
 
-21. **MISN-4C compared in both games (2026-12-13, `MISN-4C.md`)** `in progress`. Autopilot stop, the SU-27 pair's
-    placement and missile attack, Billy's engagement and the player's loss at about 220-240 s agree; Billy's
-    split-S / pursuit choice is GOG's (7 +- 1 against 5 +- 1, the pursuit keeping ties). Open: after the split-S the
-    original's SU-27 leader turns on Billy; the remake's keeps on the player (Billy ends behind it, past the 140 deg
-    the target choice sees). Tools: `SC_SEED`, `SC_PILOTLOG`.
+21. **MISN-4C compared in both games (2026-12-13, `MISN-4C.md`)** `done` (sweep 184 = 183). Autopilot stop, the SU-27
+    pair's placement and missile attack, Billy's engagement and the player's loss at about 220-240 s agree; Billy's
+    split-S / pursuit choice is GOG's (7 +- 1 against 5 +- 1, the pursuit keeping ties). Fixed: a missile's blast.
+    The remake set it off at the start of the missile's last step, 35-55 m short of the target, so it never did
+    damage; GOG's collision pass runs on the moved objects and the explosion starts where the step ended. Now the
+    Sidewinder's blast hits the F-16's COCKPIT for 13-16 (original 16) and its pilot slot kills the player after one
+    or two missiles, as in the original (killed at 40 of 139); the dead player drops out of the leader's target
+    choice and it turns on Billy, as the original's did. Tools: `SC_SEED`, `SC_PILOTLOG`, `misn4c_pre` state.

@@ -636,6 +636,20 @@ void SCSimulatedObject::Simulate(float tps) {
                                                1.0f / (float) tps)
                            : this->CheckCollision(this->target);
         if (contact) {
+            if (std::getenv("SC_DAMAGE_LOG") != nullptr) {
+                Vector3D tp = this->target->plane != nullptr ? this->target->plane->position
+                                                             : this->target->object->position;
+                printf("MISSILE contact: target %.1f m from the step's start, %.1f from its end, object %.1f\n",
+                       (tp - step_start).Length(), (tp - position).Length(),
+                       (this->target->object->position - step_start).Length());
+            }
+            // GOG's collision pass runs on the moved objects (sub_221F2 before sub_500A6): the missile meets its
+            // target at the end of its step, and its explosion object (the blast, onGettingHit) starts there. Left at
+            // the step's start, the blast went off 35-55 m back and did no damage (MISN-4C: the original's first
+            // Sidewinder blast took 16 of the F-16's 139, COCKPIT, the pilot's slot to 4 of 5).
+            this->x = position.x;
+            this->y = position.y;
+            this->z = position.z;
             auto hit_event = std::make_unique<MissionEventActorHit>();
             hit_event->attacker = this->shooter;
             hit_event->target = this->target;

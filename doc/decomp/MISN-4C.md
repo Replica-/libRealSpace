@@ -1,4 +1,4 @@
-# MISN-4C: the remake against GOG's original (2026-12-13, in progress)
+# MISN-4C: the remake against GOG's original (2026-12-13)
 
 Same method as `MISN-4A.md`. Original: `m3c_watch.py 600 2 out/m4c/orig1.txt` (the debugger link dropped at about
 250 s), `M3C_EARLY=1 m3c_watch.py 120 2 out/m4c/orig2_early.txt` (samples through the autopilot jumps),
@@ -29,7 +29,27 @@ activates, then a MiG-29 pair (#9, #10) when both are gone, and a Learjet in are
   three times in four; on a 6-6 tie the pursuit, earlier in the list, stays. Both original runs split-S'd; seeds 3
   and 4 do, seeds 1 and 2 tie and pursue.
 
-## Open: who the leader fights after Billy's split-S
+## Fixed: the missile's blast, and the player's cockpit kill
+
+Logged from a state saved about 120 s in (`misn4c_pre`): `m3c_watch.py` every 0.5 s (`out/m4c/orig4_fight.txt`,
+`orig5_fight.txt`; read with Billy 9F3E against the leader CF8A) and `player_hits.py misn4c_pre 70 2`
+(`out/m4c/hits1.txt`).
+- Billy in the original: 07h pursuit in formation, then (leader attacking, 14.5 s) the 4 s break 14h, a short
+  pursuit, the split-S at 21 s with the leader 1.3 km off, the zoom climb at 29 s, and at 31 s, 2.1 km from Billy
+  and 125 deg off its track, the leader takes Billy as its target.
+- The reason is the player: the first Sidewinder hit FUSELAGE for 18 (direct), and its explosion the next frame hit
+  COCKPIT for 16 (RUDDER 10, RADIO 2, the pilot slot PLAYER 4 of 5); the second's explosion hit COCKPIT again, the
+  pilot slot went, and the kill handler ran at 40 of 139 (28%). A dead aircraft is skipped by the target choice
+  (1632:011e, flight block +96h bit 5), so the leader turned to Billy; the player's dive was the wreck's.
+- The remake's missile blasts did no damage at all: the hit (`contactWith`, on the step from its start to its end)
+  left the missile at the step's start, 35-55 m short of the player, and by the blast test the player was 50-67 m
+  away, beyond the 30 m damage radius (damage x (R - d) / R, d past the F-16's radius). GOG's collision pass runs
+  on the moved objects (sub_221F2 before sub_500A6), so the explosion starts where the missile's step ended, 1-20 m
+  from the player. The remake's missile now ends its step there before the hit: its blasts hit COCKPIT for 13-16 (as
+  the original's 16), and seed 3's player is killed by the pilot slot at the third missile (72 of 139), after which
+  the leader turns on Billy (31 choices against Billy after 53 on the player).
+
+## Was open: who the leader fights after Billy's split-S
 
 - Original (both runs): at about 180 s both SU-27s target Billy; the player's dive is the missile hits'.
 - Remake with the split-S (seeds 3, 4): only HAMMER #8 turns on Billy. Billy's split-S is followed by the zoom climb
@@ -41,6 +61,5 @@ activates, then a MiG-29 pair (#9, #10) when both are gone, and a Learjet in are
   35 s to come round, by which time the leader is 20 km away chasing the player; he then follows at its speed + 100
   (to 528 m/s). The leader guns the player down (14-16 hits).
 
-Next: in the original, log Billy (F-169F3E) and the leader from just before the engagement (save a state about
-135 s in) with `maneuver_watch.py` and positions every 0.5 s, to see where the split-S leaves him against the
-leader, and compare the remake's split-S and zoom (167c:1086 / 10c2, 167c:1003 / 103f) step by step.
+(Both from before the blast fix above: the remake's player was never killed by the missiles, so the leader kept
+it as a target and finished it with the gun.)
