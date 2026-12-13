@@ -2527,6 +2527,14 @@ void SCStrike::updateGEffects(float dt) {
         this->g_tolerance = playerGFade(this->cockpit).tolerance;
         return;
     }
+    // sub_15B67 loc_15BB5: only while the view is the cockpit (the camera's +34h method returns 6) is the tolerance
+    // drained or restored; any other view (the autopilot fly-by, the outside views) skips it and leaves the state
+    // as it is. The autopilot line-up snaps the jet level, whose negative lift read under -2.5 G and drained a
+    // redout over the fly-by that the original never shows.
+    if (this->camera_mode != View::FRONT && this->camera_mode != View::LEFT && this->camera_mode != View::RIGHT &&
+        this->camera_mode != View::REAR && this->camera_mode != View::REAL) {
+        return;
+    }
     const GFade &f = playerGFade(this->cockpit);
     float g = this->g_load_override != 0.0f ? this->g_load_override : this->player_plane->g_load;
     auto recover = [&]() {

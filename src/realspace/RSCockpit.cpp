@@ -416,6 +416,12 @@ void RSCockpit::parseMONI_INST_ALTI_INFO(uint8_t* data, size_t size) {
     ByteStream* reader = new ByteStream(data, size);
     this->MONI.INST.ALTI.x = reader->ReadUShort();
     this->MONI.INST.ALTI.y = reader->ReadUShort();
+    if (size >= 12) {
+        reader->ReadUShort();
+        reader->ReadUShort();
+        this->MONI.INST.ALTI.center_x = reader->ReadUShort();
+        this->MONI.INST.ALTI.center_y = reader->ReadUShort();
+    }
 }
 void RSCockpit::parseMONI_INST_ALTI_SHAP(uint8_t* data, size_t size) {
 	uint8_t *data2;
@@ -438,6 +444,12 @@ void RSCockpit::parseMONI_INST_AIRS_INFO(uint8_t* data, size_t size) {
     ByteStream* reader = new ByteStream(data, size);
     this->MONI.INST.AIRS.x = reader->ReadUShort();
     this->MONI.INST.AIRS.y = reader->ReadUShort();
+    if (size >= 12) {
+        reader->ReadUShort();
+        reader->ReadUShort();
+        this->MONI.INST.AIRS.center_x = reader->ReadUShort();
+        this->MONI.INST.AIRS.center_y = reader->ReadUShort();
+    }
 }
 void RSCockpit::parseMONI_INST_AIRS_SHAP(uint8_t* data, size_t size) {
 	uint8_t *data2;

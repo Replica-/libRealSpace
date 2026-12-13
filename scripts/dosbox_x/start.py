@@ -136,9 +136,9 @@ def main():
         os.remove(log)
     conf = os.path.join(WORK, "sc.conf")
     with open(conf, "w", encoding="ascii") as f:
-        # DBX_CAPTURE=DIR: record the whole run (DOSBox-X's AVI, ZMBV video and PCM sound) into DIR, by DXCAPTURE
+        # DBX_CAPTURE=DIR: record the whole run (DOSBox-X's AVI, ZMBV video and PCM sound) into DIR, by DX-CAPTURE
         captures = os.environ.get("DBX_CAPTURE", "")
-        run = "DXCAPTURE /V /A SCCD.EXE -g" if captures else "SCCD.EXE -g"
+        run = "DX-CAPTURE /V /A SCCD.EXE -g" if captures else "SCCD.EXE -g"
         if captures:
             os.makedirs(captures, exist_ok=True)
         f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES,

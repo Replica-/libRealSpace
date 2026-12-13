@@ -177,6 +177,11 @@ void DebugStrike::autotestTick() {
     if (autotest_script.empty()) {
         return;
     }
+    // runFrame leaves the drawn, interpolated state in place until the next frame's restore(): a command that moves
+    // an aircraft (the autopilot's line-up, a placement) would be overwritten by it. The script acts on the exact
+    // state, as a key pressed in checkKeyboard does. (Before, the autopilot line-up was undone: the player kept its
+    // climb and heading through the fly-by and the camera looked down on it.)
+    this->render_interp.restore();
     if (!this->autotest_loaded) {
         this->autotest_loaded = true;
         std::ifstream f(autotest_script);

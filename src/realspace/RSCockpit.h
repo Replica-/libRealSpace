@@ -62,6 +62,9 @@ struct InfoShape {
     uint16_t zoom_y{0};
     uint16_t width{0};
     uint16_t height{0};
+    // ALTI/AIRS INFO (sub_87F00): rect x1,y1,x2,y2 then the needle centre, in screen coordinates (0 if absent)
+    uint16_t center_x{0};
+    uint16_t center_y{0};
     RLEShape SHAP;
     RSImageSet ARTS;
 };

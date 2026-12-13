@@ -187,6 +187,10 @@ void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *
                    this->active_camera != cam, subject != this->active_subject, target != this->active_target);
         }
         cam->activate(subject, target);
+        // place the new camera at once: its first frame is drawn before the director's next tick, and showed the
+        // previous camera's last position (after the start sequence, one frame from beside the runway, 2 km away,
+        // at the autopilot fly-by's first frame)
+        cam->tick(0.0f, this->out_pos, this->out_aim, this->out_up);
     }
     this->active_camera = cam;
     this->active_subject = subject;

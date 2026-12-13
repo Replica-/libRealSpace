@@ -156,7 +156,7 @@ void DebugScreen::refresh(void){
         DebugStrike::pending_shot.clear();
     }
     // SC_RECORD=FILE.mp4: pipe every second frame of the game's picture to ffmpeg (H.264), at the original's real
-    // time rate (with --headless a frame is 1/60 game s, the game clock runs 1.098 x real time); no sound
+    // time rate (with --headless a frame is 1/60 real s, the frame clock of the autotest scripts); no sound
     if (const char *record = std::getenv("SC_RECORD")) {
         static FILE *pipe = nullptr;
         static int rec_w = 0, rec_h = 0;
@@ -168,7 +168,7 @@ void DebugScreen::refresh(void){
             snprintf(cmd, sizeof(cmd),
                      "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgb24 -s %dx%d -r %.4f -i - -vf vflip "
                      "-c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p \"%s\"",
-                     rec_w, rec_h, 60.0 * 1.098 / 2.0, record);
+                     rec_w, rec_h, 30.0, record);
             pipe = _popen(cmd, "wb");
         }
         if (pipe != nullptr && (rec_frame++ % 2) == 0) {

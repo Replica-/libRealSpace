@@ -302,7 +302,7 @@ void SCCameraSequence::applyInstruction(const COMPInstr &instr) {
 //  Tick
 // ---------------------------------------------------------------------------
 
-bool SCCameraSequence::s_debug = false;
+bool SCCameraSequence::s_debug = std::getenv("SC_COMPLOG") != nullptr;  // SC_COMPLOG=1 dumps every sequence step
 
 void SCCameraSequence::dump(const char *tag) const {
     if (!s_debug) {

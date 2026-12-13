@@ -2289,32 +2289,18 @@ void SCCockpit::RenderAlti(Point2D pmfd_left = {177, 179}, FrameBuffer *fb = nul
     Point2D bottom_right = {pmfd_left.x + raws_size.x, pmfd_left.y + raws_size.y};
     shape->SetPosition(&pmfd_left);
     fb->drawShape(shape);
-    // Calculate altitude in feet
-    float altiInFeet = this->altitude * 3.28084f;
-
-    // Calculate angles for each needle
-    // 1000s needle (full circle = 10,000 feet)
-    float thousandsAngle = (altiInFeet / 10000.0f) * 2.0f * (float)M_PI;
-    // 100s needle (full circle = 1,000 feet)
-    float hundredsAngle = (fmodf(altiInFeet, 1000.0f) / 1000.0f) * 2.0f * (float)M_PI;
-
-    // Calculate center position of the altimeter
+    // loc_17432 / loc_174CA (GOG 10551/105E9): whole feet = altitude * 839/256 (floored), one needle of radius 8 in
+    // colour 29 from the INFO centre, a full turn per 1000 ft, 0 at 3 o'clock and clockwise (the line routine
+    // sub_17242: x = cx + 8 cos a, y = cy + 8 sin a, screen y down)
     Point2D center = {pmfd_left.x + raws_size.x / 2, pmfd_left.y + raws_size.y / 2};
-
-    // Calculate needle lengths
-    int thousandsLength = raws_size.x / 2 - 5;
-    int hundredsLength = raws_size.x / 2 - 6;
-
-    // Calculate needle endpoints
-    Point2D thousandsEnd = {center.x + (int)(thousandsLength * sinf(thousandsAngle)),
-                            center.y - (int)(thousandsLength * cosf(thousandsAngle))};
-
-    Point2D hundredsEnd = {center.x + (int)(hundredsLength * sinf(hundredsAngle)),
-                           center.y - (int)(hundredsLength * cosf(hundredsAngle))};
-
-    // Draw needles
-    fb->line(center.x, center.y, thousandsEnd.x, thousandsEnd.y, 223); // Thousands needle
-    fb->line(center.x, center.y, hundredsEnd.x, hundredsEnd.y, 90);    // Hundreds needle (different color)
+    const InfoShape &info = this->cockpit->MONI.INST.ALTI;
+    if (info.center_x != 0 || info.center_y != 0) {
+        center = {pmfd_left.x + info.center_x - info.x, pmfd_left.y + info.center_y - info.y};
+    }
+    int feet = (int) floorf(this->altitude * 839.0f / 256.0f);
+    int in_thousand = ((feet % 1000) + 1000) % 1000;
+    float a = degreeToRad((float) ((in_thousand * 256 / 100 * 36) >> 8));
+    fb->line(center.x, center.y, center.x + (int) floorf(8.0f * cosf(a)), center.y + (int) floorf(8.0f * sinf(a)), 29);
 }
 void SCCockpit::RenderSpeedOmetter(Point2D pmfd_left = {125, 166}, FrameBuffer *fb = nullptr) {
     if (!fb) {
@@ -2334,19 +2320,17 @@ void SCCockpit::RenderSpeedOmetter(Point2D pmfd_left = {125, 166}, FrameBuffer *
     Point2D bottom_right = {pmfd_left.x + raws_size.x, pmfd_left.y + raws_size.y};
     shape->SetPosition(&pmfd_left);
     fb->drawShape(shape);
-    // Calculate speed in knots
-    float speedInKnots = this->speed;
-    // Calculate angle for the needle
-    float speedAngle = (speedInKnots / 1500.0f) * 2.0f * (float)M_PI; // Assuming max speed is 600 knots
-    // Calculate center position of the speedometer
+    // loc_174EE / loc_17598 (GOG 1060D/106B7): knots * 36/85 degrees (850 kt a turn), at most 359, 0 at 3 o'clock
+    // and clockwise; sub_172F3 draws no needle but a tick on the rim, radius 6 to 8, in colour 233
     Point2D center = {pmfd_left.x + raws_size.x / 2, pmfd_left.y + raws_size.y / 2};
-    // Calculate needle length
-    int needleLength = raws_size.x / 2 - 5; // Adjusted for the size of the speedometer
-    // Calculate needle endpoint
-    Point2D needleEnd = {center.x + (int)(needleLength * sinf(speedAngle)),
-                         center.y - (int)(needleLength * cosf(speedAngle))};
-    // Draw the needle
-    fb->line(center.x, center.y, needleEnd.x, needleEnd.y, 223); // Draw the speed needle
+    const InfoShape &info = this->cockpit->MONI.INST.AIRS;
+    if (info.center_x != 0 || info.center_y != 0) {
+        center = {pmfd_left.x + info.center_x - info.x, pmfd_left.y + info.center_y - info.y};
+    }
+    int deg = (std::min)((int) (this->speed * 36.0f / 85.0f), 359);
+    float a = degreeToRad((float) (std::max)(deg, 0));
+    fb->line(center.x + (int) floorf(6.0f * cosf(a)), center.y + (int) floorf(6.0f * sinf(a)),
+             center.x + (int) floorf(8.0f * cosf(a)), center.y + (int) floorf(8.0f * sinf(a)), 233);
 }
 
 void SCCockpit::RenderMasterWarning(Point2D master_warning_pos, FrameBuffer *fb) {
@@ -3126,7 +3110,8 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
 void SCCockpit::RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *alti_band) {
     if (!fb) fb = VGA.getFrameBuffer();
 
-    float alti_in_feet = this->altitude * 3.28084f;
+    // sub_196F3 (GOG 12854): whole feet above sea level, altitude * 839/256 floored
+    float alti_in_feet = floorf(this->altitude * 839.0f / 256.0f);
     Point2D alti_size = {alti_band->width, alti_band->height};
     Point2D bottom_right = {alti_top_left.x + alti_size.x, alti_top_left.y + alti_size.y};
     int center_y = alti_top_left.y + alti_size.y / 2;

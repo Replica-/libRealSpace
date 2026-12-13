@@ -78,3 +78,37 @@ Still different: Billy's "one on your tail" call and engagement at 168.6 s game.
 lead MiG's second pass (closest 1.26 km at 172 s), which the original also flies (1.17 km at about 170 s, an attack
 from 1.19 km, then away) without Billy engaging; the original's Billy engaged on a later attack (220-250 s real).
 Next: what the original's Billy does on that second pass (his maneuver and the tail-threat flag DS:5096).
+
+## Side-by-side video review (2026-12-14)
+
+Both games recorded from the start (original: `DBX_CAPTURE` with `DX-CAPTURE`; remake: `SC_RECORD=FILE.mp4`, 30 fps,
+one frame in two of the autotest's 60 a second), the remake's keys shifted so they come at the same time after the
+runway view (original 10.13 s into its capture, remake 0.9 s). What the review found:
+
+- **Start.** Both open on the same outside fly-around of the runway (the start camera sequence); the first video
+  cut the original's away. Not a difference.
+- **The autopilot jump.** Three faults, fixed:
+  - The G effects ran in every view. GOG's sub_15B67 (loc_15BB5) drains or restores the tolerance only while the
+    view is the cockpit (the camera's +34h method returns 6). The line-up snaps the jet level, its lift read under
+    -2.5 G, and the remake showed a red-out over the whole fly-by. `SCStrike::updateGEffects` now returns in any
+    view other than the cockpit ones.
+  - The camera's first frame was its previous position (beside the runway, 2 km off, looking down) because a new
+    director camera was first placed by the next tick. `SCCameraDirector::activateCamera` places it at once.
+  - In the autotest only: the script ran while the drawn, interpolated state was in place, so the line-up was
+    undone by the next frame's restore and the jet kept its climb and heading through the fly-by. The script now
+    restores the exact state first (`DebugStrike::autotestTick`), as a key handled in `checkKeyboard` sees it.
+  After: an outside fly-by of the level flight, the camera overtaken by it, then the cockpit, as in the original.
+- **Hits on the player.** Not a remake fault. `player_hits.py` on the original (state `misn5b_accel`, 600 s): the
+  first gun hits after about 320 s of flight, the player shot down at about 470 s. The remake, 750 s with the
+  test's script: gun hits (weapon type 8, 7 damage each, the original's amount) at about 250 s and five more around
+  500-600 s, with the hit shake. The two flights differ (the scripts fly differently), so the times are not
+  comparable; both games do shoot the player.
+- **Cockpit dials and HUD altitude.** The remake's dials were guesses. GOG (listing loc_17432/loc_174CA and
+  loc_174EE/loc_17598, GOG 10551/105E9, 1060D/106B7) draws one line per dial from the INFO chunk's centre (its 5th
+  and 6th words, which the remake did not read), 0 deg at 3 o'clock and clockwise:
+  - ALTI: whole feet = metres x 839/256 floored; one needle of radius 8, colour 29, a turn per 1000 ft.
+  - AIRS: knots x 36/85 deg (850 kt a turn), at most 359; a tick on the rim from radius 6 to 8, colour 233.
+  - HUD altitude (sub_196F3, GOG 12854): metres x 839/256, floored, where the remake used x 3.28084 (10 ft more
+    at 10,000 ft).
+  Ported in `SCCockpit::RenderAlti`, `RenderSpeedOmetter`, `RenderAltiBandRoll` and `RSCockpit`'s INFO parsers.
+- Sweep 186 = SAME as 185.
