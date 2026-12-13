@@ -3158,6 +3158,14 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
     // 1911:214c: velocity = motion x DS:322B, the frame rate clamped to 25 (5b34:07b2), while the frame lasts DS:322F
     // = 10/256 s at the 25.6 Hz the simulation ticks at: the wingman keeps 25 x 10/256 = 0.977 of the motion
     event.velocity = motion * (std::min)(1.0f / dt, 25.0f);
+    if (std::getenv("SC_FORM_LOG") != nullptr) {
+        // the numbers scripts/dosbox_x/form_probe.py reads inside GOG's 1911:17f2, per tick
+        printf("FORM %s#%d step %.3f slotdist %.1f corr %.3f behind %d |lead vel| %.2f |lead nose| %.4f "
+               "|mean nose| %.4f |motion| %.3f new vel %.2f nose_scale %.4f\n",
+               owner->actor_name.c_str(), owner->actor_id, step, slot_distance, correction, behind ? 1 : 0,
+               lead->worldVelocity().Length(), lead_nose.Length() * lead->frame_nose_scale, mean_nose.Length(),
+               motion.Length(), event.velocity.Length(), lead->frame_nose_scale);
+    }
     SCPilot::AttitudeFromAxes(lead_nose, mean_span, event.yaw, event.pitch, event.roll);
     MessageBus::getInstance().publish(std::make_unique<PlaneKinematicEvent>(event));
     return true;

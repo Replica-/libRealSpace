@@ -45,6 +45,18 @@ no profile and no plane. `GameState.wingman` now starts as `BILLY`. The briefing
 The likely cause is the same as MISN-3B's open point: the wingman's slip. In the original Billy drops back about
 10.7 m/s (3-4% of the leader's speed); in the remake about 4.4 m/s. With Billy 2.4 km back, the chasing MiG leader
 meets Billy before it reaches the player and turns away. With Billy at 1.6 km, it passes him, Billy breaks on the
-player's tail threat, and the MiG flies on to the player. Next: measure the slip in GOG's formation step for this
-jump's heading (the frame nose length after the jump depends on the jump direction: 0.944 at 16.3 deg in MISN-3B),
-with `form_probe.py`.
+player's tail threat, and the MiG flies on to the player.
+
+### Inside the formation step (2026-12-13, `form_probe.py 9F3E 80`, `out/m3c/probe3c.txt`)
+
+Measured in the original after the second jump, against the remake's new `SC_FORM_LOG=1` print (the same numbers
+per tick, from `SCAIBrain::formationGuidance`):
+- The leader's frame nose is short in both games: 0.9448 (original) and 0.9486 (remake).
+- **The slot is not the same.** In the original, 17cd:108f gives Billy a slot only about 345 m from the player,
+  offset (236, -246, 45). Billy is 360-400 m behind that slot and still falling back: the catch-up (20 m/s cap) does
+  not close the gap against the short nose. In the remake, Billy holds a slot about 1.07 km back, within 10-15 m.
+  So the remake picks a different slot here. The original seems to use the close one while no enemy is active; MISN-3B
+  saw the wide one (1000 m back, 280 m to the side) with enemies about. Next: read which slot 17cd:108f returns in
+  this state and compare it with `formationSlot`.
+- Caution: the probe's breakpoint slows the original while it samples (DS:322B 20.76 fps, 322F 12/256), so speeds
+  read during probing are approximate.

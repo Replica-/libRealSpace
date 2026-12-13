@@ -4,8 +4,11 @@
     python scripts/dosbox_x/start.py [MISN-1A]     (prints DOSBox-X's pid; flight starts ~20-30 s later)
 
 Then use sc.py / shot.py / stack.py / disasm.py in this folder; states.py saves and loads whole-machine states by
-name, bplog.py sets breakpoints that log and keep running (both need the patched build, see EXE). Stop it with Stop-Process -Id <pid> (only that
-pid: other projects run their own DOSBox-X).
+name, bplog.py sets breakpoints that log and keep running (both need the patched build, see EXE).
+    python scripts/dosbox_x/start.py --stop       (stops the instance started with this WORK's sc.conf, no other:
+                                                   other projects run their own DOSBox-X)
+The link helpers, the bridge and the headless launcher are shared with the X-COM Apocalypse tools
+(D:/development/dosbox-x-src/tools/dosdbg, DOSDBG to point elsewhere).
 
 Like scripts/run_original.ps1, it copies the small game files (not the CD image) to out/dosbox_x/game and patches
 that copy of the loader (SCCD.EXE) to start STRIKE.EXE straight into the mission. The DOSBox-X settings that
@@ -24,12 +27,16 @@ Audio is pulled by SDL's "disk" driver into NUL (silent, nothing opened).
 """
 import os
 import shutil
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-# The patched build (D:/development/dosbox-x-src, tag dosbox-x-v2026.12.01 plus save states and logging breakpoints
+DOSDBG = os.environ.get("DOSDBG", r"D:\development\dosbox-x-src\tools\dosdbg")
+sys.path.insert(0, DOSDBG)
+import launch  # noqa: E402  (the shared headless launcher)
+# The patched build (D:/development/dosbox-x-src = github.com/Replica-/dosbox-x branch dosdbg, a fork of
+# joncampbell123/dosbox-x; dosbox-x-debugger.patch here is its diff against upstream 2026.12.01; tag
+# dosbox-x-v2026.12.01 plus save states and logging breakpoints
 # in src/debug/debug.cpp: SAVESTATE / LOADSTATE / BPLOG, see states.py and bplog.py) when it is there, else the
 # stock 2026.12.01 build. DBX_EXE picks another.
 PATCHED_EXE = r"D:\development\dosbox-x-src\bin\x64\Release\dosbox-x.exe"
@@ -116,6 +123,10 @@ SCCD.EXE -g
 
 
 def main():
+    if sys.argv[1:2] == ["--stop"]:
+        pids = launch.stop(os.path.join(WORK, "sc.conf"))
+        print("stopped %s" % (" ".join(map(str, pids)) or "nothing"))
+        return
     mission = sys.argv[1] if len(sys.argv) > 1 else "MISN-1A"
     copy_game(mission)
     log = os.path.join(WORK, "dosbox.log")
@@ -124,11 +135,10 @@ def main():
     conf = os.path.join(WORK, "sc.conf")
     with open(conf, "w", encoding="ascii") as f:
         f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES))
-    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE="NUL",
-               SDL_DISKAUDIODELAY="0")
-    # DOSBox-X runs in WORK, so MEMDUMPBIN files land there
-    p = subprocess.Popen([EXE, "-conf", conf, "-nogui", "-nomenu"], cwd=WORK, env=env,
-                         creationflags=subprocess.DETACHED_PROCESS)
+    # Headless (no game window, no sound, the debugger's console hidden) by the shared launcher, see
+    # dosdbg/launch.py. DBX_VISIBLE=1 shows them. DOSBox-X runs in WORK, so MEMDUMPBIN files and the link's own
+    # log (control.log) land there.
+    p = launch.start(EXE, conf, WORK, visible=os.environ.get("DBX_VISIBLE", "") not in ("", "0"))
     print(p.pid)
 
 

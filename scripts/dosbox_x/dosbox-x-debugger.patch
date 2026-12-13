@@ -1,21 +1,5 @@
-DOSBox-X debugger additions used by start.py / states.py / bplog.py / lock5a.py (2026-12-13).
-
-Base: https://github.com/joncampbell123/dosbox-x tag dosbox-x-v2026.12.01 (commit 9a9f97e), cloned to
-D:/development/dosbox-x-src. Apply with `git apply` there, then build Release x64 with the VS 2022 Build Tools:
-
-  MSBuild.exe vs/dosbox-x.sln -p:Configuration=Release -p:Platform=x64 -p:PlatformToolset=v143 -m
-
-(the projects ask for the VS 2019 toolset v142; v143 builds them). Output: bin/x64/Release/dosbox-x.exe.
-
-- debug.cpp: SAVESTATE path / LOADSTATE path (whole-machine state to a file, no prompts); BPLOG seg:off [IFW=...]
-  [IF=...] [M=...] [STOP] logging breakpoints (a line per hit with registers and memory, the game keeps running),
-  BPLOGDEL id, BPLOGFILE path; BPLIST shows them.
-- debug_mcp.cpp + pic.cpp: the control link's tick handler (ControlServer_Poll) added to the save-state table of
-  timer handlers. Without it every load restored that handler as NULL and crashed at the next tick (stock bug).
-- dosbox.cpp: exit with a message instead of calling a NULL CPU decoder or callback handler.
-
 diff --git a/src/debug/debug.cpp b/src/debug/debug.cpp
-index 36c909c..c601af6 100644
+index 36c909c..bd138ae 100644
 --- a/src/debug/debug.cpp
 +++ b/src/debug/debug.cpp
 @@ -680,10 +680,18 @@ public:
@@ -290,11 +274,195 @@ index 36c909c..c601af6 100644
  #if C_HEAVY_DEBUG
  
  	if (command == "BPM") { // Add new breakpoint
+@@ -5362,7 +5586,8 @@ void DEBUG_Enable_Handler(bool pressed) {
+     if (hidedebugger) {
+         hidedebugger=false;
+ #if defined(WIN32) && !defined(_WIN32_WINDOWS)
+-        ShowWindow(GetConsoleWindow(), SW_SHOW);
++        extern bool WIN32_DebuggerHidden();
++        if (!WIN32_DebuggerHidden()) ShowWindow(GetConsoleWindow(), SW_SHOW);
+ #endif
+     } else if (tohide && (runnormal||debug_running||debugging)) {
+         hidedebugger=true;
+diff --git a/src/debug/debug_gui.cpp b/src/debug/debug_gui.cpp
+index 6de6f1f..750298d 100644
+--- a/src/debug/debug_gui.cpp
++++ b/src/debug/debug_gui.cpp
+@@ -602,8 +602,11 @@ void DBGUI_StartUp(void) {
+     AttachConsoleProc pAttachConsole =
+         (AttachConsoleProc)GetProcAddress(kernel, "AttachConsole");
+ 
+-    if(!pAttachConsole || !pAttachConsole(ATTACH_PARENT_PROCESS))
++    if(!pAttachConsole || !pAttachConsole(ATTACH_PARENT_PROCESS)) {
++        extern void WIN32_HideConsoleIfHeadless();
+         AllocConsole();
++        WIN32_HideConsoleIfHeadless();
++    }
+     freopen("CONIN$", "r", stdin);
+     freopen("CONOUT$", "w", stdout);
+     freopen("CONOUT$", "w", stderr);
+@@ -623,6 +626,10 @@ void DBGUI_StartUp(void) {
+             resize_term(win_main_maxy, win_main_maxx);
+         }
+     }
++    {
++        extern void WIN32_HideConsoleIfHeadless();
++        WIN32_HideConsoleIfHeadless(); /* resize_term may show the console again */
++    }
+ #endif
+ 
+ 	cbreak();       /* take input chars one at a time, no wait for \n */
 diff --git a/src/debug/debug_mcp.cpp b/src/debug/debug_mcp.cpp
-index 64eb329..a01dc63 100644
+index 64eb329..5f2ada9 100644
 --- a/src/debug/debug_mcp.cpp
 +++ b/src/debug/debug_mcp.cpp
-@@ -712,3 +712,10 @@ bool DEBUG_MCP_IsCapturingOutput() { return false; }
+@@ -17,7 +17,9 @@
+ #include <atomic>
+ #include <chrono>
+ #include <climits>
++#include <cstdarg>
+ #include <cstdio>
++#include <ctime>
+ #include <deque>
+ #include <mutex>
+ #include <string>
+@@ -26,6 +28,31 @@
+ 
+ namespace {
+ 
++// The link's own messages (connect, close and why). stderr is lost once the debugger has redirected it to its
++// console (hidden or absent under the bridge), so they also go to control.log in the working folder.
++std::mutex g_log_mutex;
++
++void ControlLog(const char* format, ...)
++{
++    char text[1024];
++    va_list args;
++    va_start(args, format);
++    std::vsnprintf(text, sizeof(text), format, args);
++    va_end(args);
++
++    std::fputs(text, stderr);
++
++    std::lock_guard<std::mutex> lock(g_log_mutex);
++    if (FILE* f = std::fopen("control.log", "a")) {
++        const std::time_t now = std::time(nullptr);
++        char stamp[16];
++        std::strftime(stamp, sizeof(stamp), "%H:%M:%S ", std::localtime(&now));
++        std::fputs(stamp, f);
++        std::fputs(text, f);
++        std::fclose(f);
++    }
++}
++
+ constexpr const char* CONTROL_HOST = "127.0.0.1";
+ 
+ constexpr int SOCKET_POLL_TIMEOUT_MS = 50;
+@@ -180,14 +207,14 @@ bool Connect()
+     IPaddress address = {};
+ 
+     if (SDLNet_ResolveHost(&address, CONTROL_HOST, g_port) < 0) {
+-        std::fprintf(stderr,
++        ControlLog(
+                      "[ControlClient] SDLNet_ResolveHost failed: %s\n",
+                      SDLNet_GetError());
+ 
+         return false;
+     }
+ 
+-    std::fprintf(stderr,
++    ControlLog(
+                  "[ControlClient] connecting to %s:%u...\n",
+                  CONTROL_HOST,
+                  static_cast<unsigned>(g_port));
+@@ -200,7 +227,7 @@ bool Connect()
+     SDLNet_SocketSet socket_set = SDLNet_AllocSocketSet(1);
+ 
+     if (!socket_set) {
+-        std::fprintf(stderr,
++        ControlLog(
+                      "[ControlClient] SDLNet_AllocSocketSet failed: %s\n",
+                      SDLNet_GetError());
+ 
+@@ -209,7 +236,7 @@ bool Connect()
+     }
+ 
+     if (SDLNet_TCP_AddSocket(socket_set, socket) < 0) {
+-        std::fprintf(stderr,
++        ControlLog(
+                      "[ControlClient] SDLNet_TCP_AddSocket failed: %s\n",
+                      SDLNet_GetError());
+ 
+@@ -226,7 +253,7 @@ bool Connect()
+ 
+     g_connected.store(true);
+ 
+-    std::fprintf(stderr,
++    ControlLog(
+                  "[ControlClient] connected to %s:%u\n",
+                  CONTROL_HOST,
+                  static_cast<unsigned>(g_port));
+@@ -327,7 +354,7 @@ bool Receive()
+             static_cast<size_t>(received));
+ 
+     if (g_receive_buffer.size() > MAX_RECEIVE_BUFFER) {
+-        std::fprintf(stderr,
++        ControlLog(
+                      "[ControlClient] receive buffer overflow\n");
+ 
+         return false;
+@@ -402,8 +429,8 @@ void ThreadMain()
+         //
+ 
+         if (!FlushOutgoing()) {
+-            std::fprintf(stderr,
+-                         "[ControlClient] connection lost while sending\n");
++            ControlLog(
++                         "[ControlClient] connection lost while sending: %s\n", SDLNet_GetError());
+ 
+             CloseConnection();
+             continue;
+@@ -419,7 +446,7 @@ void ThreadMain()
+                         SOCKET_POLL_TIMEOUT_MS);
+ 
+         if (ready < 0) {
+-            std::fprintf(stderr,
++            ControlLog(
+                          "[ControlClient] SDLNet_CheckSockets failed: %s\n",
+                          SDLNet_GetError());
+ 
+@@ -432,8 +459,8 @@ void ThreadMain()
+ 
+         if (g_socket && SDLNet_SocketReady(g_socket)) {
+             if (!Receive()) {
+-                std::fprintf(stderr,
+-                             "[ControlClient] connection closed\n");
++                ControlLog(
++                             "[ControlClient] connection closed by the bridge (recv): %s\n", SDLNet_GetError());
+ 
+                 CloseConnection();
+                 continue;
+@@ -589,7 +616,7 @@ void ControlServer_Start(const uint16_t port)
+         return;
+ 
+     if (SDLNet_Init() < 0) {
+-        std::fprintf(stderr,
++        ControlLog(
+                      "[ControlClient] SDLNet_Init failed: %s\n",
+                      SDLNet_GetError());
+ 
+@@ -671,10 +698,6 @@ void ControlServer_Poll()
+ {
+     std::string command;
+     while (PopIncoming(command)) {
+-        std::fprintf(stderr,
+-                     "[ControlClient] mcp command %s\n",
+-                     command.c_str());
+-
+         ProcessControlCommand(command);
+     }
+ }
+@@ -712,3 +735,10 @@ bool DEBUG_MCP_IsCapturingOutput() { return false; }
  void DEBUG_MCP_CaptureMessage(const char*) {}
  
  #endif
@@ -305,6 +473,47 @@ index 64eb329..a01dc63 100644
 +// next tick). This entry puts it in the table.
 +void *ControlServer_Poll_PIC_Timer = (void*)((uintptr_t)ControlServer_Poll);
 +#endif
+diff --git a/src/debug/debug_win32.cpp b/src/debug/debug_win32.cpp
+index 61a669f..76f7183 100644
+--- a/src/debug/debug_win32.cpp
++++ b/src/debug/debug_win32.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include <windows.h>
+ #include <stdio.h>
++#include <stdlib.h>
+ #include <stdarg.h>
+ 
+ #ifndef min
+@@ -76,8 +77,21 @@ static void ResizeConsole( HANDLE hConsole, SHORT xSize, SHORT ySize ) {
+ #define ENABLE_VIRTUAL_TERMINAL_INPUT 0x0200
+ #endif
+ void DEBUG_ShowMsg(char const* format,...);
++/* Headless debugger: with DOSBOX_DEBUGGER_HIDDEN set (librealspace's start.py drives the debugger over the control
++   link only), the console the debugger draws in is never shown. Started with CREATE_NO_WINDOW the console has no
++   window at all; this covers a console that AllocConsole() made visible anyway. */
++bool WIN32_DebuggerHidden() {
++	const char* v = getenv("DOSBOX_DEBUGGER_HIDDEN");
++	return v != NULL && *v != 0 && *v != '0';
++}
++void WIN32_HideConsoleIfHeadless() {
++	if (!WIN32_DebuggerHidden()) return;
++	HWND w = GetConsoleWindow();
++	if (w != NULL) ShowWindow(w, SW_HIDE);
++}
+ void WIN32_Console() {
+ 	AllocConsole();
++	WIN32_HideConsoleIfHeadless();
+ 	SetConsoleTitle("DOSBox-X Debugger");
+ 	HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+ 	DWORD dwMode = 0;
+@@ -88,5 +102,6 @@ void WIN32_Console() {
+ 	DWORD dwInMode = 0;
+ 	if (GetConsoleMode(hIn, &dwInMode)) SetConsoleMode(hIn, dwInMode | ENABLE_VIRTUAL_TERMINAL_INPUT);
+ 	ResizeConsole(hOut,80,50);
++	WIN32_HideConsoleIfHeadless();
+ }
+ #endif
 diff --git a/src/dosbox.cpp b/src/dosbox.cpp
 index 622b80c..30f87b6 100644
 --- a/src/dosbox.cpp
