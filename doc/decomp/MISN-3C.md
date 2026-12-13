@@ -60,3 +60,28 @@ per tick, from `SCAIBrain::formationGuidance`):
   this state and compare it with `formationSlot`.
 - Caution: the probe's breakpoint slows the original while it samples (DS:322B 20.76 fps, 322F 12/256), so speeds
   read during probing are approximate.
+
+**Correction (same day):** those distances were wrong (positions from different frames). Recomputed from same-frame
+positions, the remake's Billy holds the close slot (|offset| 364, `SC_FORM_LOG`) at about 377 m from the player
+until the MiGs come. With enemies active he takes the wide slot at about 1.1 km, as he should. The original's Billy
+never holds the close slot: he sits 290-300 m straight behind it (to slot (59, 250, 62)) and drifts back, from about
+470 m after the jump to 1.2 km at 167 s and 1.64 km at 260 s, without any MiGs.
+
+The leader's nose after this jump is (52, 238)/256 in the original against (53, 237)/256 in the remake: not the cause.
+
+### The cause: the original's frame rate
+
+17f2 builds the motion with DS:322F (the frame time, truncated to whole 1/256 s) and sets the velocity to the motion
+x DS:322B (the frame rate, capped at 25). Their product is the share of the leader's step the wingman keeps each
+frame: 0.977 at the 25 fps cap (10/256), but 0.92-0.99 below it (21.5 fps: 11/256, 0.924).
+
+Logged undisturbed with a logging breakpoint at 1911:21a8 (`scripts/dosbox_x/fps_slot_log.py 9F3E 90`, 1498
+formation steps, 88 s emulated): the original flies this part at **22.85 fps on average**, not 25. Frame times:
+10/256 x688, 11/256 x500, 12/256 x218, 13/256 x76, 14/256 x14, 16/256 x2. Mean kept 0.960; Billy falls back 8.7 m/s
+(slot distance 732 -> 1495 m).
+
+The remake ticks at a fixed 10/256 s with 322B = 25 (item 15), so it always keeps 0.977, and the catch-up holds Billy
+on his slot. So the slip is an effect of the original's frame rate on DOSBox's 25000-cycle machine. On a machine fast
+enough to hold 25 fps, the original's wingman holds formation as the remake's does. Matching the slip means modelling
+the slower machine's frame times (not done; a decision for the user). MISN-3B's "slip starts 60 s late" is very
+likely the same effect.

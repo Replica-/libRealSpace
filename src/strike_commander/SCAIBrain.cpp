@@ -3161,10 +3161,21 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
     if (std::getenv("SC_FORM_LOG") != nullptr) {
         // the numbers scripts/dosbox_x/form_probe.py reads inside GOG's 1911:17f2, per tick
         printf("FORM %s#%d step %.3f slotdist %.1f corr %.3f behind %d |lead vel| %.2f |lead nose| %.4f "
-               "|mean nose| %.4f |motion| %.3f new vel %.2f nose_scale %.4f\n",
+               "|mean nose| %.4f |motion| %.3f new vel %.2f nose_scale %.4f offset (%.0f %.0f %.0f) |offset| %.0f "
+               "spch %d enemies_active %d\n",
                owner->actor_name.c_str(), owner->actor_id, step, slot_distance, correction, behind ? 1 : 0,
                lead->worldVelocity().Length(), lead_nose.Length() * lead->frame_nose_scale, mean_nose.Length(),
-               motion.Length(), event.velocity.Length(), lead->frame_nose_scale);
+               motion.Length(), event.velocity.Length(), lead->frame_nose_scale, offset.x, offset.y, offset.z,
+               offset_length, (int) owner->profile->radi.spch, mood.enemies_active ? 1 : 0);
+        if (mood.enemies_active) {
+            for (auto actor : owner->mission->actors) {
+                if (actor->team_id == 255 && actor->plane != nullptr && actor->brain != nullptr && actor->is_active &&
+                    !actor->is_destroyed && actor->object != nullptr && actor->object->alive) {
+                    printf("FORM   enemy active: %s#%d on_ground %d\n", actor->actor_name.c_str(), actor->actor_id,
+                           actor->plane->on_ground ? 1 : 0);
+                }
+            }
+        }
     }
     SCPilot::AttitudeFromAxes(lead_nose, mean_span, event.yaw, event.pitch, event.roll);
     MessageBus::getInstance().publish(std::make_unique<PlaneKinematicEvent>(event));

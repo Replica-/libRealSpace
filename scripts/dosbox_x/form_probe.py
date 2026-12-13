@@ -94,6 +94,9 @@ def main():
             along = sum(corrv[i] * mean[i] for i in range(3)) / max(1e-6, length(mean))
             line += (" | |lead nose| %.4f |own nose| %.4f |mean nose| %.4f |motion| %.3f corr along nose %.3f"
                      % (length(lnose), length(wnose), length(mean), length(motion), along))
+            # the vectors themselves (x east, y north, z up), and where the wingman sits against the slot
+            line += " | lead nose (%.4f %.4f %.4f) corr vec (%.3f %.3f %.3f) to slot (%.1f %.1f %.1f)" % (
+                *lnose, *corrv, *to_slot)
             if last is not None and f > last[0]:
                 moved_l = math.dist(lpos, last[1]) / (f - last[0])
                 moved_w = math.dist(wpos, last[2]) / (f - last[0])

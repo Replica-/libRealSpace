@@ -615,5 +615,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     `m3c_watch.py`). Route and fight shape agree. Open: Billy slips back 4.4 m/s in the remake against 10.7 m/s in the
     original (2 original runs, 3 remake runs, each consistent), so the MiG leader reaches the player (60 m, gun
     attack) instead of meeting Billy 2.4 km back and turning away, and Billy breaks on the tail threat instead of
-    engaging the MiG-29R at about 200 s. Same open point as item 16's slip. Sweep 179 (Billy now flies in MISN-3C, 5BB,
+    engaging the MiG-29R at about 200 s. Cause found (MISN-3C.md): the original flies at 22.85 fps on average here,
+    and 17f2 keeps 322B x 322F = 0.960 of each step (0.977 at 25 fps, the remake's fixed tick); not modelled. Sweep
+    179 (Billy now flies in MISN-3C, 5BB,
     7A, 7C, 12B, 13A) is the same as 178.
