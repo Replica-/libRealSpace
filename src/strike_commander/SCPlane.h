@@ -294,6 +294,14 @@ public:
     // model leaves the frame alone until the stick moves (seen live in MISN-3B: (68, 232, 0)/256, |0.944|, for 100 s
     // of hands-off flight; the first roll gave |0.998|). Wingmen of the player step along that nose and slip back.
     float frame_nose_scale{1.0f};
+    // The player's hit shake (GOG's plane update 488d:0368, listing seg087 loc_3E115, after the motion step): a hit on
+    // the player sets a 1 s timer (object +68h, 8.8 s); each frame it runs, the 8.8 orientation frame turns by
+    // sign x timer degrees about the pitch axis and then the up axis, each turn over 38h followed by an
+    // orthonormalise, and the sign (word +6Dh, +-1, read live as -1 before the first hit) flips. The frame's 8.8
+    // rounding makes the alternate turns add up: MISN-4A, a missile hit left the nose 5 deg down (22/256), read live.
+    // Set by SCMissionActorsPlayer::hasBeenHit, run by SCJetpPlane::hitShake.
+    int32_t hit_shake_timer88{0};
+    int hit_shake_sign{-1};
 
     float pitch_speed{0.0f};
     float yaw_speed{0.0f};

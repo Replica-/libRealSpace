@@ -123,6 +123,11 @@ protected:
     void updateAcceleration() override;
     void updateVelocity() override;
     void updatePosition() override;
+    // the player's hit shake on the original's 8.8 frame (SCPlane::hit_shake_timer88), after the motion step
+    void hitShake(float dt);
+    int32_t shake_frame88[3][3]{};  // the 8.8 frame (rows right, nose, up; original axes) while a shake runs
+    float shake_written[3][3]{};    // ptw's rotation as the last shake step wrote it (re-read the frame if it moved)
+    bool shake_frame_valid{false};
     void updateSpeedOfSound() override;
     void checkStatus() override;
     // false for an AI aircraft in flight outside the player's detailed terrain patch (original sub_44BD5)

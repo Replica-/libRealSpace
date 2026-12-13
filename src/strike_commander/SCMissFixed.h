@@ -164,6 +164,39 @@ struct Matrix {
         for (int i = 0; i < 3; i++) r[1][i] = mul88(r[1][i], c) + mul88(r[2][i], s);
         for (int i = 0; i < 3; i++) r[2][i] = mul88(r[2][i], c) - mul88(old1[i], s);
     }
+    // GOG 611E:23EB (sub_572BC): yaw about the up row, the nose toward the left for a positive angle; under 38h
+    // nothing
+    void yaw(int32_t angle) {
+        if (std::abs(angle) < 0x38) {
+            return;
+        }
+        int32_t c = SCTrig::cos88(angle), s = SCTrig::sin88(angle);
+        int32_t old0[3] = {r[0][0], r[0][1], r[0][2]};
+        for (int i = 0; i < 3; i++) r[0][i] = mul88(r[0][i], c) + mul88(r[1][i], s);
+        for (int i = 0; i < 3; i++) r[1][i] = mul88(r[1][i], c) - mul88(old0[i], s);
+    }
+    // GOG 611E:281A (sub_576E5): the up row kept; right = nose x up, nose = up x right, all three normalised
+    void orthoKeepUp() {
+        cross(r[0], r[1], r[2]);
+        cross(r[1], r[2], r[0]);
+        normalize(r[0]);
+        normalize(r[1]);
+        normalize(r[2]);
+    }
+    // GOG 611E:25E8 (sub_574B3): pitch, then orthoKeepRight when the angle is over 38h in size
+    void pitchOrtho(int32_t angle) {
+        pitch(angle);
+        if (std::abs(angle) > 0x38) {
+            orthoKeepRight();
+        }
+    }
+    // GOG 611E:2692 (sub_5755D): yaw, then orthoKeepUp when the angle is over 38h in size
+    void yawOrtho(int32_t angle) {
+        yaw(angle);
+        if (std::abs(angle) > 0x38) {
+            orthoKeepUp();
+        }
+    }
     // GOG 611E:2795 (sub_57660): the nose kept; up = right x nose, right = nose x up, all three normalised
     void orthoKeepNose() {
         cross(r[2], r[0], r[1]);

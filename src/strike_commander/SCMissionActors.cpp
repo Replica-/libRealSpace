@@ -1348,6 +1348,11 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
     if (this->mission != nullptr) {
         this->mission->player_hit = true;
     }
+    if (this->plane != nullptr) {
+        // GOG's hit handler (ovr089, listing sub_9D910 loc_9DBE0) sets the player-hit byte (byte_6E4CF); the plane
+        // update then starts the 1 s hit shake (listing loc_3E115)
+        this->plane->hit_shake_timer88 = 0x100;
+    }
     // an object whose DAMG is 0xFFFF never takes damage (STRIKE.EXE generic collide handler, def+3)
     if (this->plane == nullptr && this->object != nullptr && this->object->entity != nullptr &&
         this->object->entity->indestructible) {

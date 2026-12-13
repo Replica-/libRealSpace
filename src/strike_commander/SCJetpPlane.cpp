@@ -13,6 +13,7 @@
 //
 #include "precomp.h"
 #include "../engine/gametimer.h"
+#include "SCMissFixed.h"
 #include <algorithm>
 #include <cmath>
 
@@ -426,6 +427,7 @@ void SCJetpPlane::updatePosition() {
     if (dRoll != 0.0f) {
         this->ptw.rotateM(dRoll, 0, 0, 1);
     }
+    this->hitShake(dt);
 
     // --- Re-derivation des angles d'Euler depuis la matrice, pour le reste du moteur ---
     // Convention de build : R = Rz(roll) * Rx(pitch) * Ry(yaw) (ordre des rotateM ci-dessus).
@@ -1006,6 +1008,75 @@ float SCJetpPlane::componentGain(const char *first, const char *second) {
         return 1.0f;
     }
     return current / initial;
+}
+
+void SCJetpPlane::hitShake(float dt) {
+    if (this->hit_shake_timer88 <= 0) {
+        this->shake_frame_valid = false;
+        return;
+    }
+    // sub_4F9E6, mode 0: the timer counts down by the frame step, and runs while it stays above 0
+    this->hit_shake_timer88 -= (int32_t) lroundf(dt * 256.0f);
+    if (this->hit_shake_timer88 <= 0) {
+        this->shake_frame_valid = false;
+        return;
+    }
+    // ptw rows are the body axes in the engine's world (x east, y up, z south): right, up, back. The original's rows
+    // are right, nose, up in (east, north, up), the nose as long as frame_nose_scale says.
+    Matrix &m = this->ptw;
+    bool moved = !this->shake_frame_valid;
+    for (int i = 0; i < 3 && !moved; i++) {
+        for (int j = 0; j < 3; j++) {
+            if (m.v[i][j] != this->shake_written[i][j]) {
+                moved = true;
+                break;
+            }
+        }
+    }
+    int32_t(&f)[3][3] = this->shake_frame88;
+    auto toOrig = [](const float *row, float scale, int32_t out[3]) {
+        out[0] = (int32_t) lroundf(row[0] * scale * 256.0f);
+        out[1] = (int32_t) lroundf(-row[2] * scale * 256.0f);
+        out[2] = (int32_t) lroundf(row[1] * scale * 256.0f);
+    };
+    if (moved) {
+        toOrig(m.v[0], 1.0f, f[0]);
+        toOrig(m.v[2], -this->frame_nose_scale, f[1]);
+        toOrig(m.v[1], 1.0f, f[2]);
+    }
+    SCMissFixed::Matrix fm;
+    std::copy(&f[0][0], &f[0][0] + 9, &fm.r[0][0]);
+    int32_t angle = this->hit_shake_sign * this->hit_shake_timer88;
+    fm.pitchOrtho(angle);
+    fm.yawOrtho(angle);
+    this->hit_shake_sign = -this->hit_shake_sign;
+    std::copy(&fm.r[0][0], &fm.r[0][0] + 9, &f[0][0]);
+    // back into ptw: unit rows, the nose's length kept in frame_nose_scale (the orthonormalise gives a full one)
+    auto unit = [](const int32_t v[3], float out[3]) {
+        float n = sqrtf((float) v[0] * v[0] + (float) v[1] * v[1] + (float) v[2] * v[2]);
+        if (n <= 0.0f) {
+            return 0.0f;
+        }
+        out[0] = (float) v[0] / n;
+        out[1] = (float) v[1] / n;
+        out[2] = (float) v[2] / n;
+        return n / 256.0f;
+    };
+    float right[3], nose[3], up[3];
+    unit(f[0], right);
+    float noseLength = unit(f[1], nose);
+    unit(f[2], up);
+    if (noseLength > 0.0f) {
+        this->frame_nose_scale = noseLength;
+    }
+    float rows[3][3] = {{right[0], right[2], -right[1]}, {up[0], up[2], -up[1]}, {-nose[0], -nose[2], nose[1]}};
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            m.v[i][j] = rows[i][j];
+            this->shake_written[i][j] = rows[i][j];
+        }
+    }
+    this->shake_frame_valid = true;
 }
 
 void SCJetpPlane::updateMass() {

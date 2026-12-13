@@ -642,3 +642,12 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     game and the debugger's autotest (60 frames = 1 real second) now step 28.1 ticks of 10/256 s a real second
     (checked: MISN-3C's 6010-frame autotest gives 2218 formation steps against 1972 before). `campaign_check` counts
     game ticks itself and is unchanged by this.
+
+19. **MISN-4A compared in both games (2026-12-13, `MISN-4A.md`)** `done` (sweep 182 = 181). Route, the SU-27s'
+    spawn and turn, Billy's station 2.3 km behind and the leader's missile attack from about 2 km astern agree. Fixed:
+    the player's hit shake. GOG's plane update (488d:0368, listing seg087 loc_3E115) turns the player's 8.8 frame for
+    1 s after every hit, by +-timer degrees about the pitch and then the up axis with an orthonormalise after each,
+    the sign flipping every frame; the 8.8 rounding makes the turns add up. Read live: one missile hit took the
+    hands-off player's nose 5 deg down (climb +9.8 -> -19 m/s, kept). The remake's player flew on climbing after two
+    missiles; it now dives as the original's does (`SCJetpPlane::hitShake`) and flies into the high ground. Damage per
+    hit agrees (30 of 139 for the first missile in both). Tools: `player_hits.py`, `shake_log.py`, `M3C_NOW=1`.

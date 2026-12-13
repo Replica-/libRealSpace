@@ -327,6 +327,23 @@ The remake debugger's autotest `objects` and `areas` commands print the remake's
 - Tools: scripts/dosbox_x/whoosh_watch.py and flyby_track.py. A second instance runs alongside the first with
   DBX_PORT, DBX_CMD_PORT and DBX_WORK.
 
+## The player's hit shake (measured 2026-12-13, MISN-4A)
+
+- The aircraft hit handler (ovr089, listing sub_9D910 loc_9DBE0) sets the player-hit byte DS:1655 (listing
+  byte_6E4CF) when the player is hit by anything but the terrain. GOG's plane update (Ghidra 488d:0368, listing seg087
+  loc_3E115, the same code), after the motion step (3772:06df, sub_3D31D), for the player: while the byte is set the
+  timer at object +68h is set to 1.0 (100h, mode byte +6Ch = 0); it counts down by the frame step (4b0f:004e), and
+  while it is above 0 the frame at +2Ch turns by angle = sign x timer (8.8 degrees) with 611E:25E8 (pitch 1FE6, then
+  orthonormalise keeping the right row, 2714, when |angle| > 38h) and 611E:2692 (yaw about the up row 23EB, then
+  orthonormalise keeping the up row, 281A, when |angle| > 38h). The sign is the word +6Dh, +-1 (read live: -1 before
+  the first hit), negated after each step. The byte is cleared by the cockpit (sub_15B67) as it starts the red flash.
+- The frame is 8.8 integers and every product floors, so the alternate turns do not cancel. Read live
+  (`player_hits.py misn4a_su27 ... PH_RAW=1`): after one missile hit the up row went from (0, 0, 256) to (-1, 22, 255),
+  5 deg nose down, and the hands-off jet's climb from +9.8 to -19 m/s for good. The orthonormalise also gives an
+  autopilot jump's short nose its full length back (256).
+- Ported: `SCJetpPlane::hitShake` on the 8.8 frame (`SCMissFixed::Matrix::pitchOrtho`, `yawOrtho`).
+- Logging breakpoints at 488d:0389 / 0446 (`shake_log.py`) fire only now and then (block starts), not every frame.
+
 ## Who hits whom: the MISN-1A fight (measured 2026-12-09)
 
 - Every hit on an aircraft (gun round, missile, ram, terrain) goes through the aircraft hit handler, overlay ovr089

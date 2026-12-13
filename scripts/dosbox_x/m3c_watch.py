@@ -10,6 +10,9 @@ stockpile's targets would do. With FLAG VALUE NEAR, mission flag FLAG is set to 
 m of the stockpile (area 3, at -50000, 30000 in the remake's x, z); the remake's autotest does `setflag 3,4`.
 
     python -I m3c_watch.py SECONDS PERIOD OUT.txt [FLAG VALUE NEAR]
+
+It works for any mission with these keys (MISN-4A: out/m4a). M3C_EARLY=1 samples from the first autopilot on;
+M3C_NOW=1 samples at once with no keys (after states.py load).
 """
 import math
 import os
@@ -53,14 +56,17 @@ def main():
         out.write(s + "\n")
         out.flush()
 
-    time.sleep(55)  # polling while the game loads breaks it
-    while m.frame() < 1:
-        time.sleep(5)
+    # M3C_NOW=1: sample at once, no keys (after states.py load)
+    now = os.environ.get("M3C_NOW") == "1"
+    if not now:
+        time.sleep(55)  # polling while the game loads breaks it
+        while m.frame() < 1:
+            time.sleep(5)
     t0 = time.time()
     emit("flight started")
     # M3C_EARLY=1: sample from the first autopilot on, pressing the later keys between samples (to see each jump)
     early = os.environ.get("M3C_EARLY") == "1"
-    pending = list(KEYS)
+    pending = [] if now else list(KEYS)
 
     def press_due():
         while pending and time.time() - t0 >= pending[0][0]:
@@ -71,7 +77,7 @@ def main():
     while pending and (not early or pending[0][0] < 40):
         time.sleep(0.2)
         press_due()
-    if not early:
+    if not early and not now:
         time.sleep(7)
     planes, player, last_scan = {}, None, -1e9
     last_frame, game_s = None, 0.0
