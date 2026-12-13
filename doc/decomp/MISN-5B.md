@@ -33,5 +33,26 @@ player never gets past the first wave in either game.
 - Remake: MIG-21A is 1.7 km off at 165 s, gets on the player's tail and Billy engages at 150 s real (164.7 game,
   radio "You've got one on your tail"); his kills come at about 254 and 309 s.
 
-Next: from `misn5b_accel`, log the three MiGs' maneuvers and positions every 0.5 s for 60 s in the original and
-compare with the remake's from frame 7200, to see where the remake's MIG-21A turns back sooner.
+## Why: the turn after the first pass
+
+State `misn5b_pass` (about 92 s in, the MiGs 0.9-1.5 km off and closing), `m3c_watch.py` every 0.5 s
+(`out/m5b/pass1.txt`), against the remake's `m5b_fine.txt` (actors every 12 frames, 90-140 s). Pilot records
+(`pilot_levels.py`, new: level +B0h and ATRB +B1h..B9h of every aircraft): 91A6 = MIG-21A level 2 (FL 14), 8C6A =
+MIG-21 #6 level 1, 8E2A = MIG-21R level 0, Billy level 2: the same as the remake's.
+
+After the head-on pass every MiG stays in its pursuit and turns back after the player:
+- Original MIG-21A: 3D turn 13-20 deg/s, about 6-7.7 g, path -35 -> -11 deg, speed 268 -> 221 m/s over 4.5 s
+  (about 10 m/s^2); still turning 9 s on.
+- Remake MIG-21A: 21-25 deg/s, 8-9 g, speed 283 -> 136 m/s in 6 s, round in 5 s and then straight for the
+  player, back to 280 m/s by game 128. Its controls tick by tick (`SC_PILOTLOG=MIG-21A SC_PILOTLOG_EVERY=1`): the
+  bank hunts between -20 and -117 deg for about 4 s (full roll stick, pitch stick only within 15 deg of the bank
+  target, as GOG's 13fc controller), then full pull at a steady 65 deg bank for 2.8 s, 230 -> 143 m/s (31 m/s^2).
+
+The command is the same in both: the original's alpha command (`alpha_all.py`, new: GOG 5401:0812 for every
+aircraft with logging breakpoints) has MAX_G 8 for the MiG-21 and a load demand of 8 / 6 / 4 G for levels 2 / 1 /
+0 (pitch stick 16 / 12 / 8 of 16), var38 about 9, the alpha command 5.5-10.5 deg as m / q / gain x 1.5 x g - 3
+(gain 4.5). In the original the level-2 MiG's demand was 8 in 222 frames of 372, 0 in 109, 3 in 41.
+
+So the original's MiG makes less of the same command and loses far less speed doing it. Next: the MiG-21's lift
+and drag at high load, read live (the force parts at 5401:078C, `mass_watch.py`, during a pull) against the
+remake's (`SCJetpPlane`, MiG-21 JDYN), and the bank hold's hunting (roll rate of the MiG-21 at full roll stick).

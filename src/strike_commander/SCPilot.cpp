@@ -372,11 +372,14 @@ void SCPilot::publishControls(bool normalized) {
     planeControlEvent.rudder = this->rudder_stick / 16.0f * 10.0f;  // the plane's rudder is +-10 full
     this->rudder_stick = 0.0f;  // 13fc:002b zeroes it every tick; only 04eb sets it again
     planeControlEvent.wheel = this->gear;
-    // debug: SC_PILOTLOG=NAME prints that pilot's controls and attitude about once a second
+    // debug: SC_PILOTLOG=NAME prints that pilot's controls and attitude about once a second (every
+    // SC_PILOTLOG_EVERY ticks, default 25)
     static const char *pilot_log = std::getenv("SC_PILOTLOG");
+    static const int pilot_log_every =
+        std::getenv("SC_PILOTLOG_EVERY") != nullptr ? (std::max)(1, std::atoi(std::getenv("SC_PILOTLOG_EVERY"))) : 25;
     if (pilot_log != nullptr && this->plane != nullptr && this->plane->pilot != nullptr && this->plane->pilot->actor_name == pilot_log) {
         static int pilot_log_tick = 0;
-        if (pilot_log_tick++ % 25 == 0) {
+        if (pilot_log_tick++ % pilot_log_every == 0) {
             printf("PILOT %s stick x %.2f y %.2f rudder %.1f throttle %d bank %.1f pitch %.1f speed %.0f alt %.0f\n",
                    pilot_log, this->control_stick_x, this->control_stick_y, planeControlEvent.rudder,
                    this->throttle, this->bankAngle(), this->nosePitch(), this->plane->worldVelocity().Length(),
