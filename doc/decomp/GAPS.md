@@ -616,6 +616,23 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     original (2 original runs, 3 remake runs, each consistent), so the MiG leader reaches the player (60 m, gun
     attack) instead of meeting Billy 2.4 km back and turning away, and Billy breaks on the tail threat instead of
     engaging the MiG-29R at about 200 s. Cause found (MISN-3C.md): the original flies at 22.85 fps on average here,
-    and 17f2 keeps 322B x 322F = 0.960 of each step (0.977 at 25 fps, the remake's fixed tick); not modelled. Sweep
+    and 17f2 keeps 322B x 322F = 0.960 of each step (0.977 at 25 fps, the remake's fixed tick). **Modelled
+    (2026-12-13, user's choice of a global average):** 322B is now `GameTimer::ORIGINAL_FPS` = 24.75, the average
+    over six missions' logged frames (0.967 kept), in the formation step, attitude servo and parachute weathervane.
+    Billy now falls back at about 10 m/s (1.4 km after about 240 s) against the original's 8.7 m/s (1.64 km at 260 s);
+    left: the original's Billy starts about 470 m behind after the jump, the remake's on the slot. Sweep
     179 (Billy now flies in MISN-3C, 5BB,
     7A, 7C, 12B, 13A) is the same as 178.
+
+18. **The original's game clock runs 5-15% fast (2026-12-13)** `open, decision`. Measured live
+    (`scripts/dosbox_x/game_clock.py`: per frame, the player's distance moved / speed, and the sum of DS:322F, against
+    DOSBox-X's emulated time; both agree to 0.1%). Game seconds per real second, after take-off:
+    MISN-1A 1.058, 2A 1.053, 3A 1.104, 3B 1.147, 3C 1.076, 5A 1.152 (average 1.098). The remake runs at 1.000.
+    Cause, in the code: the PIT runs at 120 Hz (2c10:05df, divisor 26D7h). The frame timer 5b34:050f takes the elapsed
+    time from FUN_32ae_022d = (IRQ0 count DS:1412 x 26D7h + the counter's position in the period) / C6h, a 6026 Hz
+    tick it treats as 6000, and sets 322B = 6000 / ticks (waiting while that is over 25). At the end of each frame
+    (5b34:07f8) it zeroes DS:1412 but not the counter's phase, so every frame is also credited with the part of the
+    120 Hz period that had already passed when the last one ended: about 4 ms a frame. The faster the machine, the
+    larger that share: at the 25 fps cap the frames really last about 34-35 ms (29 a second, MISN-3B/5A) while the
+    game steps 10/256 s each. Not machine-specific; a slower machine only dilutes it. Not modelled: the remake's
+    simulation clock (`GameTimer::takeSimTicks`) would run 1.098x real time to match the average.

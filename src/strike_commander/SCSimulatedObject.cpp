@@ -2,6 +2,7 @@
 #include "SCSimulatedObject.h"
 #include "SCTrig.h"
 #include "SCAIBrain.h"
+#include "../engine/gametimer.h"
 #include <climits>
 #define GRAVITY 9.8f
 #define DRAG_COEFFICIENT 0.010f  // Coefficient de traînée
@@ -2376,7 +2377,7 @@ void EjectedPilotSimulatedObject::stabilise(const Vector3D &velocity, float rho,
     float e2 = 0.0f - a2;
     float speed = v.Length();
     float k = 0.5f * rho * speed * speed * C / 100.0f;
-    float fps = (std::min)(25.0f, (std::max)(2.0f, 1.0f / dt));
+    float fps = (std::min)(GameTimer::ORIGINAL_FPS, (std::max)(2.0f, 1.0f / dt));
     float w1 = (e1 > 0.0f ? 1.0f : -1.0f) * 2.0f * sqrtf(k * fabsf(e1));
     float w2 = -(e2 > 0.0f ? 1.0f : -1.0f) * 2.0f * sqrtf(k * fabsf(e2));
     float L1 = e1 * fps;

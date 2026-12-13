@@ -42,6 +42,14 @@ public:
     // remake always steps 10/256 s, and draws in between with the state interpolated (simAlpha).
     static constexpr float SIM_DT = 10.0f / 256.0f;
     static constexpr float SIM_HZ = 256.0f / 10.0f;
+
+    // The original's frame rate DS:322B (frames a second, 2..25) as it stood on average on the reference machine
+    // (DOSBox-X at 25000 cycles). The original reads it where a per-frame amount becomes a per-second one (formation
+    // step 1911:214c, attitude servo 52e0:0bb0, roll command 5401:0be2), so the share of each step those keep,
+    // 322B x 322F, follows how fast the machine draws: 0.977 at a steady 25 fps, 0.961-0.972 measured in flight in
+    // MISN-1A/2A/3A/3B/3C/5A (scripts/dosbox_x/fps_log.py, 0.967 on average). The remake steps 10/256 s and uses this
+    // average in 322B's place: 24.75 x 10/256 = 0.967 (6336 in 24.8, exact).
+    static constexpr float ORIGINAL_FPS = 24.75f;
     static constexpr int SIM_MAX_TICKS_PER_FRAME = 8;
 
     // Adds this frame's time and returns the ticks now due (at most SIM_MAX_TICKS_PER_FRAME; a longer stall drops

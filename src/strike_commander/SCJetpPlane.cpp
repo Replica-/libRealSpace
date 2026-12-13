@@ -25,8 +25,8 @@ constexpr float HREF_M = 11000.0f;      // altitude de reference du lapse de pou
 // soit 56/256 = 0.21875 degre. Valeur physique reelle en degres.
 constexpr float ATTITUDE_DEAD_ZONE_DEG = 0.21875f;
 
-// dword_70454 : frequence d'images de l'original, bridee a 25 images/s (pas un gain).
-constexpr float ORIGINAL_FPS = 25.0f;
+// dword_70454 (GOG DS:322B): the original's frame rate, at its measured average (GameTimer::ORIGINAL_FPS).
+constexpr float ORIGINAL_FPS = GameTimer::ORIGINAL_FPS;
 }
 
 SCJetpPlane::SCJetpPlane() {

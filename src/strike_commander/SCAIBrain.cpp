@@ -1,5 +1,6 @@
 #include "precomp.h"
 #include "SCAIBrain.h"
+#include "../engine/gametimer.h"
 #include <cstdarg>
 
 // Goal_MoraleReaction_878F : vitesse voulue de la fuite, (250, 100, 0) en axes asm
@@ -3155,9 +3156,10 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
     PlaneKinematicEvent event;
     event.plane = plane;
     event.engaged = true;
-    // 1911:214c: velocity = motion x DS:322B, the frame rate clamped to 25 (5b34:07b2), while the frame lasts DS:322F
-    // = 10/256 s at the 25.6 Hz the simulation ticks at: the wingman keeps 25 x 10/256 = 0.977 of the motion
-    event.velocity = motion * (std::min)(1.0f / dt, 25.0f);
+    // 1911:214c: velocity = motion x DS:322B, the frame rate clamped to 25 (5b34:07b2), while the frame lasts DS:322F.
+    // The simulation ticks 10/256 s and 322B is the original's average frame rate (GameTimer::ORIGINAL_FPS), so the
+    // wingman keeps 24.75 x 10/256 = 0.967 of the motion, as the original does on average (MISN-3C.md)
+    event.velocity = motion * (std::min)(1.0f / dt, GameTimer::ORIGINAL_FPS);
     if (std::getenv("SC_FORM_LOG") != nullptr) {
         // the numbers scripts/dosbox_x/form_probe.py reads inside GOG's 1911:17f2, per tick
         printf("FORM %s#%d step %.3f slotdist %.1f corr %.3f behind %d |lead vel| %.2f |lead nose| %.4f "

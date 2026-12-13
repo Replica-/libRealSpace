@@ -85,3 +85,37 @@ on his slot. So the slip is an effect of the original's frame rate on DOSBox's 2
 enough to hold 25 fps, the original's wingman holds formation as the remake's does. Matching the slip means modelling
 the slower machine's frame times (not done; a decision for the user). MISN-3B's "slip starts 60 s late" is very
 likely the same effect.
+
+### Modelled: the original's average frame rate (2026-12-13)
+
+The user chose a global average over per-mission frame-time profiles. Every frame logged after take-off
+(`scripts/dosbox_x/fps_log.py`, a logging breakpoint at 5c6a:2f91, the return from the frame timer 5b34:050f;
+`fps_survey.sh` flies take-off and four autopilot jumps) gives the share 322B x 322F / 256 kept per frame:
+
+| Mission | mean 322B | kept |
+|---|---|---|
+| MISN-1A | 20.8 | 0.961 |
+| MISN-2A | 17.7 | 0.970 |
+| MISN-3A | 23.4 | 0.965 |
+| MISN-3B | 24.7 | 0.971 |
+| MISN-3C | 23.1 | 0.962 |
+| MISN-5A | 24.7 | 0.972 |
+
+Average 0.967 = 24.75 x 10/256, so `GameTimer::ORIGINAL_FPS` = 24.75 now stands in for 322B wherever the remake
+reads it: the formation step (1911:214c), the attitude servo (52e0:0bb0, `SCJetpPlane` ORIGINAL_FPS) and the
+parachute weathervane (same routine). The simulation still ticks 10/256 s.
+
+The original's other readers of 322B, per `scripts/dosbox_x/caller_log.py` over a flight: 52e0:0bb0 runs twice a
+frame (from 5401:0bac and 5401:0f48), 5401:26d9 once a frame (from 4772:0eb7; its 322B read limits a rate in the
+ground constraint, on the ground only), and the roll command 5401:0be2. 52e0:0302 (a vtable method that scales a
+vector by 322B) and 297b:01ac were not called at all in 30 s of flight. The remake's roll command limits the rate
+change with `rate_limit_dps x dt` and does not use 322B (not changed).
+
+Result: Billy now falls back in the remake too. The slot distance holds at about 25 m after the jump, then grows
+steadily, at about 10 m/s by the end: 1.4 km at formation step 6200 (about 240 s). The original's Billy: 8.7 m/s,
+1.64 km at 260 s. The difference left is the start: the original's Billy is about 470 m behind after the jump, the
+remake's on the slot.
+
+Open: the frame timer's call site sits in a loop (5c6a:2f8c, jumped to from 5c6a:307a), so counting timer calls
+overcounts drawn frames, and the game-time-per-emulated-second figures from those counts (0.94-1.13) are not
+reliable.
