@@ -84,8 +84,17 @@ int main(int argc, char* argv[]) {
     AssetManager& assets = AssetManager::getInstance();
     Config &config = Config::getInstance();
     config.load("./assets/config.ini");
+    // SC_WINDOW=WxH sets the window (default 1200x800); 4:3 (e.g. 1200x900) shows the 320x200 screens as the
+    // original did on a 4:3 monitor, as sc.exe's 800x600 default does
     int width = 1200;
     int height = 800;
+    if (const char *win = std::getenv("SC_WINDOW")) {
+        int w = 0, h = 0;
+        if (sscanf(win, "%dx%d", &w, &h) == 2 && w > 0 && h > 0) {
+            width = w;
+            height = h;
+        }
+    }
     screen.init(width,height,0);
     if (DebugScreen::headless) {
         const char *audio_driver = SDL_GetCurrentAudioDriver();

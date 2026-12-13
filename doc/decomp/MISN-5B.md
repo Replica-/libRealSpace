@@ -105,10 +105,16 @@ runway view (original 10.13 s into its capture, remake 0.9 s). What the review f
   comparable; both games do shoot the player.
 - **Cockpit dials and HUD altitude.** The remake's dials were guesses. GOG (listing loc_17432/loc_174CA and
   loc_174EE/loc_17598, GOG 10551/105E9, 1060D/106B7) draws one line per dial from the INFO chunk's centre (its 5th
-  and 6th words, which the remake did not read), 0 deg at 3 o'clock and clockwise:
+  and 6th words, which the remake did not read), 0 deg at 6 o'clock and counter-clockwise on screen (x = cx + r sin a, y = cy + r cos a; sub_58063 is the sine, sub_580A7 the cosine):
   - ALTI: whole feet = metres x 839/256 floored; one needle of radius 8, colour 29, a turn per 1000 ft.
   - AIRS: knots x 36/85 deg (850 kt a turn), at most 359; a tick on the rim from radius 6 to 8, colour 233.
   - HUD altitude (sub_196F3, GOG 12854): metres x 839/256, floored, where the remake used x 3.28084 (10 ft more
     at 10,000 ft).
   Ported in `SCCockpit::RenderAlti`, `RenderSpeedOmetter`, `RenderAltiBandRoll` and `RSCockpit`'s INFO parsers.
 - Sweep 186 = SAME as 185.
+- Follow-up (user review of the video): the dials turned the wrong way. The first port took the listing helpers
+  the wrong way round: sub_54876 (via sub_58063, table[90 - a]) is the sine and gives x, sub_5483F (via sub_580A7)
+  the cosine and gives y, so 0 is at 6 o'clock and the needle turns counter-clockwise on screen. Fixed.
+- The remake's cockpit looked narrower in the video: the video showed the original's 320x200 with square pixels
+  (16:10) and the debugger's 1200x800 window (3:2). The original was made for a 4:3 monitor (sc.exe's default
+  window is 800x600). `SC_WINDOW=WxH` sets the debugger's window; the video now shows both at 4:3.

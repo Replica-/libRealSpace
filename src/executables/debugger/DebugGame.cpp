@@ -42,8 +42,8 @@ DebugGame::~DebugGame() {}
 void DebugGame::init() {
     // Load Main Palette and Initialize the GL
 
-    VGA.init(1200,800);
-    Renderer.init(1200,800);
+    VGA.init(RSScreen::instance().logical_width, RSScreen::instance().logical_height);
+    Renderer.init(RSScreen::instance().logical_width, RSScreen::instance().logical_height);
     // Load the Mouse Cursor
     Mouse.init();
     this->initKeyboard();
