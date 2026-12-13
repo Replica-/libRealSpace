@@ -668,3 +668,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     Sidewinder's blast hits the F-16's COCKPIT for 13-16 (original 16) and its pilot slot kills the player after one
     or two missiles, as in the original (killed at 40 of 139); the dead player drops out of the leader's target
     choice and it turns on Billy, as the original's did. Tools: `SC_SEED`, `SC_PILOTLOG`, `misn4c_pre` state.
+
+22. **MISN-5B compared in both games (2026-12-14, `MISN-5B.md`)** `in progress`. Autopilot stop, the first MiG-21
+    wave's arrival and first pass, the MiG-21's mass, thrust and acceleration, and the gun attacks that all fall
+    short agree. Differs: the remake's lead MiG comes back to the player about 60 s sooner, so Billy engages at
+    150 s (original 220-250 s). Save state `misn5b_accel` (about 120 s in).
