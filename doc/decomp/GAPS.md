@@ -659,3 +659,9 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     step; it stops near 1650 m. The remake's flew 15 km under a made-up drag, so bursts from 1-1.3 km still reached
     the player (and passed low). Now bursts from beyond about 750 m fall short and the MiG hits from 400-760 m. The
     remaining low passes at 600-700 m are that flight (drop plus the drag on the common climb), with the aim exact.
+
+21. **MISN-4C compared in both games (2026-12-13, `MISN-4C.md`)** `in progress`. Autopilot stop, the SU-27 pair's
+    placement and missile attack, Billy's engagement and the player's loss at about 220-240 s agree; Billy's
+    split-S / pursuit choice is GOG's (7 +- 1 against 5 +- 1, the pursuit keeping ties). Open: after the split-S the
+    original's SU-27 leader turns on Billy; the remake's keeps on the player (Billy ends behind it, past the 140 deg
+    the target choice sees). Tools: `SC_SEED`, `SC_PILOTLOG`.

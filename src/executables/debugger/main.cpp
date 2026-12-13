@@ -34,6 +34,10 @@ public:
 
 
 int main(int argc, char* argv[]) {
+    // SC_SEED=N: another random sequence (the default, never seeded, is the same in every run)
+    if (const char *seed = std::getenv("SC_SEED")) {
+        std::srand((unsigned) std::atoi(seed));
+    }
     // --headless: hidden window and no sound (SDL's dummy audio driver), for scripted test runs
     for (int i = 1; i < argc; i++) {
         if (std::string(argv[i]) == "--headless") {
