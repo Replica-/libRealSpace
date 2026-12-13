@@ -624,7 +624,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     179 (Billy now flies in MISN-3C, 5BB,
     7A, 7C, 12B, 13A) is the same as 178.
 
-18. **The original's game clock runs 5-15% fast (2026-12-13)** `open, decision`. Measured live
+18. **The original's game clock runs 5-15% fast (2026-12-13)** `done` (user's choice: the average). Measured live
     (`scripts/dosbox_x/game_clock.py`: per frame, the player's distance moved / speed, and the sum of DS:322F, against
     DOSBox-X's emulated time; both agree to 0.1%). Game seconds per real second, after take-off:
     MISN-1A 1.058, 2A 1.053, 3A 1.104, 3B 1.147, 3C 1.076, 5A 1.152 (average 1.098). The remake runs at 1.000.
@@ -634,5 +634,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     (5b34:07f8) it zeroes DS:1412 but not the counter's phase, so every frame is also credited with the part of the
     120 Hz period that had already passed when the last one ended: about 4 ms a frame. The faster the machine, the
     larger that share: at the 25 fps cap the frames really last about 34-35 ms (29 a second, MISN-3B/5A) while the
-    game steps 10/256 s each. Not machine-specific; a slower machine only dilutes it. Not modelled: the remake's
-    simulation clock (`GameTimer::takeSimTicks`) would run 1.098x real time to match the average.
+    game steps 10/256 s each. Not machine-specific; a slower machine only dilutes it. **Modelled:** the remake's
+    simulation clock (`GameTimer::takeSimTicks`) runs `GameTimer::ORIGINAL_CLOCK_RATE` = 1.098x real time, so the
+    game and the debugger's autotest (60 frames = 1 real second) now step 28.1 ticks of 10/256 s a real second
+    (checked: MISN-3C's 6010-frame autotest gives 2218 formation steps against 1972 before). `campaign_check` counts
+    game ticks itself and is unchanged by this.

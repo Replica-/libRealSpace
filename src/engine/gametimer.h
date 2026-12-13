@@ -50,12 +50,19 @@ public:
     // MISN-1A/2A/3A/3B/3C/5A (scripts/dosbox_x/fps_log.py, 0.967 on average). The remake steps 10/256 s and uses this
     // average in 322B's place: 24.75 x 10/256 = 0.967 (6336 in 24.8, exact).
     static constexpr float ORIGINAL_FPS = 24.75f;
+
+    // Game seconds per real second. The original's frame timer (5b34:050f) zeroes the IRQ0 count DS:1412 at the end of
+    // each frame (5b34:07f8) but not the PIT's phase within its 120 Hz period, so each frame is also credited with the
+    // part of the period that had passed when the last one ended, about 4 ms: its game time runs fast, the more so the
+    // shorter the frames. Measured live (scripts/dosbox_x/game_clock.py, GAPS 18): MISN-1A 1.058, 2A 1.053, 3A 1.104,
+    // 3B 1.147, 3C 1.076, 5A 1.152. The remake's simulation clock runs at their average.
+    static constexpr float ORIGINAL_CLOCK_RATE = 1.098f;
     static constexpr int SIM_MAX_TICKS_PER_FRAME = 8;
 
-    // Adds this frame's time and returns the ticks now due (at most SIM_MAX_TICKS_PER_FRAME; a longer stall drops
-    // the extra time rather than running the simulation in a burst).
+    // Adds this frame's time, at the original's clock rate, and returns the ticks now due (at most
+    // SIM_MAX_TICKS_PER_FRAME; a longer stall drops the extra time rather than running the simulation in a burst).
     int takeSimTicks() {
-        m_simAccumulator += getFrameDeltaTime();
+        m_simAccumulator += getFrameDeltaTime() * ORIGINAL_CLOCK_RATE;
         int ticks = (int) (m_simAccumulator / SIM_DT);
         if (ticks > SIM_MAX_TICKS_PER_FRAME) {
             ticks = SIM_MAX_TICKS_PER_FRAME;
