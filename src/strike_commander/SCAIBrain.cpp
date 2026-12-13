@@ -3060,7 +3060,12 @@ Vector3D SCAIBrain::formationSlot(SCMissionActors *leader) {
     if (rel.x * side.x + rel.z * side.z < 0.0f) {
         lateral = -lateral;
     }
-    Vector3D offset = side * lateral + nose * slot.y + up * slot.z;
+    // 17cd:108f builds the slot on the leader's frame vectors as they are: after an autopilot jump the player's are
+    // short (SCPlane::frame_nose_scale s), the side and nose by s and the up (their cross product) by s^2. Read in
+    // the original after MISN-3C's second jump: offset (236, -246, 45), 341 m across = 360.6 x 0.945 and 45 m up =
+    // 50 x 0.945^2 (MISN-3C.md).
+    const float s = lead->frame_nose_scale;
+    Vector3D offset = side * (lateral * s) + nose * (slot.y * s) + up * (slot.z * s * s);
     float leader_height = lead->y - owner->mission->aiGroundHeight(lead->position);
     // GOG 17cd:108f: under 500 ft the slot height becomes the wingman's level floor (DS:4E5E: 1000 / 660 / 400)
     if (leader_height + offset.y < 500.0f) {

@@ -58,16 +58,26 @@ def main():
         time.sleep(5)
     t0 = time.time()
     emit("flight started")
-    for at, code, hold, what in KEYS:
-        while time.time() - t0 < at:
-            time.sleep(0.2)
-        sc.key(code, hold)
-        emit("%6.1f s key %s" % (time.time() - t0, what))
-    time.sleep(7)
+    # M3C_EARLY=1: sample from the first autopilot on, pressing the later keys between samples (to see each jump)
+    early = os.environ.get("M3C_EARLY") == "1"
+    pending = list(KEYS)
+
+    def press_due():
+        while pending and time.time() - t0 >= pending[0][0]:
+            at, code, hold, what = pending.pop(0)
+            sc.key(code, hold)
+            emit("%6.1f s key %s" % (time.time() - t0, what))
+
+    while pending and (not early or pending[0][0] < 40):
+        time.sleep(0.2)
+        press_due()
+    if not early:
+        time.sleep(7)
     planes, player, last_scan = {}, None, -1e9
     last_frame, game_s = None, 0.0
     t1 = time.time()
     while time.time() - t1 < secs:
+        press_due()
         if time.time() - last_scan > RESCAN:
             try:
                 planes, player = scan()

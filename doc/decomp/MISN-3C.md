@@ -119,3 +119,24 @@ remake's on the slot.
 Open: the frame timer's call site sits in a loop (5c6a:2f8c, jumped to from 5c6a:307a), so counting timer calls
 overcounts drawn frames, and the game-time-per-emulated-second figures from those counts (0.94-1.13) are not
 reliable.
+
+### After the jump, second by second (2026-12-13)
+
+`M3C_EARLY=1 m3c_watch.py` samples the original from the first autopilot on (`out/m3c/jump_watch.txt`). Billy's
+distance from the player against game seconds after the second jump, against the remake's autotest (`actors`, frames
+converted to game time at 1.098):
+
+| game s | 0 | ~5 | ~11 | 20 | 30-33 | 40-44 | 50-55 | 60-66 |
+|---|---|---|---|---|---|---|---|---|
+| original | 206 | 269 | 374-385 | 421 | 458 | 496 | 549 | 611 |
+| remake | 224 | 329 | 355 | 356 | 368 | 389 | 421 | 463 |
+
+Both start on the jump's line-up slot (200 m abeam, 100 m back), slow to about 170-180 m/s against the player's
+200 and drop back to the formation slot. **Fixed:** 17cd:108f builds the slot on the leader's frame vectors unscaled,
+and after a jump the player's are short (frame nose 0.945): the original's offset is (236, -246, 45), 341 m across
+(360.6 x 0.945) and 45 m up (50 x 0.945^2). The remake normalised them (360 m, 50 m); `formationSlot` now scales
+the side and nose by `frame_nose_scale` and the up by its square, and gives (236, 45, 248), 345 m, the same.
+
+Left: the original's Billy keeps falling back from the moment he reaches the slot (4 m/s, rising to 6); the remake's
+holds there for about 20 s and then drifts the same way. The original's keep factor varies from frame to frame
+(0.92-0.99, with the frame time), the remake's is the constant 0.967.
