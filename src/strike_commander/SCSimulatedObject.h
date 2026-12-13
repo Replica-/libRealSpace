@@ -103,7 +103,17 @@ public:
     // debug (SC_ROUNDLOG=1): an AI gun round's closest approach to its shooter's target, printed when it ends
     SCMissionActors *round_target{nullptr};
     float round_min{1e9f};
+    float round_min_time{0.0f};  // flight time at the closest pass
     bool round_logged{false};
+    // GOG's gun round (TRCR, vtable 3032h): think 58D5:0F6A (life timer +3Ch, jitter +40h growing by the dynamics'
+    // +6Eh, velocity step 58D5:0E4C) then move 58D5:1116 (velocity x step plus +-jitter on each axis)
+    bool trcr_started{false};
+    float trcr_timer{0.0f};    // s left (+3Ch)
+    float trcr_jitter{0.0f};   // 1/256 m (+40h)
+    float trcr_growth{0.0f};   // 1/256 m a second ((end - start) / life; the dynamics' +6Eh a frame)
+    Vector3D round_off{0.0f, 0.0f, 0.0f};  // where it passed closest, in the target's frame (right, up, nose)
+    float round_fire_range{-1.0f};         // shooter to target as the round started
+    Vector3D round_fire_err{0.0f, 0.0f, 0.0f};  // at the start, nose and round rel. vel. deg above the line of sight, shooter's rel. climb m/s
     float durd_time{0.0f};
     float durd_t1{0.0f};
     float durd_ah{0.0f};

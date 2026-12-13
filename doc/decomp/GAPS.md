@@ -651,3 +651,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     hands-off player's nose 5 deg down (climb +9.8 -> -19 m/s, kept). The remake's player flew on climbing after two
     missiles; it now dives as the original's does (`SCJetpPlane::hitShake`) and flies into the high ground. Damage per
     hit agrees (30 of 139 for the first missile in both). Tools: `player_hits.py`, `shake_log.py`, `M3C_NOW=1`.
+
+20. **MISN-4B compared in both games (2026-12-13, `MISN-4B.md`)** `done` (sweep 183 = 182). Route, the MiG-29
+    pairs' activation and the attack rhythm (4 s attacks opening with a 12-frame burst) agree. Fixed: the gun
+    round's flight. GOG's round (vtable 3032h, think 58D5:0F6A, move 58D5:1116) lives its TRCR life (2.0 s for the
+    20 mm), loses 7/256 of its velocity a frame, falls at 9.8 m/s^2 and scatters by a growing +-s (0.2 -> 1.0 m) a
+    step; it stops near 1650 m. The remake's flew 15 km under a made-up drag, so bursts from 1-1.3 km still reached
+    the player (and passed low). Now bursts from beyond about 750 m fall short and the MiG hits from 400-760 m. The
+    remaining low passes at 600-700 m are that flight (drop plus the drag on the common climb), with the aim exact.

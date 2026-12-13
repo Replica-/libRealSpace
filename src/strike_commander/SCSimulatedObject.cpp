@@ -764,8 +764,45 @@ std::tuple<Vector3D, Vector3D> GunSimulatedObject::ComputeTrajectory(float tps) 
     Vector3D position = { this->x, this->y, this->z };
     Vector3D velocity = { this->vx, this->vy, this->vz };
 
+    // GOG's gun round (TRCR INFO, read live in MISN-4B: doc/decomp/MISN-4B.md). Each frame, the think (58D5:0F6A):
+    // the life timer (+3Ch, starts at the TRCR life) counts down by the frame step and the round ends below 0; the
+    // jitter (+40h, starts at the TRCR start jitter) grows by (end - start) x step / life (the dynamics' +6Eh: 4 a
+    // frame for the 20 mm's 0.2 -> 1.0 m over 2 s); the velocity (58D5:0E4C) gains gravity (DS:2D8F, -2508 = -9.8
+    // m/s^2) x step and loses floor(v x 7/256) whatever the step. Then the move (58D5:1116): velocity x step plus
+    // random(2 s) - s on each axis (1/256 m). No other drag, no lift; a round flies about 1.4 km in its 2 s.
+    if (this->obj != nullptr && this->obj->entity_type == EntityType::tracer && this->obj->tracer_info != nullptr &&
+        this->obj->tracer_info->lifetime > 0.0f) {
+        const auto *info = this->obj->tracer_info;
+        if (!this->trcr_started) {
+            this->trcr_started = true;
+            this->trcr_timer = info->lifetime;
+            this->trcr_jitter = info->start_jitter * 256.0f;
+            this->trcr_growth = (info->end_jitter - info->start_jitter) * 256.0f / info->lifetime;
+        }
+        this->trcr_timer -= deltaTime;
+        if (this->trcr_timer < 0.0f) {
+            this->alive = false;
+            return {position, velocity};
+        }
+        this->trcr_jitter += this->trcr_growth * deltaTime;
+        // 7/256 a frame, and the original draws ORIGINAL_FPS / ORIGINAL_CLOCK_RATE (22.5) frames a game second: the
+        // dumped rounds lose speed at that pace (e^-0.6 a second), and the 1376 m/s ones stop near 1650 m as measured.
+        const float frames = deltaTime * GameTimer::ORIGINAL_FPS / GameTimer::ORIGINAL_CLOCK_RATE;
+        velocity.y += -2508.0f / 256.0f * deltaTime;
+        velocity = velocity * powf(1.0f - 7.0f / 256.0f, frames);
+        auto jitter = [this]() {
+            int32_t s = (int32_t) this->trcr_jitter;
+            if (s <= 0) {
+                return 0.0f;
+            }
+            return (float) ((std::rand() % (2 * s)) - s) / 256.0f;
+        };
+        position = position + velocity * deltaTime + Vector3D{jitter(), jitter(), jitter()};
+        this->run_iterations++;
+        return {position, velocity};
+    }
     // Calcul de la force de gravité (en utilisant la constante GRAVITY et le poids de l'objet)
-    // 
+    //
     if (this->weight == 0) {
         this->weight = 0.2f;
     }
@@ -891,7 +928,8 @@ std::tuple<Vector3D, Vector3D> GunSimulatedObject::ComputeTrajectoryUntilGround(
     Vector3D oldpos{0,0,0};
     std::tie(position, velocity) = this->ComputeTrajectory(tps);
     int cpt_iteration = 0;
-    while (position.y > this->mission->area->getY(position.x, position.z) == true && cpt_iteration<100000) {
+    while (this->alive && position.y > this->mission->area->getY(position.x, position.z) == true &&
+           cpt_iteration < 100000) {
         oldpos = position;
         std::tie(position, velocity) = this->ComputeTrajectory(tps);
         this->x = position.x;
@@ -1401,7 +1439,37 @@ void GunSimulatedObject::Simulate(float tps) {
             float s = len2 > 0.0f ? -(a.x * d.x + a.y * d.y + a.z * d.z) / len2 : 0.0f;
             s = (std::clamp)(s, 0.0f, 1.0f);
             Vector3D p = {a.x + d.x * s, a.y + d.y * s, a.z + d.z * s};
-            this->round_min = (std::min)(this->round_min, p.Length());
+            if (p.Length() < this->round_min) {
+                this->round_min = p.Length();
+                this->round_min_time = this->flight_time;
+                // where it passed, in the target's frame: right, up, nose
+                Vector3D f = t->plane->forward;
+                Vector3D u = t->plane->upAxis();
+                Vector3D r = f.CrossProduct(&u);
+                this->round_off = {p.DotProduct(&r), p.DotProduct(&u), p.DotProduct(&f)};
+            }
+            if (this->round_fire_range < 0.0f && this->shooter->plane != nullptr) {
+                Vector3D sp = {this->shooter->plane->x - c.x, this->shooter->plane->y - c.y,
+                               this->shooter->plane->z - c.z};
+                this->round_fire_range = sp.Length();
+                // elevations (deg) above the line of sight shooter -> target: the shooter's nose, the round's
+                // velocity relative to the target's, and the shooter's own velocity relative to the target's
+                Vector3D los = {-sp.x, -sp.y, -sp.z};
+                los.Normalize();
+                Vector3D tv = t->plane->worldVelocity();
+                Vector3D rv = Vector3D{this->vx, this->vy, this->vz} - tv;
+                Vector3D sv = this->shooter->plane->worldVelocity() - tv;
+                auto elev = [&los](Vector3D v) {
+                    float n = v.Length();
+                    if (n < 1e-3f) {
+                        return 0.0f;
+                    }
+                    return asinf((std::clamp)(v.y / n, -1.0f, 1.0f)) * 57.2958f -
+                           asinf((std::clamp)(los.y, -1.0f, 1.0f)) * 57.2958f;
+                };
+                this->round_fire_err = {elev(this->shooter->plane->forward), elev(rv), sv.Length()};
+                this->round_fire_err.z = sv.y;  // the shooter's climb relative to the target, m/s
+            }
         }
     }
     if (this->distance > this->obj->wdat->effective_range * 10.0f && this->obj->entity_type == EntityType::tracer) {
@@ -1415,7 +1483,8 @@ void GunSimulatedObject::Simulate(float tps) {
         printf("STORE %s released: arming %d s, exte %.1f\n", this->obj->name.c_str(),
                (int) this->obj->bomb_arming_delay, this->obj->exte_radius);
     }
-    if (!this->is_simulated) {
+    // a gun round whose life ran out this step (the TRCR think) does not move or touch anything
+    if (!this->is_simulated && this->alive) {
         for (auto entity: this->mission->actors) {
             if (!armed) {
                 break;
@@ -1507,8 +1576,11 @@ void GunSimulatedObject::Simulate(float tps) {
     }
     if (!this->alive && !this->round_logged && this->round_target != nullptr) {
         this->round_logged = true;
-        printf("ROUND %s -> %s min %.1f range %.0f\n", this->shooter->actor_name.c_str(),
-               this->round_target->actor_name.c_str(), this->round_min, this->distance);
+        printf("ROUND %s -> %s min %.1f range %.0f fired at %.0f passed right %.1f up %.1f nose %.1f"
+               " | nose %+.2f round %+.2f deg rel_climb %+.1f t %.2f\n",
+               this->shooter->actor_name.c_str(), this->round_target->actor_name.c_str(), this->round_min,
+               this->distance, this->round_fire_range, this->round_off.x, this->round_off.y, this->round_off.z,
+               this->round_fire_err.x, this->round_fire_err.y, this->round_fire_err.z, this->round_min_time);
     }
 }
 

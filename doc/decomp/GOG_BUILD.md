@@ -344,6 +344,15 @@ The remake debugger's autotest `objects` and `areas` commands print the remake's
 - Ported: `SCJetpPlane::hitShake` on the 8.8 frame (`SCMissFixed::Matrix::pitchOrtho`, `yawOrtho`).
 - Logging breakpoints at 488d:0389 / 0446 (`shake_log.py`) fire only now and then (block starts), not every frame.
 
+## Gun rounds: the TRCR think and move (read 2026-12-13, MISN-4B)
+
+A gun round (vtable 3032h) thinks at 58D5:0F6A: life timer +3Ch -= DS:322F (ends below 0); scatter +40h (1/256 m)
++= dynamics +6Eh = (end - start jitter) x step / life; velocity (58D5:0E4C) += (0, 0, DS:2D8F = -2508) x step, then
++= floor(v x -7/256) per axis once a frame. It moves at 58D5:1116: position += v x DS:3235 + random(2s) - s per
+axis, distance flown +38h += the step's length. Start (as before): nose x (TRCR muzzle +- speed jitter) plus the
+shooter's velocity. 20 mm: 900 +- 40 m/s, scatter 0.2 -> 1.0 m, life 2.0 s; the rounds stop at about 1650 m. Ported
+in `GunSimulatedObject::ComputeTrajectory` (drag at 22.5 original frames a game second). `round_dump.py`.
+
 ## Who hits whom: the MISN-1A fight (measured 2026-12-09)
 
 - Every hit on an aircraft (gun round, missile, ram, terrain) goes through the aircraft hit handler, overlay ovr089
