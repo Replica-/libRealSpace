@@ -723,3 +723,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     2164 m) and launches. The first Sidewinder kills the hands-off player in the remake and in one of two original
     runs (direct COCKPIT hit, the pilot slot); in the other it missed and the second's hit did not kill.
 
+29. **MISN-6D compared in both games (2026-12-14, `MISN-6D.md`)** `in progress`. Jump, the Sentry and the F-16R pair's
+    spawn and their diving head-on pass agree. Differs (one original run): after the pass the original's 8CBC climbs
+    out, then zoom-climbs (04h) from 6.9 km and keeps climbing away to 18 km until it has no target; 89B6 attacks
+    from 3.5-4.2 km and turns on Billy after his Immelmann; one missile hits the player, alive at 235 s. The
+    remake's pair pursue (7) and curve in behind the player; four Sidewinders, the second hit kills at 124 s. In
+    the remake's choice (1797:020e as ported) a first zoom climb beats the pursuit (5 +- 1) only with the height
+    bonus (+4 below the floor, +2 below 1000 m above ground), and once flown the next gets +3, so it repeats; the
+    remake's F-16R#5 stayed 1130-1200 m above ground after the pass. Next: more original flights (does the
+    zoom-away recur?) and the height above ground at the choice in both.
+
