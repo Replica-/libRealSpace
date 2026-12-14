@@ -74,10 +74,25 @@ after the pass and bleeds 277 -> 164 m/s in 6.6 s (before: 21-25 deg/s, 8-9 g, 2
 13-20 deg/s, 6-7.7 g, about 10 m/s^2). Billy's kill comes at 367 s game (one kill, as the original's run 1 at about
 350 s real) where it came at 254 and 309 s.
 
-Still different: Billy's "one on your tail" call and engagement at 168.6 s game. Its timing did not move: it is the
-lead MiG's second pass (closest 1.26 km at 172 s), which the original also flies (1.17 km at about 170 s, an attack
-from 1.19 km, then away) without Billy engaging; the original's Billy engaged on a later attack (220-250 s real).
-Next: what the original's Billy does on that second pass (his maneuver and the tail-threat flag DS:5096).
+Billy's "one on your tail" call and engagement on the lead MiG's second pass: **the original does the same**
+(2026-12-14, `six_watch.py`, new: logging breakpoints on both writers of the tail threat DS:5096, the radio call and
+the air-engaged state, so the game is never stopped). From `misn5b_pass` (deterministic: two loads gave the same
+frame) MIG-21A's pursuit tick (16e0:0105) marks the player's six once it is in gun range right behind, and in the same
+frame Billy calls 10h (forced) and enters the air-engaged state 1911:090e; the attack aim helper (1499:0615) marks it
+on the later attacks (`out/m5b/six1.txt`, `six2.txt`). Times on one clock, game seconds since the mission was loaded
+(the original: Billy's pilot +E0h, 139.08 at `misn5b_pass`; the remake: the radio's game time):
+
+| | first pass, lead MiG closest | Billy engages | gap |
+|---|---|---|---|
+| original (`misn5b_pass`) | 139.7 s (1.07 km) | 224.1 s | 84.4 s |
+| remake (`m5b_six.txt`) | 98.3 s (0.79 km) | 170.7 s | 72.4 s |
+
+The original reaches the Giza area later on this clock (its start sequence and take-off; not the fight). The earlier
+"the original's Billy does not engage on that pass" came from `m3c_watch.py` flights, which are separate flights of
+the whole mission (keys at real-time seconds) and vary: those engaged 110-150 s after the first pass. `pass1.txt`
+covered only 10 s of game time after the state and never reached the second pass. Left: the remake comes back 12 s
+sooner than this original run, inside the original's spread; the turn's speed loss still differs (17 against about
+10 m/s^2), see below.
 
 ## Side-by-side video review (2026-12-14)
 

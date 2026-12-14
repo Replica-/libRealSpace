@@ -370,9 +370,10 @@ bool SCAIBrain::followAllyOrder(uint8_t arg) {
             this->endManeuver(false);
             formation.leader_state = 3;
             if (owner->target != threat) {
-                printf("AI %s#%d switching threat engage target from %s#%d to %s#%d\n", owner->actor_name.c_str(), owner->actor_id,
-                       owner->target ? owner->target->actor_name.c_str() : "none", owner->target ? owner->target->actor_id : -1,
-                       threat->actor_name.c_str(), threat->actor_id);
+                printf("AI %s#%d switching threat engage target from %s#%d to %s#%d (clock %.2f)\n", owner->actor_name.c_str(),
+                       owner->actor_id, owner->target ? owner->target->actor_name.c_str() : "none",
+                       owner->target ? owner->target->actor_id : -1, threat->actor_name.c_str(), threat->actor_id,
+                       retarget.clock);
             }
             owner->target = threat;
             air_target = threat;

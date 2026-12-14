@@ -669,13 +669,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     or two missiles, as in the original (killed at 40 of 139); the dead player drops out of the leader's target
     choice and it turns on Billy, as the original's did. Tools: `SC_SEED`, `SC_PILOTLOG`, `misn4c_pre` state.
 
-22. **MISN-5B compared in both games (2026-12-14, `MISN-5B.md`)** `in progress`. Autopilot stop, the first MiG-21
+22. **MISN-5B compared in both games (2026-12-14, `MISN-5B.md`)** `done` (the engagement; the turn's speed loss
+    is item 23). Autopilot stop, the first MiG-21
     wave's arrival and first pass, the MiG-21's mass, thrust and acceleration, and the gun attacks that all fall
     short agree. Differs: the remake's lead MiG comes back to the player about 60 s sooner, so Billy engages at
     150 s (original 220-250 s): after the head-on pass it turns back at 8-9 g and 21-25 deg/s where the
     original's makes 6-7.7 g and 13-20 deg/s on the same command, bleeding 24-31 against about 10 m/s^2.
     **Fixed (2026-12-14):** GOG turns the airframe with a 24.8 integer matrix, a byte cosine table and floored
     products (GOG_BUILD.md "The attitude step"); at about 1 deg a frame half the turn is lost. Ported for AI planes
-    (`SCJetpPlane::gogRotate`): the MiG now turns 14-20 deg/s, about 7.5 g; sweep 185 = 184. Still differs: Billy
-    engages on the MiG's second pass (168.6 s game) where the original's does not. States `misn5b_pass` (92 s),
-    `misn5b_accel` (120 s).
+    (`SCJetpPlane::gogRotate`): the MiG now turns 14-20 deg/s, about 7.5 g; sweep 185 = 184. Billy's engagement on
+    the lead MiG's second pass is the original's too (`six_watch.py`, no stops: the MiG's pursuit tick marks the six,
+    Billy calls 10h and engages in the same frame), 84 s after the first pass in the original's state run against
+    72 s in the remake; the earlier "the original does not engage" came from whole-mission flights, which vary.
+    States `misn5b_pass` (Billy's clock 139.1 s), `misn5b_accel` (154.7 s).
+
+23. **The AI turn's speed loss (2026-12-14, `MISN-5B.md`)** `in progress`. After the head-on pass the remake's
+    MIG-21A bleeds about 17 m/s^2 in its turn (277 -> 164 m/s in 6.6 s) against the original's about 10 (268 ->
+    221 m/s in 4.5 s) at the same 6-7.7 g.
