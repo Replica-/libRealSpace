@@ -683,6 +683,9 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     72 s in the remake; the earlier "the original does not engage" came from whole-mission flights, which vary.
     States `misn5b_pass` (Billy's clock 139.1 s), `misn5b_accel` (154.7 s).
 
-23. **The AI turn's speed loss (2026-12-14, `MISN-5B.md`)** `in progress`. After the head-on pass the remake's
-    MIG-21A bleeds about 17 m/s^2 in its turn (277 -> 164 m/s in 6.6 s) against the original's about 10 (268 ->
-    221 m/s in 4.5 s) at the same 6-7.7 g.
+23. **The AI turn's speed loss (2026-12-14, `MISN-5B.md`)** `done` (no change: the original's spread). After the
+    head-on pass the remake's MIG-21A bleeds about 17 m/s^2 in its turn against the `misn5b_pass` original's about
+    8-10. That original passed at 294 m/s; a fresh original flight logged with `runin_log.py` passes at the remake's
+    speed (same thrust and drag on the run-in, q about 41000), puts out the speed brake on the same speed-hold rule
+    (over 70 m/s above the wanted 250) and flies the remake's turn: throttle steps, turn length and post-turn q
+    within half a second and 10 %.

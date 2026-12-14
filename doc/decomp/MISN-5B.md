@@ -91,8 +91,20 @@ The original reaches the Giza area later on this clock (its start sequence and t
 "the original's Billy does not engage on that pass" came from `m3c_watch.py` flights, which are separate flights of
 the whole mission (keys at real-time seconds) and vary: those engaged 110-150 s after the first pass. `pass1.txt`
 covered only 10 s of game time after the state and never reached the second pass. Left: the remake comes back 12 s
-sooner than this original run, inside the original's spread; the turn's speed loss still differs (17 against about
-10 m/s^2), see below.
+sooner than this original run, inside the original's spread.
+
+**The turn's speed loss agrees too (GAPS item 23, 2026-12-14).** The remake's MIG-21A (SC_FORCELOG, `m5b_force.txt`)
+comes to the pass at 335-341 m/s on full throttle; the speed hold (13fc:0740) then finds it more than 70 m/s over the
+wanted 250 and puts out the speed brake (Cd 0.96 -> 10.7, drag 37 -> 444 kN) for about a second, then pulls at
+6-7.5 g and goes round at about 150 m/s. The original's `misn5b_pass` run came to the pass slower (294 m/s, idle,
+no brake: the 7.7 m/s^2 of the comparison above), but a fresh flight logged from before the last autopilot press
+(`runin_log.py`, new: the force sum armed as a logging breakpoint, never polled during the fly-by;
+`out/m5b/runin1.txt`) flies the remake's run: full-throttle thrust 74.1 -> 76.5 kN (remake 74.5 -> 77.3) against
+19 -> 40 kN of drag at low lift (q about 41500, remake 41000), idle and the brake at the pass (thrust 9.3, drag 413
+kN, about 2 s), 50 % about 4 s after the cut and full at about 6 s (remake 4.6 / 5.6 s), the pull over 10.1 s after
+the cut (remake 9.6 s) at the remake's post-turn drag and lift (q about 10-11 thousand). `orig3_pre` (310 m/s at
+the pass, 169 m/s 11 s later) lies between the two. The pass speed decides the bleed; the remake's is the
+original's fast case.
 
 ## Side-by-side video review (2026-12-14)
 
