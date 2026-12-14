@@ -713,3 +713,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     reaching the player after 15.4 s (remake 15.3), and the second hit kills it in both. `fight_log.py` now logs
     every launch attempt (3922:10fe's result): the original's F-15 tried 88 times and locked twice.
 
+27. **MISN-6B compared in both games (2026-12-14, `MISN-6B.md`)** `done` (no change). One autopilot jump to the nav
+    point (the later presses do nothing in both); the two A-10s take off from the field there as the player comes
+    north and climb slowly side by side, matching within about 100 m at the same player position; no AI launch
+    attempt in 150 s in the original, no fire in the remake.
+
