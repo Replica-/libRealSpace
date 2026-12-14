@@ -932,19 +932,13 @@ void SCRenderer::drawModelTexturePass(RSEntity *object, size_t lodLevel, std::ve
             if (twoSided) {
                 glDisable(GL_CULL_FACE);
             }
-            Vector3D face_normal = objectFaceNormal(object, triangle->ids[0], triangle->ids[1], triangle->ids[2]);
-            bool back = twoSided && !objectFaceSeenFromFront(object, triangle->ids[0], triangle->ids[1],
-                                                             triangle->ids[2], face_normal, this->shading_eye_local);
+            // the original draws a textured face with its texels' own colours, unlit: on its screen every pixel of
+            // the MISN-5B hangar's walls and roof is one of the texture's palette colours, whatever the face's angle
+            // to the light (LGHT shading only reaches the flat faces)
+            glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
             glBegin(GL_TRIANGLES);
             for (int j = 0; j < 3; j++) {
                 Vector3D vLocal = object->vertices[triangle->ids[j]];
-                Vector3D normal = this->object_gouraud ? vertexNormals[triangle->ids[j]] : face_normal;
-                if (back) {
-                    normal = {-face_normal.x, -face_normal.y, -face_normal.z};
-                }
-                float intensity = this->objectIntensity(normal);
-                glColor4f(intensity, intensity, intensity, 1.0f);
-                
                 glTexCoord2f(textInfo->uvs[j].u / (float)texture->width, textInfo->uvs[j].v / (float)texture->height);
                 glVertex3f(vLocal.x, vLocal.y, vLocal.z);
             }

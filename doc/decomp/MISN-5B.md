@@ -122,3 +122,11 @@ runway view (original 10.13 s into its capture, remake 0.9 s). What the review f
   degrees, 40) that sub_780A5 passes to sub_6BC12 like every other camera's; the remake ignored it and used a 45
   degree vertical FOV. The sequence cameras now take it as the chase camera does (horizontal half-angle of the
   320x200 picture, centred). The runway stripe, hangar and jets are now the same size in both.
+- The hangar by the runway stood 90 degrees off and looked too dark (user review):
+  - Heading: the map's object records (area PAK entry 5) carry a 3x3 orientation that the remake read but never
+    used; every map object got heading 0. Both MISN-5B hangars have rows (0,1,0) / (-1,0,0). The turn about the
+    vertical now becomes the object's heading (it also turns the collision box, which follows the heading).
+  - Light: every pixel of the original's hangar walls and roof is one of the texture's own palette colours (walls
+    72-105, door 131 = (20,32,12)), whatever the face's angle to the light: textured faces are drawn unlit. The
+    LGHT formula itself (sub_A7A10 -> sub_2B49F / sub_2B54A: ambient 3 and light 5 of 8, plus n.L) is the
+    remake's, and stays on the flat faces. The remake dimmed textures by it, down to about 40% on walls.

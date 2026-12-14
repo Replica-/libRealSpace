@@ -551,6 +551,16 @@ void SCMission::loadMission() {
         part->member_name_destroyed = area_actor.destroyedName;
         part->entity = area_actor.entity;
         part->position = area_actor.position;
+        {
+            // the map's object record carries a 3x3 orientation (file axes, z up): its first row is the object's x
+            // axis, turned counter-clockwise (seen from above) by theta. Every map object took heading 0 before, so
+            // MISN-5B's hangars (rows (0,1,0) / (-1,0,0)) stood 90 degrees off the original's. Only the turn about
+            // the vertical is kept (no map object here is tilted). The hangar has a door at each end, so it does
+            // not show which way round the matrix is meant.
+            float theta = radToDegree(atan2f(area_actor.orientation[0][1], area_actor.orientation[0][0]));
+            int az = (int) roundf(360.0f - theta);
+            part->azymuth = (uint16_t) (((az % 360) + 360) % 360);
+        }
         actor->actor_name = area_actor.name;
         actor->health = area_actor.entity->health;
         actor->plane = nullptr;

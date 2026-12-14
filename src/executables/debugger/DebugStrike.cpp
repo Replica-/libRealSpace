@@ -1368,9 +1368,10 @@ void DebugStrike::autotestTick() {
                     continue;
                 }
                 Vector3D o = actor->object->position;
-                fprintf(log, "frame %d: object %s#%d team %d entity %s pos %.1f %.1f %.1f alive %d%s\n",
+                fprintf(log, "frame %d: object %s#%d team %d entity %s pos %.1f %.1f %.1f az %d alive %d%s\n",
                         this->autotest_frame, actor->actor_name.c_str(), actor->actor_id, actor->team_id,
                         actor->object->entity != nullptr ? actor->object->entity->name.c_str() : "-", o.x, o.y, o.z,
+                        (int) actor->object->azymuth,
                         actor->object->alive ? 1 : 0, actor->plane != nullptr ? " plane" : "");
             }
         } else if (cmd == "areas" && log != nullptr) {
