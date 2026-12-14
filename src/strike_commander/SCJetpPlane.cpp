@@ -435,10 +435,15 @@ void SCJetpPlane::updatePosition() {
         this->gog_acc_roll += this->roll_speed * dt;
         this->gog_acc_yaw += this->yaw_speed * dt;
         this->gog_acc_time += dt;
-        if (this->gog_acc_time >= GameTimer::ORIGINAL_CLOCK_RATE / ORIGINAL_FPS) {
+        // The time over a frame is carried into the next one, so the turns come 22.5 times a game second as GOG's
+        // frames do (here 7 ticks in 8). Resetting it to 0 turned the attitude only every other 10/256 s tick
+        // (12.8 a second): the AI's bank hold then read a bank one tick old every other tick and overshot, so
+        // MISN-5C's Mirage hunted its bank for seconds where GOG's settles on the third swing (GAPS item 25).
+        const float original_frame = GameTimer::ORIGINAL_CLOCK_RATE / ORIGINAL_FPS;
+        if (this->gog_acc_time >= original_frame) {
             this->gogRotate(this->gog_acc_pitch, this->gog_acc_roll, this->gog_acc_yaw);
             this->gog_acc_pitch = this->gog_acc_roll = this->gog_acc_yaw = 0.0f;
-            this->gog_acc_time = 0.0f;
+            this->gog_acc_time -= original_frame;
         }
     } else {
         if (dPitch != 0.0f) {
