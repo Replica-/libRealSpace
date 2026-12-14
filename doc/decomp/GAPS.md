@@ -741,3 +741,6 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     109.8, 115.5 s; remake about 5.5 s, from 5.4-4.7 km), then the original's turns on Billy. The player dies to
     the first hit in the original run, to the third in the remake.
 
+31. **MISN-7B compared in both games (2026-12-14, `MISN-7B.md`)** `done` (no change). One jump to the nav point's
+    Goon pair (landing within 400 m); one launch at the hands-off player and the first hit kills it, in both.
+
