@@ -268,6 +268,7 @@ protected:
     void autopilotCompute();
     std::vector<SCMissionActors *> autopilotFlight();
     void autopilotLineUp();
+    void autopilotLeaveScene();
     const char *autopilotRefusal(bool landing = false);
     void findTarget(int direction = 1);
     void advanceNavPoint();

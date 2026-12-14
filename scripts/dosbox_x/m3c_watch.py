@@ -12,7 +12,8 @@ m of the stockpile (area 3, at -50000, 30000 in the remake's x, z); the remake's
     python -I m3c_watch.py SECONDS PERIOD OUT.txt [FLAG VALUE NEAR]
 
 It works for any mission with these keys (MISN-4A: out/m4a). M3C_EARLY=1 samples from the first autopilot on;
-M3C_NOW=1 samples at once with no keys (after states.py load).
+M3C_NOW=1 samples at once with no keys (after states.py load). M3C_RESCAN=S looks for new planes every S seconds
+(default 20).
 """
 import math
 import os
@@ -27,7 +28,7 @@ import m2_watch  # noqa: E402
 import maneuver_watch  # noqa: E402
 import objects  # noqa: E402
 
-RESCAN = 20.0
+RESCAN = float(os.environ.get("M3C_RESCAN", "20"))  # seconds between object scans
 TARGET = (-50000.0, 30000.0)
 KEYS = m.STEPS[:4] + [(55, 0x1E, 0.15, "A: autopilot"), (70, 0x1E, 0.15, "A: autopilot"),
                       (85, 0x1E, 0.15, "A: autopilot")]

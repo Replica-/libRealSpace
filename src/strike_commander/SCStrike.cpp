@@ -1516,6 +1516,41 @@ const char *SCStrike::autopilotRefusal(bool landing) {
     return nullptr;
 }
 
+// sub_7A054 (GOG overlay 6 +025C, the autopilot run, landing mode included), once the run is allowed: when the nav
+// point's scene (sub_53236 on the nav point) is not the current one (mission +50h, the current scene sub_532EA
+// returns every update), it walks every object (+0404..0499): an object with a part is deactivated (sub_5242A,
+// 5c6a:15ee) when overlay 116's test (+0000) holds: the part has an object (+52h), a home area (+1Dh) and is not in
+// the autopilot flight (+39h bit 20h, set by JOIN_PLAYER_TEAM 0xB8: the remake's friendlies). Seen live in MISN-8A:
+// the second press (NAV 1 to NAV 2) deactivates the first scene's F-16A and F-16 and its NULL marker within 20 ms;
+// the remake kept the two F-16s chasing from 56 km. Not ported: the test's other case (flag DS:165B, a team member
+// picked by +32h) and the removal of partless objects whose flag +4 has 20h without 01h.
+void SCStrike::autopilotLeaveScene() {
+    SCMission *m = this->current_mission;
+    if (this->nav_point_id >= m->waypoints.size() || m->waypoints[this->nav_point_id]->spot == nullptr) {
+        return;
+    }
+    SCMissionScene *nav_scene = m->findSceneAt(m->waypoints[this->nav_point_id]->spot->position);
+    if (nav_scene == nullptr || nav_scene == m->current_scene) {
+        return;
+    }
+    const std::vector<MISN_PART *> &parts = m->mission->mission_data.parts;
+    for (auto actor : m->actors) {
+        if (actor == m->player || !actor->is_active || actor->object == nullptr || actor->object->area_id == 255) {
+            continue;
+        }
+        // only the mission's parts: an area's ground objects (guns, SAM sites) have no part record
+        if (std::find(parts.begin(), parts.end(), actor->object) == parts.end()) {
+            continue;
+        }
+        if (std::find(m->friendlies.begin(), m->friendlies.end(), actor) != m->friendlies.end()) {
+            continue;
+        }
+        printf("AUTOPILOT leaves the scene: %s#%d deactivated (area %d)\n", actor->actor_name.c_str(),
+               actor->actor_id, actor->object->area_id);
+        actor->is_active = false;
+    }
+}
+
 void SCStrike::keyAutopilot() {
     SCMission *m = this->current_mission;
     if (m->player_autoland != nullptr) {
@@ -1531,6 +1566,9 @@ void SCStrike::keyAutopilot() {
     }
     bool landing = wp != nullptr && wp->objective != nullptr && *wp->objective == "landing" && wp->spot_id != 0xFF;
     const char *why = this->autopilotRefusal(landing);
+    if (why == nullptr) {
+        this->autopilotLeaveScene();
+    }
     if (why == nullptr && landing && this->player_plane->systemDestroyed("LANDGEAR")) {
         // LandingBehavior start (sub_75746), player only: LANDGEAR destroyed -> 5 s message, no landing
         why = "LANDING GEAR DAMAGED";

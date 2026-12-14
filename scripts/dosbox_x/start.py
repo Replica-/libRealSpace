@@ -51,6 +51,9 @@ PORT = int(os.environ.get("DBX_PORT", "5575"))
 # DBX_CYCLES: CPU speed. At 25000 (the default) the original flies at ~25.6 frames a second, the frame step DS:322F
 # = 10/256 s that the remake's fixed simulation tick copies; lower values give fewer, longer frames (18000: 16-21).
 CYCLES = int(os.environ.get("DBX_CYCLES", "25000"))
+# DBX_CORE=normal: memory breakpoints (BPM) fire reliably, but the game stalls after its first frame; good for
+# catching what the mission load writes.
+CORE = os.environ.get("DBX_CORE", "auto")
 
 SKIP_EXT = {".pdf", ".ico", ".lnk", ".hashdb", ".info", ".script"}
 
@@ -86,7 +89,7 @@ machine = svga_s3
 memsize = 16
 mcp_server = {port}
 [cpu]
-core = auto
+core = {core}
 cputype = auto
 cycles = fixed {cycles}
 [dos]
@@ -141,7 +144,7 @@ def main():
         run = "DX-CAPTURE /V /A SCCD.EXE -g" if captures else "SCCD.EXE -g"
         if captures:
             os.makedirs(captures, exist_ok=True)
-        f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES,
+        f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES, core=CORE,
                             captures=captures or os.path.join(WORK, "capture"), run=run))
     # Headless (no game window, no sound, the debugger's console hidden) by the shared launcher, see
     # dosdbg/launch.py. DBX_VISIBLE=1 shows them. DOSBox-X runs in WORK, so MEMDUMPBIN files and the link's own

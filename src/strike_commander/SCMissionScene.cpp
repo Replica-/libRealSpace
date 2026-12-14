@@ -45,14 +45,14 @@ void SCMissionScene::runLeaving() {
     this->runProg(this->scene->on_leaving);
 }
 
-// Scene_TriggerActivation_531CD : le script d'activation repasse à chaque fois que la scène redevient courante ; les
-// objets de la scène n'apparaissent qu'à la première activation.
+// Scene_TriggerActivation_531CD : le script d'activation repasse à chaque fois que la scène redevient courante, et
+// sub_530FF (5c6a:2860 chez GOG) fait apparaître à chaque activation les membres de la scène qui n'ont pas d'objet
+// (sub_51EDC : ni actif, ni objet) ; ceux que le pilote automatique a désactivés en quittant la scène
+// (SCStrike::autopilotLeaveScene) reviennent donc neufs quand le joueur y retourne.
 void SCMissionScene::activate() {
     MISN_SCEN *scene = this->scene;
     printf("SCENE: activation, zone %d, %zu objets, script %d, %s\n", scene->area_id, scene->cast.size(), scene->on_is_activated, scene->has_been_activated ? "retour dans la scene" : "premiere fois");
-    if (!scene->has_been_activated) {
-        this->spawnCast();
-    }
+    this->spawnCast();
     this->runProg(scene->on_is_activated);
     scene->has_been_activated = 1;
 }
@@ -70,9 +70,12 @@ void SCMissionScene::spawnCast() {
                         continue;
                     }
                     if (actor->actor_id == part->id && (actor->is_active == false)) {
-                        if (actor->is_destroyed) {
+                        // sub_51EDC builds a new object from the part record: an actor spawned before (and since
+                        // deactivated) starts again from its creation state, as a destroyed one does
+                        if (actor->is_destroyed || actor->spawned_by_scene) {
                             sc_mission->respawnActor(actor);
                         }
+                        actor->spawned_by_scene = true;
                         actor->is_active = true;
                         actor->is_hidden = false;
                         // Zone de l'objet (PartEntry_ResolveSpawnPositionAndActivate_51EDC : AreaRelPos_ToWorld_50EEB sur part+0x1D),

@@ -753,3 +753,18 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     player then flies into the ground after a gun round takes its right wing: GOG's lift is also scaled by the
     wings' health (flight +7Eh, 5401:16ce: (max - damage) of LWING + RWING over their max), so that is GOG's rule.
 
+
+33. **MISN-8A compared in both games (2026-12-15, `MISN-8A.md`)** `done` (sweep 194). Both jumps land within
+    1 km of the original's, and the F-16R leader's dive, launch from 2.4 km and one-missile kill about 30 s after the
+    second landing agree. Fixed: the autopilot leaves the scene behind. When the nav point's scene is not the current
+    one, GOG's autopilot (overlay 6 +025C, listing sub_7A054) deactivates every part with an object and a home area
+    that is not in the autopilot flight (overlay 116 +0000); seen live, the first scene's F-16A and F-16 go at the
+    second press, which the remake kept chasing from 56 km. A scene that becomes current again spawns its cast
+    members that have no object, on every activation (sub_530FF), not only the first.
+
+34. **A part out of its scene (2026-12-15, `MISN-8A.md`)** `todo`. GOG's per-part update (sub_52AC6, 5c6a:21ac) runs
+    a part's fourth program (+4Eh, the remake's `on_missions_init`) every update while its scene is not current
+    (+39h bit 08h, set on leaving by sub_5317A only for parts that have that program), and deactivates the part
+    once it is farther from the player than the haze table's far distance (DS:51F0 = D_HZ row 0's last entry of the
+    world's fade file: 3959 in PALFADE.IFF, 5818 in CANYNFAD.IFF). The remake runs the fourth program only for the
+    player, at the start. First: list the missions with a non-player part that has a fourth program.
