@@ -1,4 +1,4 @@
-# MISN-5C: the remake against GOG's original (2026-12-14, in progress)
+# MISN-5C: the remake against GOG's original (2026-12-14, done)
 
 Same method as `MISN-4C.md`. Original: `m3c_watch.py 600 2 out/m5c/orig1.txt` (the game stopped advancing at frame
 3059, about 30 s into sampling), `M3C_EARLY=1 m3c_watch.py 150 2 out/m5c/orig2_early.txt` (samples through the

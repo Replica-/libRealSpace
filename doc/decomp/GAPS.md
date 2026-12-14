@@ -705,5 +705,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     (611e:2bb9, `SCPilot::gogBank`): 90 - acos from a 257-entry table of (up . horizontal right) / |right|, so near
     90 deg it jumps a few degrees at a time (81 -> 97 live); the bank hold ends its full stick on the way back sooner
     and the swing stops short. Now 0 -> 123 -> 33 -> 98 -> 70, held 70-72 from 3.7 s. MISN-5B's MiG still turns 17.4
-    deg/s after the pass (original 13-20). The remake's player still dies at 84 s to MIRAGER's Sidewinder (original
-    ~96 s): open, the fight after the merge. Sweep 191 = 190.
+    deg/s after the pass (original 13-20). The player's death to the Mirages' first Sidewinder agrees (item 24).
+    Sweep 191 = 190.
+
+26. **MISN-6A compared in both games (2026-12-14, `MISN-6A.md`)** `done` (no change). One autopilot jump to the
+    F-15 scene; an F-15 7.5 km behind the hands-off player launches Sidewinders 13.4 s apart (remake 13.5), each
+    reaching the player after 15.4 s (remake 15.3), and the second hit kills it in both. `fight_log.py` now logs
+    every launch attempt (3922:10fe's result): the original's F-15 tried 88 times and locked twice.
+

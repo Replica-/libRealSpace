@@ -9,6 +9,7 @@ name the shooters and write one line per event:
   the stack holds the far return, the hit object's far pointer, the hit object's DS pointer and the partner's.
 
     python -I fight_log.py ARM SECONDS OUT.txt        (after start.py MISN-5C; e.g. 48 60)
+    python -I fight_log.py --post OUT.txt             (write OUT again from the last log, the game still running)
 """
 import os
 import re
@@ -27,6 +28,10 @@ from m3c_watch import KEYS  # noqa: E402
 
 
 def main():
+    if sys.argv[1] == "--post":
+        # the flight is over but the writing failed: read the log again (ids in the order main() adds them)
+        post(sys.argv[2], {1: "launch", 2: "hit", 3: "kill", 4: "try"})
+        return
     arm, secs, out_path = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
     time.sleep(55)  # polling while the game loads breaks it
     while m.frame() < 1:
@@ -49,6 +54,8 @@ def main():
             ids[bplog.add("%X:0C0D" % (load + 0x067C), "M=SS:BP+6,4", resume=False)] = "launch"
             ids[bplog.add("%X:0020" % (load + 0x6B45), "M=SS:SP,0C", resume=False)] = "hit"
             ids[bplog.add("%X:0020" % (load + 0x6B42), "M=SS:SP,0C", resume=False)] = "kill"
+            # every launch attempt: 3922:10fe's return (AX non-zero = the seeker has a target)
+            ids[bplog.add("%X:0C01" % (load + 0x067C), "M=SS:BP+6,4", resume=False)] = "try"
             sc.ex("RUN")
             armed = True
             print("%6.1f s armed" % (time.time() - t0), flush=True)
@@ -57,6 +64,11 @@ def main():
     sc.ex("BPDEL *")
     sc.ex("RUN")
     time.sleep(1)
+    post(out_path, ids)
+
+
+def post(out_path, ids):
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     a, _ = objects.read_ds()
     rows, player = objects.objects(a, {0x25F6: "plane"})
     ds = objects._cache["load"] + 0x6C4C
@@ -76,14 +88,18 @@ def main():
             continue
         what = ids.get(int(i.group(1)), "?")
         blob = bytes.fromhex(mems[0])
-        if what == "launch":
+        if what in ("launch", "try"):
             aoff, aseg = struct.unpack_from("<HH", blob, 0)
             att = sc.mem("%X:%X" % (aseg, aoff), 0x20)
             poff, pseg = struct.unpack_from("<HH", att, 0x0D)
+            who = pilots.get((poff, pseg), "%04X:%04X" % (pseg, poff))
+            if what == "try":
+                ax = int(re.search(r"EAX=([0-9A-F]+)", line).group(1), 16) & 0xFFFF
+                events.append("t %s try    %-10s seeker %04X" % (t.group(1), who, ax))
+                continue
             clock = struct.unpack("<i", sc.mem("%X:%X" % (pseg, poff + 0xE0), 4))[0] / 256.0
             events.append("t %s launch %-10s flags %04X fired_before %d (shooter's clock now %.1f)" % (
-                t.group(1), pilots.get((poff, pseg), "%04X:%04X" % (pseg, poff)),
-                struct.unpack_from("<H", att, 0x14)[0], att[0x12], clock))
+                t.group(1), who, struct.unpack_from("<H", att, 0x14)[0], att[0x12], clock))
         else:
             _, _, ooff, oseg, a4, a6 = struct.unpack_from("<6H", blob, 0)
             vt = struct.unpack("<H", sc.mem("%X:%X" % (ds, a6), 2))[0]
