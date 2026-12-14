@@ -375,8 +375,10 @@ Runs when the leader +132 is the player or the order is AAh.
   = +1F0 if empty. Then on +14D (jump table 1911:0c25):
   - 0 (or > 4): |bearing to the target| and |heading difference| from 1499:0019; cancel the maneuver; bearing < 60
     and difference < 90 -> 3, else 1.
-  - 1: the horizontal unit vector leader -> me, turned 90 deg (sign flipped when more than 90 deg from the target's
-    direction), as the type-14h maneuver (+C6: fly a direction, full throttle) for 4.0 s; -> 2.
+  - 1 (1911:0a88, re-read 2026-12-15): the leader's (+132) heading (vtable +3Ch, +0Ch), horizontal and unit, turned
+    90 deg, sign flipped when more than 90 deg (1499:0019) from leader -> me (+D2 position minus +132's): an outward
+    break on this plane's side of the leader's track (not toward the target). As the type-14h maneuver (+C6: fly a
+    direction, full throttle) for 4.0 s; -> 2.
   - 2: tick the maneuver; when none is running -> 3.
   - 3: 1521:0d8a; nothing to do -> 4; for a plane not on side 1, more than 60 s after +14F -> 4.
   - 4: as "no target": back to following.

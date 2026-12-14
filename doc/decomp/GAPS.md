@@ -817,3 +817,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     apart (the original runs 23-25 variable-length frames a second, the remake a fixed 25.6 Hz tick), so the
     remake's leader passes the player at 1257 m against 984 m and ends its turn 27 deg off at 2593 m where GOG's gate
     is 25 deg inside 2800 m. Not ported further: matching it would need the original's frame timing.
+
+41. **MISN-12A compared in both games (2026-12-15, `MISN-12A.md`)** `done` (sweep 195). The jumps, the near Goon's
+    approach and the six mark (GOG's pursuit tick marks at 1392 m, the remake under 1400; Billy engages in the same
+    frame) agree. Fixed: the wingman's 4 s break (1911:0a88) turns the leader's heading 90 deg and flips it to this
+    plane's side of the leader (outward); the remake turned leader -> me and flipped it toward the target, so
+    MISN-12A's Billy cut across the Goon's tail, came back inside its 140 deg view, and the Goon left the player for
+    Billy (split-S) after two bursts. Now, as in the original, the Goon stays on the player and guns it from 500-680
+    m, and the hands-off player ends in the ground. GOG_AI_BEHAVIOURS.md corrected. New tool: `pursuit_geo.py`.
+
+42. **MISN-12B: Billy engages about 150 s late (2026-12-15, `MISN-12B.md`)** `todo`. Both games start with the
+    Goon pair over the base (no jump) and a climbing hands-off player. The original's Billy breaks at about 98 s on
+    SU 90C6, which pursues him, by the engage reaction (1911:090e), and stays at 7-8 km fighting; the remake's Billy
+    follows the player to 13.7 km and engages at about 253 s. State `misn12b_80`.

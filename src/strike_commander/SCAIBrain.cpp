@@ -442,11 +442,15 @@ void SCAIBrain::gogWingmanEngaged(SCMissionActors *leader) {
     };
     switch (formation.engage_step) {
     case 1: {
-        Vector3D away = horizontal(owner->plane->position - leader->plane->position);
-        away.Normalize();
-        Vector3D side(away.z, 0.0f, -away.x);
-        Vector3D to_target = horizontal(target->plane->position - owner->plane->position);
-        if (side.AngleBetween(to_target) > 90.0f) {
+        // 1911:0a88: the leader's (+132h) heading (vtable +3Ch, +0Ch), horizontal and unit, turned 90 deg; flipped when
+        // more than 90 deg (1499:0019, horizontal) from leader -> me (+D2h minus +132h), so the break goes outward on
+        // this plane's side of the leader's track. (Was: leader -> me turned 90 deg, flipped toward the target, which
+        // sent MISN-12A's Billy across the Goon's tail instead of away from it.)
+        Vector3D heading = horizontal(leader->plane->forward);
+        heading.Normalize();
+        Vector3D side(heading.z, 0.0f, -heading.x);
+        Vector3D from_leader = horizontal(owner->plane->position - leader->plane->position);
+        if (side.AngleBetween(from_leader) > 90.0f) {
             side = Vector3D(-side.x, 0.0f, -side.z);
         }
         this->gogCancel();
