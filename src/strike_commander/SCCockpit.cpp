@@ -2107,7 +2107,8 @@ void SCCockpit::Update() {
     this->way_az = weapoint_azimut;
     Vector2D player_position = {this->player->position.x, this->player->position.z};
     float distance_to_waypoint = (this->weapoint_coords - player_position).Length();
-    float radar_altitude = (this->player_plane->y - this->player_plane->groundlevel) * 3.28084f;
+    // height above the ground in whole feet (x 839/256, as the altitude): RALT and the ALTI ground marker
+    this->radar_altitude_ft = (int) floorf((this->player_plane->y - this->player_plane->groundlevel) * 839.0f / 256.0f);
     std::ostringstream oss;
     
     
@@ -2236,13 +2237,23 @@ void SCCockpit::Update() {
     this->hud_text_tags["WAYP"]= "D"+oss.str();
     oss.str("");
     oss.clear();
-    oss << std::setw(4) << std::setfill('0') << std::fixed << std::setprecision(1) << radar_altitude / 1000.0f;
-    this->hud_text_tags["RALT"]= "R"+oss.str();
+    // RALT (loc_1A698): "A%02ld,%ld", thousands and hundreds of feet above the ground
+    {
+        char ralt[16];
+        int ft = this->radar_altitude_ft < 0 ? 0 : this->radar_altitude_ft;
+        snprintf(ralt, sizeof(ralt), "A%02d,%d", ft / 1000, (ft % 1000) / 100);
+        this->hud_text_tags["RALT"] = ralt;
+    }
 
     this->hud_text_tags["LNDG"]= this->player_plane->GetWheel() > 0 ? "GEAR" : "";
     this->hud_text_tags["FLAP"]= this->player_plane->GetFlaps() > 0 ? "FLAP" : "";
     this->hud_text_tags["SPDB"]= this->player_plane->GetSpoilers() > 0 ? "BREAK" : "";
-    this->hud_text_tags["THRO"]= std::to_string(this->player_plane->GetThrottle());
+    // THRO (loc_1A719): the throttle notch 0..10 (engine +1Eh, set by the throttle keys) from the table at ds:0BD8,
+    // "MIL 0".."MIL 5" then "AFT 1".."AFT 5"; the remake keeps the notch as throttle / 10
+    {
+        int notch = (std::clamp)(this->player_plane->GetThrottle() / 10, 0, 10);
+        this->hud_text_tags["THRO"] = notch <= 5 ? "MIL " + std::to_string(notch) : "AFT " + std::to_string(notch - 5);
+    }
     // CALA update (loc_1A796): "C" for calibrated airspeed, "T" for true
     this->hud_text_tags["CALA"]= SCGameOptions::get(SCGameOptions::CALIBRATED_AIRSPEED) ? "C" : "T";
     // the HUD projects from the same eye the 3D view is drawn from (the original's view object, sub_15155)
@@ -2965,6 +2976,8 @@ void SCCockpit::RenderIrTargetHud(Point2D position, FrameBuffer *fb, CHUD *hud, 
         }
     }
 }
+static void placeShapeOrigin(RLEShape *shape, Point2D point);
+
 void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
     if (!fb) {
         fb = VGA.getFrameBuffer();
@@ -3007,6 +3020,25 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
             hud = this->hud->large_hud;
         default:
         break;
+    }
+    // flight path marker (LADD VECT, sub_89D4D; placed by sub_16988, drawn every frame by sub_1A7BC): the jet's
+    // velocity projected with the view's own projection, in screen coordinates, clipped to the HUD box. A parked
+    // jet's marker sits on the boresight, as on the original's screen.
+    if (hud != nullptr && hud->LADD != nullptr && hud->LADD->VECT != nullptr && hud->LADD->VECT->SHAP != nullptr &&
+        this->player_plane != nullptr) {
+        Point2D marker = position;
+        Vector3D v = this->player_plane->velocity;
+        if (this->player_plane->airspeed > 0 && v.Length() > 0.001f) {
+            v.Normalize();
+            Vector3D ahead = this->cockpit_camera.getPosition() + v * 1000.0f;
+            int mx = 0, my = 0;
+            if (this->project_to_screen(ahead, mx, my)) {
+                marker = {mx, my};
+            }
+        }
+        placeShapeOrigin(hud->LADD->VECT->SHAP, marker);
+        fb->drawShapeWithBox(hud->LADD->VECT->SHAP, hud_top_left.x, hud_bottom_right.x, hud_top_left.y,
+                             hud_bottom_right.y);
     }
     // HUD warnings (seg022): COLL (loc_198F4) while the load factor needed to pull out before the ground is over
     // 4.0 (sub_46889) after the first frames; STAL (loc_19978) on the stall flag (dynamics +75h bit 6); FUEL
@@ -3091,13 +3123,10 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
     // byte +1Ah, tested by loc_1B692).
     if (SCGameOptions::get(SCGameOptions::TAPES)) {
         printTTAG(position, hud->TTAG->CALA, "CALA", fb, font);
-        alti = {position.x+hud->ALTI->x, position.y+hud->ALTI->y};
-        this->RenderAltiBandRoll(alti, fb, font, hud->ALTI);
-        alti = {position.x+hud->ASPD->x, position.y+hud->ASPD->y};
-        this->RenderSpeedBandRoll(alti, fb, font, hud->ASPD);
+        this->RenderAltiBandRoll(position, fb, font, hud->ALTI);
+        this->RenderSpeedBandRoll(position, fb, font, hud->ASPD);
     }
-    alti = {position.x-(hud->HEAD->width/2), position.y+hud->HEAD->y};
-    this->RenderHeadingCompas(alti, fb, font,hud->HEAD);
+    this->RenderHeadingCompas(position, fb, font, hud->HEAD);
     Point2D pitch_ladder_size = {
         (hud->LADD->ladd_half_width + hud->LADD->ladd_text_spacer)*2+hud->LADD->ladd_space_in_line+20,
         hud->LADD->ladd_height * 5
@@ -3108,50 +3137,137 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
     }
 }
 
-void SCCockpit::RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *alti_band) {
-    if (!fb) fb = VGA.getFrameBuffer();
+// HUD tapes (ALTI / ASPD / HEAD), as STRIKE.EXE's gauge objects draw them. Constructors sub_89F00 (ALTI), sub_8A5E0
+// (ASPD) and sub_89850 (HEAD) read the chunk's INFO as shorts, all relative to the HUD centre (the position passed
+// here, HINF centre):
+//   i0..i3  clip window x1, y1, x2, y2 (inclusive); the numbers are clipped to it too
+//   i4, i5  where the tick strip SHAP is drawn (once: the strip holds every tick of the window)
+//   i6, i7  reference point: the caret (ALTI, ASPD, HEAD) and the SHP2 marker
+//   i8      value units per graduation; i9 graduations from the shown value to the first number; i10 pixels per
+//           graduation (scale (i10 << 8) / i8 in 8.8); i11 divisor of the printed numbers
+//   i12...  the number points (x, y): 5 for the vertical tapes, 4 for HEAD
+// Update (loc_1AE61 / loc_1B0B5): rem = v % i8, the tape scrolls by (rem * scale) >> 8 (down for the vertical tapes,
+// left for HEAD) and the numbers start at the graduation under v plus (minus for HEAD) i9 graduations. Only that first
+// value is clamped (loc_1AF1F), so the speed tape shows 0, -5, -10 below a parked jet's 0.
+namespace {
+struct HudTape {
+    int i[22]{};
+    int count{0};
+    int scale{0};
+};
 
-    // sub_196F3 (GOG 12854): whole feet above sea level, altitude * 839/256 floored
-    float alti_in_feet = floorf(this->altitude * 839.0f / 256.0f);
-    Point2D alti_size = {alti_band->width, alti_band->height};
-    Point2D bottom_right = {alti_top_left.x + alti_size.x, alti_top_left.y + alti_size.y};
-    int center_y = alti_top_left.y + alti_size.y / 2;
-
-    // Plage d'altitude visible (en pieds) depuis le haut et bas de la fenêtre
-    float half_view_feet = ((float)alti_size.y / 2.0f) * (500.0f / alti_band->step);
-
-    // Première graduation en dessous de la zone visible, arrondie à 500 pieds
-    int first_grad = (int)floorf((alti_in_feet - half_view_feet) / 500.0f) * 500;
-
-    for (int grad_feet = first_grad; grad_feet <= (int)(alti_in_feet + half_view_feet) + 500; grad_feet += 500) {
-        // Conversion altitude → Y pixel
-        float y = center_y - (grad_feet - alti_in_feet) / 500.0f * alti_band->step;
-        int iy = (int)y;
-
-        if (iy < alti_top_left.y || iy > bottom_right.y+alti_band->step) continue;
-
-        // Tick mark
-        Point2D tick = {alti_top_left.x, iy-alti_band->SHAP->GetHeight()};
-        alti_band->SHAP->SetPosition(&tick);
-        fb->drawShapeWithBox(alti_band->SHAP, alti_top_left.x, bottom_right.x,
-                             alti_top_left.y-alti_band->step, bottom_right.y-alti_band->step);
-        // Label : valeur en milliers de pieds, 1 décimale (ex: "-02.5")
-        std::ostringstream oss;
-        oss << std::fixed << std::setprecision(1) << (grad_feet / 1000.0f);
-        std::string txt = oss.str();
-        Point2D label = {alti_top_left.x + 6, iy};
-        if (iy >= alti_top_left.y && iy <= bottom_right.y) {
-            fb->printText(sfont, &label, (char *)txt.c_str(), 0, 0, (uint32_t)txt.length(), 1, 2);
-        }
+HudTape readHudTape(const CHUD_SHAPE *shape) {
+    HudTape t;
+    size_t n = shape->INFO.size() / 2;
+    t.count = (int) (n < 22 ? n : 22);
+    for (int k = 0; k < t.count; k++) {
+        t.i[k] = (int16_t) ((uint16_t) shape->INFO[2 * k] | ((uint16_t) shape->INFO[2 * k + 1] << 8));
     }
-    // Flèche centrale (altitude courante)
-    Point2D alti_arrow = {alti_top_left.x - 4, center_y};
-    fb->line(alti_arrow.x, alti_arrow.y, alti_arrow.x +3, alti_arrow.y, 223);
+    if (t.count > 10 && t.i[8] != 0) {
+        t.scale = (t.i[10] << 8) / t.i[8];
+    }
+    return t;
 }
 
-void SCCockpit::RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *speed_band) {
-    if (!fb) fb = VGA.getFrameBuffer();
+// ALTI number (loc_1B81D): the value in hundreds of feet as "00,d" / "0d,d" / "dd,d"; 4 digits or more put an 'X'
+// first, a negative value a '-' (the HUD font's ',' is the point on screen)
+std::string altitudeTapeNumber(int n) {
+    std::string digits = std::to_string(n < 0 ? -n : n);
+    std::string s;
+    if (digits.size() == 1) {
+        s = "00," + digits;
+    } else if (digits.size() == 2) {
+        s = std::string("0") + digits[0] + "," + digits[1];
+    } else {
+        std::string last = digits.substr(digits.size() - 3);
+        s = last.substr(0, 2) + "," + last[2];
+        if (digits.size() > 3) {
+            s[0] = 'X';
+        }
+    }
+    if (n < 0) {
+        s[0] = '-';
+    }
+    return s;
+}
+} // namespace
 
+// the original draws a HUD shape with its own origin on the point (the shape's left / top extents reach out from
+// it); the remake's RLEShape takes its position as the top-left corner of those extents
+static void placeShapeOrigin(RLEShape *shape, Point2D point) {
+    Point2D corner = {point.x - shape->GetLeft(), point.y - shape->GetTop()};
+    shape->SetPosition(&corner);
+}
+
+// a tape number at (x, y) (the original lowers the point by one, sub_1B4F7), left-aligned, right-aligned (ASPD,
+// loc_1B72D) or centred (HEAD, loc_1B7A4), clipped to the tape's window
+static void printTapeNumber(FrameBuffer *fb, RSFont *font, int x, int y, const std::string &txt, int justify) {
+    int width = fb->getJustifiedTextWidth(font, txt, 1);
+    if (justify == TEXT_JUSTIFY_RIGHT) {
+        x -= width;
+    } else if (justify == TEXT_JUSTIFY_CENTER) {
+        x -= width / 2;
+    }
+    Point2D p = {x, y - 1};
+    fb->printText(font, &p, (char *) txt.c_str(), 0, 0, (uint32_t) txt.length(), 1, 2);
+}
+
+static void drawVerticalHudTape(FrameBuffer *fb, RSFont *font, CHUD_SHAPE *shape, const HudTape &t, Point2D origin,
+                                int v, int vmin, int vmax, bool altitude) {
+    int rem = v % t.i[8];
+    int base = v - rem;
+    int dy = (rem * t.scale) >> 8;
+    int x1 = origin.x + t.i[0], y1 = origin.y + t.i[1], x2 = origin.x + t.i[2], y2 = origin.y + t.i[3];
+    Point2D strip = {origin.x + t.i[4], origin.y + t.i[5] + dy};
+    if (shape->SHAP != nullptr) {
+        placeShapeOrigin(shape->SHAP, strip);
+        fb->drawShapeWithBox(shape->SHAP, x1, x2, y1, y2);
+    }
+    int w = base + t.i[9] * t.i[8];
+    w = (std::clamp)(w, vmin, vmax);
+    fb->setTextClip(x1, x2, y1, y2);
+    for (int k = 0; k < 5 && 12 + 2 * k + 1 < t.count; k++) {
+        int n = t.i[11] != 0 ? w / t.i[11] : w;
+        std::string txt = altitude ? altitudeTapeNumber(n) : std::to_string(n);
+        printTapeNumber(fb, font, strip.x + t.i[12 + 2 * k], strip.y + t.i[13 + 2 * k], txt,
+                        altitude ? TEXT_JUSTIFY_LEFT : TEXT_JUSTIFY_RIGHT);
+        w -= t.i[8];
+    }
+    fb->clearTextClip();
+}
+
+void SCCockpit::RenderAltiBandRoll(Point2D origin, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *alti_band) {
+    if (!fb) fb = VGA.getFrameBuffer();
+    HudTape t = readHudTape(alti_band);
+    if (t.count < 22 || t.i[8] == 0) {
+        return;
+    }
+    // sub_196F3 (GOG 12854): whole feet above sea level, altitude * 839/256 floored, 0..99000
+    int feet = (std::clamp)((int) floorf(this->altitude * 839.0f / 256.0f), 0, 99000);
+    drawVerticalHudTape(fb, sfont, alti_band, t, origin, feet, 0, 99000, true);
+    // caret (sub_1B304): a line one 'A' wide ending at the reference point, on the tape's left
+    RLEShape *a = sfont->GetShapeForChar('A');
+    int caret = a != nullptr ? a->GetWidth() : 4;
+    int cx = origin.x + t.i[6], cy = origin.y + t.i[7];
+    fb->line(cx - caret, cy, cx, cy, 223);
+    // SHP2, the ground marker (sub_196F3, obj+1Ah): below the caret by the height above the ground on the tape's
+    // scale, shown while inside the window's height
+    if (alti_band->SHP2 != nullptr) {
+        int gy = t.i[7] + ((this->radar_altitude_ft * t.scale) >> 8);
+        if (gy >= t.i[1] && gy <= t.i[3]) {
+            Point2D marker = {cx, origin.y + gy};
+            placeShapeOrigin(alti_band->SHP2, marker);
+            fb->drawShapeWithBox(alti_band->SHP2, 0, 319, origin.y + t.i[1], origin.y + t.i[3]);
+        }
+    }
+}
+
+void SCCockpit::RenderSpeedBandRoll(Point2D origin, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *speed_band) {
+    if (!fb) fb = VGA.getFrameBuffer();
+    HudTape t = readHudTape(speed_band);
+    if (t.count < 22 || t.i[8] == 0) {
+        return;
+    }
     float speed_in_knots = this->speed;
     // ASPD update (sub_1981F): with byte_72366 (S key) the tape shows calibrated airspeed, the true airspeed times
     // sqrt(density at the jet's altitude / (330/256)), the density from the air density lookup sub_46DA3, i.e.
@@ -3175,89 +3291,61 @@ void SCCockpit::RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSF
             speed_in_knots *= sqrtf(rho / ro[0]);
         }
     }
-    Point2D speed_size = {speed_band->width, speed_band->height};
-    Point2D bottom_right = {speed_top_left.x + speed_size.x, speed_top_left.y + speed_size.y};
-    int center_y = speed_top_left.y + speed_size.y / 2;
-
-    float half_view_knots = ((float)speed_size.y / 2.0f) * (50.0f / speed_band->step);
-
-    int first_grad = (int)floorf((speed_in_knots - half_view_knots) / 50.0f) * 50;
-    if (first_grad < 0) first_grad = 0;
-    int txt_width = sfont->GetShapeForChar('0')->GetWidth() * 2 + 4;
-    for (int grad_knots = first_grad; grad_knots <= (int)(speed_in_knots + half_view_knots) + 50; grad_knots += 50) {
-        float y = center_y - (grad_knots - speed_in_knots) / 50.0f * speed_band->step;
-        int iy = (int)y;
-
-        if (iy < speed_top_left.y || iy > bottom_right.y + speed_band->step) continue;
-
-        Point2D tick = {speed_top_left.x+txt_width, iy - speed_band->SHAP->GetHeight()};
-        speed_band->SHAP->SetPosition(&tick);
-        fb->drawShapeWithBox(speed_band->SHAP, speed_top_left.x, bottom_right.x,
-                             speed_top_left.y - speed_band->step, bottom_right.y - speed_band->step);
-
-        std::string txt = std::to_string(grad_knots/10);
-        Point2D label = {speed_top_left.x, iy};
-        if (iy >= speed_top_left.y && iy <= bottom_right.y) {
-            fb->printText(sfont, &label, (char *)txt.c_str(), 0, 0, (uint32_t)txt.length(), 1, 2);
-        }
-    }
-
-    Point2D speed_arrow = {speed_top_left.x+txt_width+2, center_y};
-    fb->line(speed_arrow.x, speed_arrow.y, speed_arrow.x + (txt_width/2), speed_arrow.y, 223);
+    int knots = (std::clamp)((int) speed_in_knots, 0, 2000);
+    drawVerticalHudTape(fb, sfont, speed_band, t, origin, knots, 0, 2000, false);
+    // caret: a line one 'A' wide starting at the reference point, on the tape's right
+    RLEShape *a = sfont->GetShapeForChar('A');
+    int caret = a != nullptr ? a->GetWidth() : 4;
+    int cx = origin.x + t.i[6], cy = origin.y + t.i[7];
+    fb->line(cx, cy, cx + caret, cy, 223);
 }
-void SCCockpit::RenderHeadingCompas(Point2D heading_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *heading_band) {
+
+void SCCockpit::RenderHeadingCompas(Point2D origin, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *heading_band) {
     if (!fb) fb = VGA.getFrameBuffer();
-
-    float current_heading = this->heading; // en degrés [0, 360[
-    Point2D heading_size = {heading_band->width, heading_band->height};
-    Point2D bottom_right = {heading_top_left.x + heading_size.x, heading_top_left.y + heading_size.y};
-    int center_x = heading_top_left.x + heading_size.x / 2;
-
-    // Plage de degrés visible depuis le centre jusqu'au bord
-    float half_view_deg = ((float)heading_size.x / 2.0f) * (10.0f / heading_band->step);
-    int txt_height = -1;
-    int first_grad = (int)ceilf((current_heading + half_view_deg) / 10.0f) * 10;
-
-    for (int grad_deg = first_grad; grad_deg >= (int)(current_heading - half_view_deg) - 10; grad_deg -= 10) {
-        int display_deg = ((grad_deg % 360) + 360) % 360;
-
-        float x = center_x + (grad_deg - current_heading) / 10.0f * heading_band->step;
-        int ix = (int)x;
-
-        if (ix < heading_top_left.x || ix > bottom_right.x + heading_band->step) continue;
-
-        Point2D tick = {ix - heading_band->SHAP->GetWidth() / 2, heading_top_left.y};
-        heading_band->SHAP->SetPosition(&tick);
-        fb->drawShapeWithBox(heading_band->SHAP, heading_top_left.x, bottom_right.x,
-                             heading_top_left.y, bottom_right.y);
-
-        std::string txt = std::to_string(display_deg/10);
-        
-        Point2D label = {ix - (int)(txt.length()) * 2, heading_top_left.y + heading_band->SHAP->GetHeight() + txt_height};
-        if (ix >= heading_top_left.x && ix <= bottom_right.x) {
-            fb->printText(sfont, &label, (char *)txt.c_str(), 0, 0, (uint32_t)txt.length(), 1, 2);
+    HudTape t = readHudTape(heading_band);
+    if (t.count < 20 || t.i[8] == 0) {
+        return;
+    }
+    // whole degrees; the remake keeps the heading as a float (180 reads 179.99), so it is rounded
+    int v = ((int) lroundf(this->heading) % 360 + 360) % 360;
+    int rem = v % t.i[8];
+    int base = v - rem;
+    int dx = -((rem * t.scale) >> 8);
+    int x1 = origin.x + t.i[0], y1 = origin.y + t.i[1], x2 = origin.x + t.i[2], y2 = origin.y + t.i[3];
+    Point2D strip = {origin.x + t.i[4] + dx, origin.y + t.i[5]};
+    if (heading_band->SHAP != nullptr) {
+        placeShapeOrigin(heading_band->SHAP, strip);
+        fb->drawShapeWithBox(heading_band->SHAP, x1, x2, y1, y2);
+    }
+    // numbers left to right from i9 graduations left of the graduation under the heading, wrapping at 0 / 359
+    int w = base - t.i[9] * t.i[8];
+    if (w < 0) {
+        w += 360;
+    }
+    fb->setTextClip(x1, x2, y1, y2);
+    for (int k = 0; k < 4; k++) {
+        int n = t.i[11] != 0 ? w / t.i[11] : w;
+        printTapeNumber(fb, sfont, strip.x + t.i[12 + 2 * k], strip.y + t.i[13 + 2 * k], std::to_string(n),
+                        TEXT_JUSTIFY_CENTER);
+        w += t.i[8];
+        if (w > 359) {
+            w -= 360;
         }
     }
-
-    // Flèche centrale (cap courant)
-    Point2D heading_arrow = {center_x, heading_top_left.y - 3};
-    fb->line(heading_arrow.x, heading_arrow.y, heading_arrow.x, heading_arrow.y + 6, 223);
-
-    // Différence angulaire normalisée [-180, 180]
-    float way_diff = fmodf(this->way_az - current_heading + 540.0f, 360.0f) - 180.0f;
-    float way_x = center_x + way_diff / 10.0f * heading_band->step;
-    int iway_x = (int)way_x;
-
-    // Dessiner l'indicateur seulement s'il est dans la zone visible
-    if (iway_x <= heading_top_left.x) {
-        iway_x = heading_top_left.x;
-    } else if (iway_x >= bottom_right.x) {
-        iway_x = bottom_right.x;
+    fb->clearTextClip();
+    // centre caret: a vertical line from 3 above the reference point down to it
+    int cx = origin.x + t.i[6], cy = origin.y + t.i[7];
+    fb->line(cx, cy - 3, cx, cy, 223);
+    // SHP2, the waypoint marker (sub_193F4): along the tape by the bearing to the waypoint, clamped to the window,
+    // at the reference point's height
+    if (heading_band->SHP2 != nullptr) {
+        float way_diff = fmodf(this->way_az - this->heading + 540.0f, 360.0f) - 180.0f;
+        int mx = t.i[6] + (((int) way_diff * t.scale) >> 8);
+        mx = (std::clamp)(mx, t.i[0], t.i[2]);
+        Point2D marker = {origin.x + mx, cy};
+        placeShapeOrigin(heading_band->SHP2, marker);
+        fb->drawShapeWithBox(heading_band->SHP2, x1 - 5, x2 + 5, 0, 199);
     }
-    Point2D way_arrow = {iway_x+(heading_band->SHP2->GetWidth() / 2), heading_top_left.y - heading_band->SHP2->GetHeight()};
-    heading_band->SHP2->SetPosition(&way_arrow);
-    fb->drawShape(heading_band->SHP2);
-    //fb->rect_slow(heading_top_left.x, heading_top_left.y, bottom_right.x, bottom_right.y, 223);
 }
 void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_size, FrameBuffer *fb, SLADD *ladd, RSFont *ft) {
     if (!fb)   fb = VGA.getFrameBuffer();

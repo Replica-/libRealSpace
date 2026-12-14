@@ -51,4 +51,13 @@ public:
     Texel* getTexture(VGAPalette* palette);
     int32_t getTextWidth(RSFont *font, std::string &text);
     int32_t getJustifiedTextWidth(RSFont *font, const std::string &text, int interLetterSpace);
+    // printText clips its glyphs to this box while it is set (inclusive pixel bounds), as the original's HUD tapes
+    // print their numbers through a font clipped to the tape's window
+    void setTextClip(int x1, int x2, int y1, int y2);
+    void clearTextClip();
+    int textAdvance(RSFont *font, char c) { return this->textGlyphAdvance(font, c); }
+
+  private:
+    bool text_clip{false};
+    int text_clip_x1{0}, text_clip_x2{0}, text_clip_y1{0}, text_clip_y2{0};
 };

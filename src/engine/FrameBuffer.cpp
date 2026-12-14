@@ -258,7 +258,11 @@ void FrameBuffer::printText(RSFont *font, Point2D *coo, char *text, uint8_t colo
             position.y = anchorY - shape->topDist;
             shape->SetPosition(&position);
             shape->SetColorOffset(color);
-            drawShape(shape);
+            if (this->text_clip) {
+                drawShapeWithBox(shape, this->text_clip_x1, this->text_clip_x2, this->text_clip_y1, this->text_clip_y2);
+            } else {
+                drawShape(shape);
+            }
             shape->SetColorOffset(0);
             shape->SetPosition(&saved);
         }
@@ -266,6 +270,16 @@ void FrameBuffer::printText(RSFont *font, Point2D *coo, char *text, uint8_t colo
     }
     coo->x = x;
 }
+
+void FrameBuffer::setTextClip(int x1, int x2, int y1, int y2) {
+    this->text_clip = true;
+    this->text_clip_x1 = x1;
+    this->text_clip_x2 = x2;
+    this->text_clip_y1 = y1;
+    this->text_clip_y2 = y2;
+}
+
+void FrameBuffer::clearTextClip() { this->text_clip = false; }
 
 int FrameBuffer::textGlyphAdvance(RSFont *font, char c) {
     RLEShape *shape = font->GetShapeForChar(c == ' ' ? '-' : c);

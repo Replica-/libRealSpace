@@ -135,3 +135,21 @@ runway view (original 10.13 s into its capture, remake 0.9 s). What the review f
   diagonal, stored negative in the unsigned heading (-92 -> 65444, which is 284 modulo 360). The box is along the
   world axes, so the heading is now 270 (a half turn in the renderer's and collision code's 360 - az + 90), in the
   three places that build it (SCMission, SCMissionActors, SCMissionScene). Nothing is drawn for it.
+- HUD layout (user review, 2026-12-14): the remake's tapes were approximations. Ported from STRIKE.EXE's gauges
+  (ALTI sub_89F00 / loc_196DB, ASPD sub_8A5E0 / loc_19807, HEAD sub_89850; vertical update loc_1AE61, numbers
+  loc_1AF1F, horizontal loc_1B0B5 / loc_1B17E, draw loc_1A923):
+  - INFO shorts i0..i3 clip window, i4/i5 the tick strip (drawn once, scrolled by (v % i8) x (i10 << 8) / i8 >> 8),
+    i6/i7 the caret, i8 units per graduation, i9 graduations to the first number, i11 divisor, i12... number
+    points; all relative to the HUD centre. Only the first number is clamped, so a parked jet's speed tape reads
+    5 / 0 / -5 / -10. Altitude numbers "05,0" (hundreds of feet, loc_1B81D), left-aligned; speed right-aligned;
+    heading 4 centred numbers, centre caret (i6, i7-3)-(i6, i7), waypoint marker at i7.
+  - ALTI SHP2, the ground marker, below the caret by the height above the ground (sub_196F3).
+  - Text tags: RALT "A%02ld,%ld" (feet above ground), THRO "MIL 0".."MIL 5" / "AFT 1".."AFT 5" from the throttle
+    notch (loc_1A719, ds:0BD8).
+  - Flight path marker (LADD VECT, sub_16988): the velocity projected with the view's projection; on the boresight
+    when parked.
+  - HUD shapes go on their own origin (the RLE header's left / top extents), and RLEShape's box clipping tested the
+    box without those extents while drawing with them, so shapes ran past the box's right and bottom edges (the
+    altitude tape's fifth number showed over RALT).
+  - Still different: the original hides WAYP ("D02.0") and the heading tape's waypoint marker without an active
+    waypoint (sub_1CE1D(nav+68h)); the remake always has one.

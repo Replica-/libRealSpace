@@ -105,6 +105,7 @@ public:
     float mach{0.0f};
     float altitude{0.0f};
     float heading{0.0f};
+    int radar_altitude_ft{0};
 
     float g_limit{0.0f};
     float g_load{0.0f};

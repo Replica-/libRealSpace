@@ -347,11 +347,13 @@ bool RLEShape::ExpandWithBox(uint8_t *dst, size_t *byteRead, int bx1, int bx2, i
         int px = position.x;
         int py = position.y;
 
-        // Clipping combiné : écran + box, en coordonnées buffer-sprite
-        int x_src_start = (std::max)({0, -px, bx1 - px + leftDist});
-        int x_src_end   = (std::min)({sprite_w, screen_w - px, bx2 - px + leftDist + 1});
-        int y_start     = (std::max)({0, -py, by1 - py + topDist});
-        int y_end       = (std::min)({sprite_h, screen_h - py, by2 - py + topDist + 1});
+        // screen and box clipping in sprite-buffer coordinates: sprite pixel (x, y) lands on (px + x, py + y), so the
+        // box (inclusive) is taken on those screen coordinates (adding leftDist / topDist here let the shape run
+        // that far past the box's right and bottom edges)
+        int x_src_start = (std::max)({0, -px, bx1 - px});
+        int x_src_end   = (std::min)({sprite_w, screen_w - px, bx2 - px + 1});
+        int y_start     = (std::max)({0, -py, by1 - py});
+        int y_end       = (std::min)({sprite_h, screen_h - py, by2 - py + 1});
 
         for (int y = y_start; y < y_end; y++) {
             int dst_y = y + py;
@@ -408,7 +410,10 @@ bool RLEShape::WriteColor(uint8_t *dst, int16_t dx, int16_t dy, uint8_t color) {
 bool RLEShape::WriteColorWithBox(uint8_t *dst, int16_t dx, int16_t dy, uint8_t color, int bx1, int bx2, int by1,
                                  int by2) {
 
-    if ((position.x + dx) < bx1 || (position.x + dx) > bx2 || (position.y + dy) < by1 || (position.y + dy) > by2)
+    // the box is tested on the pixel actually written (position + extents + fragment offset, as below)
+    int sx = position.x + leftDist + dx;
+    int sy = position.y + topDist + dy;
+    if (sx < bx1 || sx > bx2 || sy < by1 || sy > by2)
         return false;
     uint8_t *finalDest = dst + leftDist + topDist * this->buffer_size.x + dx + dy * this->buffer_size.x + position.x + position.y * this->buffer_size.x;
 
