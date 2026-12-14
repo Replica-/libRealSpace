@@ -718,3 +718,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     north and climb slowly side by side, matching within about 100 m at the same player position; no AI launch
     attempt in 150 s in the original, no fire in the remake.
 
+28. **MISN-6C compared in both games (2026-12-14, `MISN-6C.md`)** `done` (no change). One jump to the F-18 pair's
+    scene; their spawn agrees within about 650 m, the leader goes into its attack (16h = 22) at 2277 m (remake
+    2164 m) and launches. The first Sidewinder kills the hands-off player in the remake and in one of two original
+    runs (direct COCKPIT hit, the pilot slot); in the other it missed and the second's hit did not kill.
+
