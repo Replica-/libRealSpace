@@ -41,7 +41,9 @@ def main():
             load = sc.strike_load()
             sc.ex("BPDEL *")
             bplog.open_log()
-            bplog.add("%X:0323" % (load + 0x03FC), "M=SS:BP+6,4", "M=DS:4E87,0A", resume=False)
+            ctl_id = bplog.add("%X:0323" % (load + 0x03FC), "M=SS:BP+6,4", "M=DS:4E87,0A", resume=False)
+            # the force sum's return (force_all.py): flight block SI, +04h pitch rate, +08h roll rate (24.8 deg/s)
+            bplog.add("%X:0712" % (load + 0x4401), "M=DS:SI,0C", resume=False)
             sc.ex("RUN")
             armed = True
             print("%6.1f s armed" % (time.time() - t0), flush=True)
@@ -55,16 +57,28 @@ def main():
     ds = objects._cache["load"] + 0x6C4C
     names = {}
     sc.stop_v86()
+    blocks = {}
     for p, *_ in rows:
         o = sc.mem("%X:%X" % (ds, p), 0x60)
-        names[struct.unpack_from("<HH", o, 0x55)] = "PLAYER" if p == player else m2_watch.name(a, p)
+        who = "PLAYER" if p == player else m2_watch.name(a, p)
+        names[struct.unpack_from("<HH", o, 0x55)] = who
+        blocks[struct.unpack_from("<H", o, 0x51)[0] - 0xAF] = who  # +51h points AFh past the flight block
     sc.ex("RUN")
     out = open(out_path, "w")
     out.write("pilots: %s\n" % " ".join("%04X:%04X=%s" % (k[1], k[0], v) for k, v in sorted(names.items())))
     for line in open(bplog.LOG):
         t = re.search(r" t=([\d.]+)", line)
         mems = re.findall(r"M\d=\S+?:\S+?:([0-9A-Fa-f]+)", line)
-        if not t or len(mems) < 2:
+        if not t or not mems:
+            continue
+        if "id=%d " % ctl_id not in line:
+            si = int(re.search(r"ESI=([0-9A-F]+)", line).group(1), 16) & 0xFFFF
+            blk = bytes.fromhex(mems[0])
+            out.write("t %s %-10s rates pitch %6.1f roll %6.1f\n" % (
+                t.group(1), blocks.get(si, "%04X" % si), struct.unpack_from("<i", blk, 4)[0] / 256.0,
+                struct.unpack_from("<i", blk, 8)[0] / 256.0))
+            continue
+        if len(mems) < 2:
             continue
         pil = struct.unpack("<HH", bytes.fromhex(mems[0]))
         cp, pt, cb, bt, ta = struct.unpack("<hhhhh", bytes.fromhex(mems[1]))

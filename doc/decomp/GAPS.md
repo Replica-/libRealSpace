@@ -696,7 +696,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     #14 / #15 enemy guns, so the first jump stopped 19 km short and the later ones did nothing. Now the jumps land on
     NAV 1 and at the Mirage scene as in the original. Open: the Mirages' first turn (item 25).
 
-25. **The AI's bank hold settles in GOG, hunts in the remake (2026-12-14, `MISN-5C.md`)** `todo`. MISN-5C's MIRAGEA
-    (and MISN-5B's MiG-21 after the head-on pass) swing their bank with full roll stick each way for seconds and
-    pull only in short windows; GOG's Mirage settles on its third swing and pulls for 2 s. Roll law and numbers agree;
-    compare the controller's targets (turn angle 4E8F, pitch and bank targets) frame by frame.
+25. **The AI's bank hold settles in GOG, hunts in the remake (2026-12-14, `MISN-5C.md`)** `done`. MISN-5C's MIRAGEA
+    swung its bank 16 <-> 123 deg with full roll stick for seconds and pulled only in short windows; GOG's settles on
+    its third swing (0 -> 120 -> 57 -> 73) and pulls for 2 s. The controller reads the bank with GOG's own routine
+    (611e:2bb9, `SCPilot::gogBank`): 90 - acos from a 257-entry table of (up . horizontal right) / |right|, so near
+    90 deg it jumps a few degrees at a time (81 -> 97 live); the bank hold ends its full stick on the way back sooner
+    and the swing stops short. Now 0 -> 123 -> 33 -> 98 -> 70, held 70-72 from 3.7 s. MISN-5B's MiG still turns 17.4
+    deg/s after the pass (original 13-20). The remake's player still dies at 84 s to MIRAGER's Sidewinder (original
+    ~96 s): open, the fight after the merge. Sweep 191 = 190.

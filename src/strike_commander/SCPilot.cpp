@@ -548,6 +548,64 @@ float SCPilot::bankAngle() {
     return -signedRoll(this->plane->roll) / 10.0f;
 }
 
+// GOG's AI controller reads the bank (13fc:013a -> 4E8B) with 611e:2bb9 on the object's 24.8 rows (east-north-up,
+// 256 = 1; span, nose, up): w = (nose.y, -nose.x, 0), the horizontal right of the nose; x = (up . w) >> 8 (floored)
+// x 256 / |w| (truncated; |w| a floored square root), an index in 1/256; bank = 90 - acos(x) from a word table of
+// 257 entries (67B7:0169, 50b1:0154 / 6415:01cf: 0 past |x| > 1, 180 - entry for x < 0), mirrored to 180 - bank /
+// -180 - bank when up.z < 0; the controller wraps it to +-180 and keeps whole degrees (the 24.8 value >> 8). Near
+// 90 deg the index steps through few entries (90 - acos gives 82.8, 84.9, 90, then 95.1 mirrored), so the bank
+// read live jumps 81 -> 97 and 97 -> 79 as the aircraft rolls through it (out/m5c/ctl2.txt). The bank hold then
+// ends its full stick on the way back sooner and at a lower roll rate, and MISN-5C's Mirage settles on its third
+// swing; read with the remake's continuous angle it overshot past the 30 deg band every time and hunted.
+int SCPilot::gogBank() {
+    static int32_t acos_table[257];
+    static bool built = false;
+    if (!built) {
+        // floor(acos(i / 256) in 24.8 degrees), and five entries one higher in GOG's table (read from the EXE)
+        for (int i = 0; i <= 256; i++) {
+            acos_table[i] = (int32_t) floor(acos(i / 256.0) * 180.0 / M_PI * 256.0);
+        }
+        for (int i : {62, 88, 133, 145, 241}) {
+            acos_table[i] += 1;
+        }
+        built = true;
+    }
+    const Matrix &m = this->plane->ptw;
+    // the remake's rows in GOG's world (x, -z, y): nose = -row 2, up = row 1
+    int32_t nose_x = (int32_t) lroundf(-m.v[2][0] * 256.0f);
+    int32_t nose_y = (int32_t) lroundf(m.v[2][2] * 256.0f);
+    int32_t up_x = (int32_t) lroundf(m.v[1][0] * 256.0f);
+    int32_t up_y = (int32_t) lroundf(-m.v[1][2] * 256.0f);
+    int32_t up_z = (int32_t) lroundf(m.v[1][1] * 256.0f);
+    int64_t wx = nose_y, wy = -nose_x;
+    int64_t dot = (wx * up_x + wy * up_y) >> 8;  // arithmetic shift: floor, as shrd
+    int64_t len = (int64_t) floor(sqrt((double) (wx * wx + wy * wy)));
+    int32_t a = 0;
+    if (len != 0) {
+        int64_t x = (dot * 256) / len;  // idiv truncates
+        if (x >= -256 && x <= 256) {
+            a = x >= 0 ? acos_table[x] : 180 * 256 - acos_table[-x];
+        }
+    }
+    int32_t bank = 90 * 256 - a;
+    if (len == 0) {
+        bank = 90 * 256;
+    }
+    if (up_z < 0) {
+        if (bank > 0) {
+            bank = 180 * 256 - bank;
+        } else if (bank < 0) {
+            bank = -180 * 256 - bank;
+        }
+    }
+    if (bank > 180 * 256) {
+        bank -= 360 * 256;
+    } else if (bank < -180 * 256) {
+        bank += 360 * 256;
+    }
+    return bank >> 8;
+}
+
 float SCPilot::nosePitch() {
     return radToDegree(asinf(std::clamp(this->plane->forward.y, -1.0f, 1.0f)));
 }
@@ -763,7 +821,7 @@ void SCPilot::gogPitchHold(int pitch, int pitch_target, int &bank_target, int ba
 // Whole degrees; pull = DS:4EA1.
 void SCPilot::CmdGogTargets(int turn_angle, int pitch_target, int bank_target, bool pull) {
     int level = this->pilotLevel();
-    int bank = (int) floorf(this->bankAngle());
+    int bank = this->gogBank();
     int pitch = (int) floorf(this->nosePitch());
     this->gog_pull = pull;
     if (turn_angle != 0) {
@@ -824,7 +882,7 @@ void SCPilot::gogSpeedHold(float speed, float target) {
 // direction is met (no turn angle, pitch on target).
 bool SCPilot::gogSteer(Vector3D direction, const Vector3D &reference) {
     int level = this->pilotLevel();
-    int bank = (int) floorf(this->bankAngle());
+    int bank = this->gogBank();
     int pitch = (int) floorf(this->nosePitch());
     int angle = (int) floorf(signed180(reference.Azimuth() - direction.Azimuth()));
     int pitch_target = (int) floorf(direction.Elevation());
@@ -871,6 +929,16 @@ bool SCPilot::gogSteer(Vector3D direction, const Vector3D &reference) {
         default:
             this->gogPitchHold(pitch, pitch_target, bank_target, bank, level);
             break;
+        }
+        // debug: SC_CTLLOG=NAME prints the controller's inputs and outputs every tick, as scripts/dosbox_x/ctl_log.py
+        // reads GOG's (13fc:0323: 4E87-4E8F)
+        static const char *ctl_log = std::getenv("SC_CTLLOG");
+        if (ctl_log != nullptr && this->actor != nullptr && this->actor->actor_name == ctl_log) {
+            printf("CTL %s pitch %d -> %d bank %d -> %d turn %d | states angle %d bank %d pitch %d | stick roll %.0f "
+                   "pitch %.0f roll_rate %.1f true_bank %.1f\n",
+                   ctl_log, pitch, pitch_target, bank, bank_target, angle, this->gog_angle_state, this->gog_bank_state,
+                   this->gog_pitch_state, this->roll_stick, this->pitch_stick, this->plane->roll_speed,
+                   this->bankAngle());
         }
         return false;
     }

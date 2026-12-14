@@ -56,3 +56,12 @@ right of the player.
   stale bank every other tick. The time over a frame is now carried (7 ticks in 8). MISN-5B's MiG still turns 16.9
   deg/s after the pass (18 before; original 13-20). The Mirage still hunts (16 <-> 123 deg): its back-swing rolls
   at about 200 deg/s where GOG's peaks near 150, and ends 54 deg past the target.
+- **The bank the controller reads (item 25, fixed).** The controller's bank is 611e:2bb9 on the object's 24.8 rows
+  (13fc:012e -> 4E8B): w = (nose.y, -nose.x, 0), x = (up . w >> 8) x 256 / |w| (|w| a floored root, the division
+  truncated), bank = 90 - acos(x) from the 257-word table at 67B7:0169 (floor of acos(i/256) in 24.8, five entries
+  one higher), 180 - entry for x < 0, mirrored when up.z < 0. Close to 90 deg one index step is 2-5 deg, and GOG's
+  bank reads 81 -> 97 and 97 -> 79 as the Mirage rolls through (`ctl_log.py`, which now also logs the flight
+  block's roll rate at the force sum: `out/m5c/ctl2.txt`). `SCPilot::gogBank` reproduces it from the remake's
+  matrix; with the continuous angle the back-swing ran past the 30 deg band every time. The remake's Mirage now goes
+  0 -> 123 -> 33 -> 98 -> 70 and holds 70-72 from 3.7 s (GOG 0 -> 120 -> 57 -> 73, from 2.3 s). `SC_CTLLOG=NAME`
+  prints the remake's controller every tick in the same terms.

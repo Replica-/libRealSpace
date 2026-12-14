@@ -108,6 +108,7 @@ private:
     float guidance_log_s{0.0f};     // manche de tangage de la meme branche
     void runGuidance(float dt);
     float bankAngle();
+    int gogBank();
     float nosePitch();
     // sub_702A: steer so that the reference direction (the nose, or the AI's predicted gun line W) meets direction
     bool guidanceSolution(Vector3D direction, float dt, const Vector3D *reference_dir = nullptr);
