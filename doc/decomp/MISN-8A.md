@@ -46,4 +46,4 @@ from the palette file: INFO, PALT, SKYC, BLWH, RANG, TABL); FUN_394b_0221, calle
 height above the ground in metres, sets +72h / +76h to the first and last of the 32 entries of the D_HZ row
 AGL >> 15 (clamped to 19), so in flight always row 0. D_HZ is in the fade file named by TABL: PALFADE.IFF row 0 =
 1247 .. 3959, CANYNFAD.IFF row 0 = 182 .. 5818 (read live: MISN-1A 3959, MISN-8A 5818, unchanged by CPU speed or
-the climb). MISN-8A has no part with a fourth program, so this rule does not act here; see GAPS item 34.
+the climb). No mission gives a fourth program to any part but the player, who is only in the global scene, so this rule never acts (GAPS item 34).

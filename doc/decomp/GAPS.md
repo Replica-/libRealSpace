@@ -762,9 +762,13 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     second press, which the remake kept chasing from 56 km. A scene that becomes current again spawns its cast
     members that have no object, on every activation (sub_530FF), not only the first.
 
-34. **A part out of its scene (2026-12-15, `MISN-8A.md`)** `todo`. GOG's per-part update (sub_52AC6, 5c6a:21ac) runs
+34. **A part out of its scene (2026-12-15, `MISN-8A.md`)** `done` (no change). GOG's per-part update (sub_52AC6, 5c6a:21ac) runs
     a part's fourth program (+4Eh, the remake's `on_missions_init`) every update while its scene is not current
     (+39h bit 08h, set on leaving by sub_5317A only for parts that have that program), and deactivates the part
     once it is farther from the player than the haze table's far distance (DS:51F0 = D_HZ row 0's last entry of the
     world's fade file: 3959 in PALFADE.IFF, 5818 in CANYNFAD.IFF). The remake runs the fourth program only for the
-    player, at the start. First: list the missions with a non-player part that has a fourth program.
+    player, at the start. **Closed 2026-12-15, no change: the rule never acts.** All 46 mission files (extracted
+    with `campaign_check --extract`) give a fourth program to one part only, the player's (F-16DES / F-22), and
+    the player is in no scene's cast but the global one (area -1). The current-scene lookup sub_53236 (exact in
+    GOG) skips a scene without an area handle (+04h), so the global scene is never current, never left, and
+    sub_5317A never marks the player's part.
