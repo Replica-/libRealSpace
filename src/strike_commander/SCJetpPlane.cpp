@@ -134,12 +134,13 @@ void SCJetpPlane::loadFromEntity() {
     );
     printf(
         "  pitch_stick_gain(jdyn65)=%.2f pitch_load_gain(jdyn67)=%.2f rate_limit_dps=%.2f max_turn_rate_dps=%.2f "
-        "pitch_rate_limit_dps(champ15)=%.2f\n",
+        "pitch_rate_limit_dps(champ15)=%.2f control_speed_ms=%.2f\n",
         this->pitch_stick_gain,
         this->pitch_load_gain,
         this->rate_limit_dps,
         this->max_turn_rate_dps,
-        this->pitch_rate_limit_dps
+        this->pitch_rate_limit_dps,
+        this->control_speed_ms
     );
 }
 
@@ -312,12 +313,17 @@ void SCJetpPlane::updateForces() {
     // debug: SC_FORCELOG=NAME prints that aircraft's force terms every tick, in kN, as scripts/dosbox_x/force_all.py
     // reads the original's (GOG 5401:0712)
     static const char *force_log = std::getenv("SC_FORCELOG");
-    if (force_log != nullptr && this->pilot != nullptr && this->pilot->actor_name == force_log) {
-        printf("FORCE %s notch %.1f q %.0f alpha %.2f eff %.2f | thrust %.1f lift %.1f drag %.1f Cd %.3f | speed %.1f "
-               "alt %.0f mass %.0f\n",
-               force_log, this->thrust / 10.0f, this->dynamic_pressure, this->alpha_deg, this->alpha_eff_deg,
-               this->thrust_force / 1000.0f, this->lift_force / 1000.0f, this->drag_force / 1000.0f, this->Cd,
-               sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz), this->y, this->mass_kg);
+    // (NAME#ID picks one of several aircraft with the same name)
+    if (force_log != nullptr && this->pilot != nullptr &&
+        (this->pilot->actor_name == force_log ||
+         this->pilot->actor_name + "#" + std::to_string(this->pilot->actor_id) == force_log)) {
+        printf("FORCE %s#%d notch %.1f q %.0f alpha %.2f eff %.2f | thrust %.1f lift %.1f drag %.1f Cd %.3f | speed %.1f "
+               "alt %.0f mass %.0f | elev %.2f cmd %.2f roll %.1f rate %.1f max %.1f\n",
+               this->pilot->actor_name.c_str(), this->pilot->actor_id, this->thrust / 10.0f, this->dynamic_pressure,
+               this->alpha_deg, this->alpha_eff_deg, this->thrust_force / 1000.0f, this->lift_force / 1000.0f,
+               this->drag_force / 1000.0f, this->Cd, sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz),
+               this->y, this->mass_kg, this->elevator, this->alpha_command_deg, this->roll / 10.0f, this->roll_speed,
+               this->maxRollRate());
     }
 }
 

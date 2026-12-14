@@ -803,9 +803,17 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     the remake's ends it 0.3 km wider and outside the limit, falls behind the faster player and launches about 60 s
     later.
 
-40. **The Tornado keeps too much speed in a hard turn (2026-12-15, `MISN-9B.md`)** `todo`. In MISN-9B's turn back
-    the original's Tornados fly at 110-155 m/s, the remake's at 115-184 (radius about 650 m against 500 m at the same
-    15-16 deg/s), which costs the first missile shot a minute. Same kind of question as item 22 (the MiG-21's bleed):
-    compare the Tornado's load, lift and drag in the turn live (mass_watch force parts, alpha_all.py, ctl_log.py
-    from state `misn9b_jump1`) against SCJetpPlane (TORNCG: mass 21040 kg, thrust 211680 N, induced_drag_k 0.149,
-    parasite_drag 1.933, stall_alpha 30).
+40. **The Tornado keeps too much speed in a hard turn (2026-12-15, `MISN-9B.md`)** `done` (no change: the flight
+    model agrees; the difference is frame-level controller timing). The "115-184 m/s" in item 39 was misread: logged
+    per tick (`SC_FORCELOG=BRIT#9`) the remake's leader bleeds 265 -> 145-150 m/s, the original's (`force_all.py`,
+    `ctl_state.py` from `misn9b_jump1`; flight block 8FE8 = TORNCF22) 267 -> 122. At equal q both fly the same alpha
+    (11 / 16 / 22 deg at q 20000 / 15700 / 10400) with the same drag (Cd 90 at 24.6 deg = 0.149 a^2 + 1.933), lose q
+    at the same rate under full pull (about 5000 Pa/s), and roll at the same limits (250 deg/s, 460 deg/s^2; GOG's
+    control speed +5Eh is 65 m/s, never reached). Both controllers fly the same phases (`ctl_log.py` from the start
+    against `SC_CTLLOG=BRIT`): a full roll-in that overshoots past 90 deg, so "bank past 90 with the nose high" sends
+    it round inverted (bank target 140); full pull at bank 70 until the pitch error passes -30; an inverted roll to
+    bring the nose down; full pull at 70 again. Their lengths differ by about a second (first swing 3.8 s in the
+    original against 2.5 s, first pull 5.0 s against 3.9 s) because the band and hysteresis decisions fall a frame
+    apart (the original runs 23-25 variable-length frames a second, the remake a fixed 25.6 Hz tick), so the
+    remake's leader passes the player at 1257 m against 984 m and ends its turn 27 deg off at 2593 m where GOG's gate
+    is 25 deg inside 2800 m. Not ported further: matching it would need the original's frame timing.
