@@ -1391,7 +1391,9 @@ bool GunSimulatedObject::CheckGunHit(SCMissionActors *entity) {
             return false;
         }
     }
-    printf("GUN HIT %s\n", entity->actor_name.c_str());
+    printf("GUN HIT %s round (%.0f %.0f %.0f) <- (%.0f %.0f %.0f) target (%.0f %.0f %.0f) box (%d %d %d)..(%d %d %d)\n",
+           entity->actor_name.c_str(), this->x, this->y, this->z, this->last_px, this->last_py, this->last_pz, c.x, c.y,
+           c.z, (int) bb->min.x, (int) bb->min.y, (int) bb->min.z, (int) bb->max.x, (int) bb->max.y, (int) bb->max.z);
     return true;
 }
 

@@ -412,6 +412,8 @@ public:
     BoudingBox bb;
 protected:
     void CalcBoundingBox(void);
+    void FinishBoundingBox(void);
+    void ExtendBoundingBox(void);
     void calcWingArea(void);
     void AddImage(RSImage *image);
     void AddVertex(Point3D *vertex);

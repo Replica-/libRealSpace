@@ -44,11 +44,28 @@ void RSEntity::CalcBoundingBox(void) {
     this->bb.min.y = FLT_MAX;
     this->bb.min.z = FLT_MAX;
 
-    this->bb.max.x = FLT_MIN;
-    this->bb.max.y = FLT_MIN;
-    this->bb.max.z = FLT_MIN;
-    if (this->vertices.size() == 0)
-        return;
+    // -FLT_MAX: FLT_MIN is the smallest positive float, so an axis whose vertices are all negative kept a max of 0
+    this->bb.max.x = -FLT_MAX;
+    this->bb.max.y = -FLT_MAX;
+    this->bb.max.z = -FLT_MAX;
+    this->FinishBoundingBox();
+}
+
+// A shape with no vertices or no triangles (the runway extension markers RWYEXT18 / RWYEXT27, ...) has nothing to
+// hit: a zero box at its centre. Left inverted (FLT_MAX..FLT_MIN) it passed the gun rounds' slab test whenever the
+// round lay on its negative side, and its radius (FLT_MAX) skipped the broad phase: in MISN-7C a Goon's burst at the
+// player "hit" the runway extension 280 km away, killed it and made its kill call.
+void RSEntity::FinishBoundingBox(void) {
+    if (this->vertices.size() != 0) {
+        this->ExtendBoundingBox();
+    }
+    if (this->bb.min.x > this->bb.max.x || this->bb.min.y > this->bb.max.y || this->bb.min.z > this->bb.max.z) {
+        this->bb.min.x = this->bb.min.y = this->bb.min.z = 0.0f;
+        this->bb.max.x = this->bb.max.y = this->bb.max.z = 0.0f;
+    }
+}
+
+void RSEntity::ExtendBoundingBox(void) {
     for (int i=0; i < this->lods[LOD_LEVEL_MAX].numTriangles; i++) {
         int triangle_id = this->lods[LOD_LEVEL_MAX].triangleIDs[i];
         char attribute = 'T';

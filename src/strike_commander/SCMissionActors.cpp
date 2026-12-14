@@ -892,8 +892,9 @@ void SCMissionActors::hasBeenHit(SCSimulatedObject *weapon, SCMissionActors *att
     if (this->plane != nullptr && !this->plane->system_health.empty()) {
         bool blast = weapon->obj->entity_type != EntityType::tracer;
         std::string part = this->hitPart(weapon);
-        printf("HIT %s#%d: weapon type %d, damage %d, part %s\n", this->actor_name.c_str(), this->actor_id,
-               (int) weapon->obj->entity_type, damage, part.empty() ? "(none: 50/25/25)" : part.c_str());
+        printf("HIT %s#%d: weapon type %d, damage %d, part %s (at %.1f s)\n", this->actor_name.c_str(), this->actor_id,
+               (int) weapon->obj->entity_type, damage, part.empty() ? "(none: 50/25/25)" : part.c_str(),
+               this->mission != nullptr ? this->mission->radio_clock : 0.0f);
         destroyed = this->damageAircraft(damage, blast, part);
         this->health -= damage;
     } else {
@@ -1370,8 +1371,9 @@ void SCMissionActorsPlayer::hasBeenHit(SCSimulatedObject *weapon, SCMissionActor
     if (this->plane != nullptr && !this->plane->system_health.empty()) {
         bool blast = weapon->obj->entity_type != EntityType::tracer;
         std::string part = this->hitPart(weapon);
-        printf("HIT %s#%d: weapon type %d, damage %d, part %s\n", this->actor_name.c_str(), this->actor_id,
-               (int) weapon->obj->entity_type, damage, part.empty() ? "(none: 50/25/25)" : part.c_str());
+        printf("HIT %s#%d: weapon type %d, damage %d, part %s (at %.1f s)\n", this->actor_name.c_str(), this->actor_id,
+               (int) weapon->obj->entity_type, damage, part.empty() ? "(none: 50/25/25)" : part.c_str(),
+               this->mission != nullptr ? this->mission->radio_clock : 0.0f);
         destroyed = this->damageAircraft(damage, blast, part);
         this->health -= damage;
     } else {

@@ -744,3 +744,12 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 31. **MISN-7B compared in both games (2026-12-14, `MISN-7B.md`)** `done` (no change). One jump to the nav point's
     Goon pair (landing within 400 m); one launch at the hands-off player and the first hit kills it, in both.
 
+32. **MISN-7C compared in both games (2026-12-14, `MISN-7C.md`)** `done` (sweep 193 = 192). Jump within 300 m, the Goons'
+    attack and one missile hit on the player agree. Fixed: an entity with no shape (the runway extension markers
+    RWYEXT18 / 27) kept an inverted bounding box (min FLT_MAX, max FLT_MIN): its radius skipped the broad phase and
+    the slab test passed whenever a round lay on its negative side, so a Goon's burst at the player "hit" the
+    friendly runway extension 280 km away, destroyed it and made the kill call "Trespasser eliminated". Such a box
+    is now zero at the centre, and max starts at -FLT_MAX (FLT_MIN is the smallest positive float). The remake's
+    player then flies into the ground after a gun round takes its right wing: GOG's lift is also scaled by the
+    wings' health (flight +7Eh, 5401:16ce: (max - damage) of LWING + RWING over their max), so that is GOG's rule.
+
