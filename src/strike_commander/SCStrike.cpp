@@ -406,14 +406,32 @@ void SCStrike::autopilotCompute() {
     // first active area on the way, even the nav point's own: in MISN-1A 24 km short of the RENDEZVOUS nav point,
     // which the original reaches.
     SCMission *m = this->current_mission;
-    // sub_AA4BD: the scene's cast members on side 0xFF (the enemy) that are not destroyed
-    auto live_enemies = [m](SCMissionScene *scene) {
-        int count = 0;
-        for (uint16_t id : scene->scene->cast) {
+    // sub_AA4BD: the scene's cast members on side 0xFF (the enemy) that are not destroyed. A scene's cast entry is
+    // the part's position in the PART chunk (sub_52D45, base + n x 55h, as the scene's activation sub_530FF and
+    // SCMissionScene::spawnCast), not the part's cast index (+1Bh, the actor id). They differ in MISN-5C, where the
+    // NAV 1 scene's 14 and 15 are a truck and a ZSU-23 on side 0 (ids 9 and 8) and the actors #14 / #15 two enemy
+    // 40 mm guns at the fort: the jump stopped 19 km short of NAV 1 and never moved again.
+    auto scene_actors = [m](SCMissionScene *scene) {
+        std::vector<SCMissionActors *> found;
+        const std::vector<MISN_PART *> &parts = m->mission->mission_data.parts;
+        for (uint16_t position : scene->scene->cast) {
+            if (position >= parts.size()) {
+                continue;
+            }
             for (auto actor : m->actors) {
-                if (actor->actor_id == id && actor->team_id == 255 && !actor->is_destroyed) {
-                    count++;
+                if (actor->actor_id == parts[position]->id && actor != m->player) {
+                    found.push_back(actor);
+                    break;
                 }
+            }
+        }
+        return found;
+    };
+    auto live_enemies = [scene_actors](SCMissionScene *scene) {
+        int count = 0;
+        for (auto actor : scene_actors(scene)) {
+            if (actor->team_id == 255 && !actor->is_destroyed) {
+                count++;
             }
         }
         return count;
@@ -449,6 +467,17 @@ void SCStrike::autopilotCompute() {
                 }
             }
             if (stop) {
+                if (scene != nullptr) {
+                    printf("AUTOPILOT stops in a scene of %d cast (%s), live enemies:", (int) scene->scene->cast.size(),
+                           scene == destination_scene ? "the nav point's" : "on the way");
+                    for (auto actor : scene_actors(scene)) {
+                        if (actor->team_id == 255 && !actor->is_destroyed) {
+                            printf(" %s#%d%s", actor->actor_name.c_str(), actor->actor_id,
+                                   actor->is_active ? "" : "(inactive)");
+                        }
+                    }
+                    printf("\n");
+                }
                 break;
             }
             if (delta.Length() < 1e-3f) {
