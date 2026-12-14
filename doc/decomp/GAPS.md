@@ -796,3 +796,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     places the Tornado pair at the same points; one launches an AIM-9M about 25 s after the jump and, from a state,
     the first missile kills the hands-off player in both (FUSELAGE, then the blast on the COCKPIT); the other
     Tornado then kills Billy. In one run from the start the original's player lived through two hits.
+
+39. **MISN-9B compared in both games (2026-12-15, `MISN-9B.md`)** `done` (difference found -> item 40). The jump,
+    the Tornado pair's placement and their long left turn back (15-16 deg/s in both) agree. The original's leader
+    ends the turn at 2643 m inside GOG's 2800 m attack limit for a level 2 pilot and launches at once (three runs);
+    the remake's ends it 0.3 km wider and outside the limit, falls behind the faster player and launches about 60 s
+    later.
+
+40. **The Tornado keeps too much speed in a hard turn (2026-12-15, `MISN-9B.md`)** `todo`. In MISN-9B's turn back
+    the original's Tornados fly at 110-155 m/s, the remake's at 115-184 (radius about 650 m against 500 m at the same
+    15-16 deg/s), which costs the first missile shot a minute. Same kind of question as item 22 (the MiG-21's bleed):
+    compare the Tornado's load, lift and drag in the turn live (mass_watch force parts, alpha_all.py, ctl_log.py
+    from state `misn9b_jump1`) against SCJetpPlane (TORNCG: mass 21040 kg, thrust 211680 N, induced_drag_k 0.149,
+    parasite_drag 1.933, stall_alpha 30).
