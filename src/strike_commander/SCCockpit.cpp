@@ -2069,6 +2069,13 @@ void SCCockpit::Update() {
     this->flaps = this->player_plane->GetFlaps() > 0;
     this->airbrake = this->player_plane->GetSpoilers() > 0;
     this->player = this->player_plane->object;
+    // sub_1CE1D: the player's current order is an active waypoint only when it is a fly-to order (0xA5 waypoint,
+    // 0xA6 area); otherwise (take off, land...) the original hides WAYP (loc_1A4D7) and parks the heading tape's
+    // waypoint marker off its window (sub_193F4)
+    {
+        SCMissionWaypoint *wp = this->current_mission->waypoints[*this->nav_point_id];
+        this->waypoint_active = wp->spot != nullptr && (wp->order == 0xA5 || wp->order == 0xA6);
+    }
     this->weapoint_coords.x = this->current_mission->waypoints[*this->nav_point_id]->spot->position.x;
     this->weapoint_coords.y = this->current_mission->waypoints[*this->nav_point_id]->spot->position.z;
 
@@ -2234,7 +2241,7 @@ void SCCockpit::Update() {
     oss.str("");
     oss.clear();
     oss << std::setw(4) << std::setfill('0') << std::fixed << std::setprecision(1) << distance_to_waypoint / 1000.0f;
-    this->hud_text_tags["WAYP"]= "D"+oss.str();
+    this->hud_text_tags["WAYP"]= this->waypoint_active ? "D"+oss.str() : "";
     oss.str("");
     oss.clear();
     // RALT (loc_1A698): "A%02ld,%ld", thousands and hundreds of feet above the ground
@@ -2846,7 +2853,8 @@ bool SCCockpit::commOptionAvailable(SCMissionActors *actor, char opt) {
     }
 }
 void SCCockpit::printTTAG(Point2D pos, HUD_POS &tag, std::string name, FrameBuffer *fb, RSFont *font) {
-    Point2D tag_pos = {pos.x+tag.x, pos.y+tag.y};
+    // TTAG (sub_88CAD): the position is the chunk's 2nd and 3rd shorts, the latter less one
+    Point2D tag_pos = {pos.x + tag.x, pos.y + tag.y - 1};
     if (tag.z == 0) {
         return;
     }
@@ -3324,7 +3332,7 @@ void SCCockpit::RenderHeadingCompas(Point2D origin, FrameBuffer *fb, RSFont *sfo
     fb->line(cx, cy - 3, cx, cy, 223);
     // SHP2, the waypoint marker (sub_193F4): along the tape by the bearing to the waypoint, clamped to the window,
     // at the reference point's height
-    if (heading_band->SHP2 != nullptr) {
+    if (heading_band->SHP2 != nullptr && this->waypoint_active) {
         float way_diff = fmodf(this->way_az - this->heading + 540.0f, 360.0f) - 180.0f;
         int mx = t.i[6] + (((int) way_diff * t.scale) >> 8);
         mx = (std::clamp)(mx, t.i[0], t.i[2]);
@@ -3403,13 +3411,16 @@ void SCCockpit::RenderPitchLadder(Point2D center, CHUD *hud, FrameBuffer *fb, RS
             fb->lineWithBox(px(rx), px(ry), px(rx - l * ux), px(ry - l * uy), color, bx1, bx2, by1, by2);
             continue;
         }
-        int skip = value < 0 ? 2 : 1;
         float tick = value < 0 ? s3 : -s3;
         for (int side = -1; side <= 1; side += 2) {
             float inner = (float) side * s1, outer = (float) side * (s1 + s2);
             int ox = px(rx + outer * ux), oy = px(ry + outer * uy);
-            fb->lineWithBoxWithSkip(px(rx + inner * ux), px(ry + inner * uy), ox, oy, color, bx1, bx2, by1, by2,
-                                    skip);
+            if (value < 0) {
+                // dashed below the horizon: 2 pixels on, 2 off from each bar's left end, as on the original's screen
+                fb->lineWithBoxDashed(px(rx + inner * ux), px(ry + inner * uy), ox, oy, color, bx1, bx2, by1, by2, 2, 2);
+            } else {
+                fb->lineWithBox(px(rx + inner * ux), px(ry + inner * uy), ox, oy, color, bx1, bx2, by1, by2);
+            }
             fb->lineWithBox(ox, oy, px(rx + outer * ux + tick * vx), px(ry + outer * uy + tick * vy), color, bx1, bx2,
                             by1, by2);
             int shown = std::abs(value);

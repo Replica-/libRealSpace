@@ -15,6 +15,7 @@ struct SCMissionWaypoint {
     std::string *objective{nullptr};
     uint8_t spot_id{0xFF};          // OBJ_LAND: approach spot (the nav point itself)
     uint8_t touchdown_spot{0xFF};   // OBJ_LAND: touchdown spot (SPOT_DATA after the order)
+    uint8_t order{0};               // the order's opcode: 0xA1 take off, 0xA2 land, 0xA5 fly to waypoint, 0xA6 area
 };
 
 struct RadioMessages {

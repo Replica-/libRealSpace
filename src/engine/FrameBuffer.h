@@ -31,6 +31,8 @@ public:
     void lineWithBox(int x1, int y1, int x2, int y2, uint8_t color, int bx1, int bx2, int by1, int by2);
     void lineWithBoxWithSkip(int x1, int y1, int x2, int y2, uint8_t color, int bx1, int bx2, int by1, int by2,
                              int skip);
+    void lineWithBoxDashed(int x1, int y1, int x2, int y2, uint8_t color, int bx1, int bx2, int by1, int by2, int on,
+                           int off);
     void rect_slow(int left, int top, int right, int bottom, uint8_t color);
     void circle_slow(int x, int y, int radius, uint8_t color);
     void ellipse(int x, int y, int rx, int ry, uint8_t color);

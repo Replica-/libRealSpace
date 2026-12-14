@@ -106,6 +106,7 @@ public:
     float altitude{0.0f};
     float heading{0.0f};
     int radar_altitude_ft{0};
+    bool waypoint_active{false};
 
     float g_limit{0.0f};
     float g_load{0.0f};

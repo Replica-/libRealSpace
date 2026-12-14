@@ -161,3 +161,13 @@ runway view (original 10.13 s into its capture, remake 0.9 s). What the review f
   fall inside the "O" and "N" (one stray pixel of the "1" under the "O" in the lossless capture), while the remake's
   guessed placement showed it as separate strokes. Dash pattern below the horizon not confirmed (kept every other
   pixel).
+- HUD pixel check (parked, 4:3): after the fixes below, 0 of the 625 green HUD pixels in the HUD area differ from
+  the original's frame.
+  - FrameBuffer lines never plotted their first point: the horizon had a gap at the centre and the heading caret
+    lacked its top pixel. Fixed for every line.
+  - Ladder dashes below the horizon: 2 pixels on, 2 off, from each bar's left end (lineWithBoxDashed).
+  - Text tags sit one pixel up (sub_88CAD: y = 3rd short - 1).
+  - Active waypoint (sub_1CE1D on the player's order record, mission + 68h): only a fly-to order (0xA5 waypoint,
+    0xA6 area) has one; otherwise WAYP is hidden and the heading tape's waypoint marker is off its window. MISN-5B
+    starts on the take-off order (0xA1), so neither shows on the runway. The remake's waypoints now keep the order
+    code.

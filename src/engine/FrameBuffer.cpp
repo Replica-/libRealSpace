@@ -95,6 +95,11 @@ void FrameBuffer::lineWithBoxWithSkip(int x1, int y1, int x2, int y2, uint8_t co
     y = dxabs >> 1;
     px = x1;
     py = y1;
+    // the first point is part of the line (it was left out: a line from the HUD centre outwards missed the centre,
+    // the heading caret its top pixel); the skip pattern counts from it
+    if (px >= bx1 && px <= bx2 && py >= by1 && py <= by2) {
+        plot_pixel(px, py, color);
+    }
 
     if (dxabs >= dyabs) /* the line is more horizontal than vertical */
     {
@@ -105,7 +110,7 @@ void FrameBuffer::lineWithBoxWithSkip(int x1, int y1, int x2, int y2, uint8_t co
                 py += sdy;
             }
             px += sdx;
-            if (i % skip == 0) {
+            if ((i + 1) % skip == 0) {
                 if (px >= bx1 && px <= bx2 && py >= by1 && py <= by2) {
                     plot_pixel(px, py, color);
                 }
@@ -120,12 +125,35 @@ void FrameBuffer::lineWithBoxWithSkip(int x1, int y1, int x2, int y2, uint8_t co
                 px += sdx;
             }
             py += sdy;
-            if (i % skip == 0) {
+            if ((i + 1) % skip == 0) {
                 if (px >= bx1 && px <= bx2 && py >= by1 && py <= by2) {
                     plot_pixel(px, py, color);
                 }
             }
         }
+    }
+}
+
+// a dashed line, inclusive of both ends, drawn from its left end (its top end when vertical): "on" pixels drawn
+// then "off" pixels skipped, as STRIKE.EXE's dashed HUD lines (sub_613B0, the pitch ladder below the horizon)
+void FrameBuffer::lineWithBoxDashed(int x1, int y1, int x2, int y2, uint8_t color, int bx1, int bx2, int by1, int by2,
+                                    int on, int off) {
+    if (x2 < x1 || (x2 == x1 && y2 < y1)) {
+        std::swap(x1, x2);
+        std::swap(y1, y2);
+    }
+    int dx = abs(x2 - x1), sx = x1 < x2 ? 1 : -1;
+    int dy = -abs(y2 - y1), sy = y1 < y2 ? 1 : -1;
+    int err = dx + dy;
+    int period = on + off > 0 ? on + off : 1;
+    for (int i = 0;; i++) {
+        if (i % period < on && x1 >= bx1 && x1 <= bx2 && y1 >= by1 && y1 <= by2) {
+            plot_pixel(x1, y1, color);
+        }
+        if (x1 == x2 && y1 == y2) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x1 += sx; }
+        if (e2 <= dx) { err += dx; y1 += sy; }
     }
 }
 

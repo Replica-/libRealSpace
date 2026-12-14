@@ -1262,6 +1262,7 @@ bool SCMissionActorsPlayer::takeOff(uint8_t arg) {
     SCMissionWaypoint *waypoint = new SCMissionWaypoint();
     waypoint->spot = this->mission->mission->mission_data.spots[arg];
     waypoint->objective = new std::string("take off");
+    waypoint->order = 0xA1;
     this->mission->waypoints.push_back(waypoint);
     return true;
 }
@@ -1279,6 +1280,7 @@ bool SCMissionActorsPlayer::land(uint8_t arg) {
     SCMissionWaypoint *waypoint = new SCMissionWaypoint();
     waypoint->spot = this->mission->mission->mission_data.spots[arg];
     waypoint->objective = new std::string("landing");
+    waypoint->order = 0xA2;
     waypoint->spot_id = arg;
     this->mission->waypoints.push_back(waypoint);
     return true;
@@ -1298,6 +1300,7 @@ bool SCMissionActorsPlayer::flyToWaypoint(uint8_t arg) {
     }
     waypoint->spot = this->mission->mission->mission_data.spots[arg];
     waypoint->objective = new std::string("Fly to\nWay Point");
+    waypoint->order = 0xA5;
     this->mission->waypoints.push_back(waypoint);
     return true;
 }
@@ -1315,6 +1318,7 @@ bool SCMissionActorsPlayer::flyToArea(uint8_t arg) {
     SCMissionWaypoint *waypoint = new SCMissionWaypoint();
     waypoint->spot = this->mission->mission->mission_data.spots[arg];
     waypoint->objective = new std::string("Fly to\nWay Area");
+    waypoint->order = 0xA6;
     this->mission->waypoints.push_back(waypoint);
     return true;
 }
