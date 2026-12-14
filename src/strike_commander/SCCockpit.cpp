@@ -3021,21 +3021,11 @@ void SCCockpit::RenderHUD(Point2D position, FrameBuffer *fb) {
         default:
         break;
     }
-    // flight path marker (LADD VECT, sub_89D4D; placed by sub_16988, drawn every frame by sub_1A7BC): the jet's
-    // velocity projected with the view's own projection, in screen coordinates, clipped to the HUD box. A parked
-    // jet's marker sits on the boresight, as on the original's screen.
+    // flight path marker (LADD VECT, sub_89D4D; placed by sub_16988, drawn every frame by sub_1A7BC), clipped to
+    // the HUD box
     if (hud != nullptr && hud->LADD != nullptr && hud->LADD->VECT != nullptr && hud->LADD->VECT->SHAP != nullptr &&
         this->player_plane != nullptr) {
-        Point2D marker = position;
-        Vector3D v = this->player_plane->velocity;
-        if (this->player_plane->airspeed > 0 && v.Length() > 0.001f) {
-            v.Normalize();
-            Vector3D ahead = this->cockpit_camera.getPosition() + v * 1000.0f;
-            int mx = 0, my = 0;
-            if (this->project_to_screen(ahead, mx, my)) {
-                marker = {mx, my};
-            }
-        }
+        Point2D marker = this->flightPathMarker(position);
         placeShapeOrigin(hud->LADD->VECT->SHAP, marker);
         fb->drawShapeWithBox(hud->LADD->VECT->SHAP, hud_top_left.x, hud_bottom_right.x, hud_top_left.y,
                              hud_bottom_right.y);
@@ -3127,13 +3117,9 @@ void SCCockpit::RenderTextTags(Point2D position, FrameBuffer *fb, CHUD *hud, RSF
         this->RenderSpeedBandRoll(position, fb, font, hud->ASPD);
     }
     this->RenderHeadingCompas(position, fb, font, hud->HEAD);
-    Point2D pitch_ladder_size = {
-        (hud->LADD->ladd_half_width + hud->LADD->ladd_text_spacer)*2+hud->LADD->ladd_space_in_line+20,
-        hud->LADD->ladd_height * 5
-    };
     // LADDER option (byte_72361, loc_1B9C3): with it off the pitch ladder is not drawn
     if (SCGameOptions::get(SCGameOptions::LADDER)) {
-        this->RenderPitchLadder(position, pitch_ladder_size, fb, hud->LADD, font);
+        this->RenderPitchLadder(position, hud, fb, font);
     }
 }
 
@@ -3347,97 +3333,97 @@ void SCCockpit::RenderHeadingCompas(Point2D origin, FrameBuffer *fb, RSFont *sfo
         fb->drawShapeWithBox(heading_band->SHP2, x1 - 5, x2 + 5, 0, 199);
     }
 }
-void SCCockpit::RenderPitchLadder(Point2D center, Point2D clip_size, FrameBuffer *fb, SLADD *ladd, RSFont *ft) {
-    if (!fb)   fb = VGA.getFrameBuffer();
-    if (!ladd) return;
+// Flight path marker point (sub_16988): the jet's velocity projected with the view's own projection, in screen
+// coordinates; on the boresight (the HUD centre) when the jet is parked, as on the original's screen.
+Point2D SCCockpit::flightPathMarker(Point2D centre) {
+    Point2D marker = centre;
+    if (this->player_plane == nullptr) {
+        return marker;
+    }
+    Vector3D v = this->player_plane->velocity;
+    if (this->player_plane->airspeed > 0 && v.Length() > 0.001f) {
+        v.Normalize();
+        Vector3D ahead = this->cockpit_camera.getPosition() + v * 1000.0f;
+        int mx = 0, my = 0;
+        if (this->project_to_screen(ahead, mx, my)) {
+            marker = {mx, my};
+        }
+    }
+    return marker;
+}
 
-    const int bx1 = center.x - clip_size.x / 2;
-    const int bx2 = center.x + clip_size.x / 2;
-    const int by1 = center.y - clip_size.y / 2;
-    const int by2 = center.y + clip_size.y / 2;
+// Pitch ladder, as STRIKE.EXE's LADD gauge (constructor sub_8D0A0, update loc_1B8C8, draw loc_1B95E). LADD INFO
+// shorts: s0 pixels per 5 degrees, s1 gap from the ladder's centre to a bar, s2 bar length, s3 end-tick length, s4
+// label spacer (label centre at s1 + s2 + s4), s5 rungs drawn (9).
+//  - u is the horizon's direction on screen (the roll), v = (u.y, -u.x) points up.
+//  - the ladder's centre slides along u with the flight path marker: C = centre + ((FPM - centre) . u) u.
+//  - rungs: N = the multiple of 5 nearest the pitch, at C + (N - pitch) s0 / 5 v; s5 rungs from N - (s5 / 2) x 5,
+//    s0 apart.
+//  - horizon: one solid line out to +-(s1 + s2 + s4) u. Other rungs: bars from +-s1 to +-(s1 + s2) along u, dashed
+//    below the horizon, with solid end ticks s3 long pointing toward the horizon; a label centred at
+//    +-(s1 + s2 + s4) u on the rung's height, no sign, folded past 90.
+//  - lines and labels are clipped to the HUD box (HINF); nothing is skipped whole.
+void SCCockpit::RenderPitchLadder(Point2D center, CHUD *hud, FrameBuffer *fb, RSFont *ft) {
+    if (!fb) fb = VGA.getFrameBuffer();
+    if (hud == nullptr || hud->LADD == nullptr || hud->HINF == nullptr) return;
+    SLADD *ladd = hud->LADD;
+    if (ladd->INFO.size() < 12) return;
+    auto s = [&ladd](int k) {
+        return (int) (int16_t) ((uint16_t) ladd->INFO[2 * k] | ((uint16_t) ladd->INFO[2 * k + 1] << 8));
+    };
+    const float s0 = (float) s(0), s1 = (float) s(1), s2 = (float) s(2), s3 = (float) s(3), s4 = (float) s(4);
+    const int rungs = s(5);
+    const int bx1 = center.x + hud->HINF->left;
+    const int by1 = center.y + hud->HINF->top;
+    const int bx2 = center.x + hud->HINF->right;
+    const int by2 = center.y + hud->HINF->bottom;
+    const int color = 223;
 
-    const float rollRad   = this->roll * (float)M_PI / 180.0f;
-    const float pixPerDeg = (float)ladd->ladd_height / 5.0f;
-    const int   halfGap   = ladd->ladd_space_in_line / 2;
-    const int   color     = 223;
+    const float rollRad = this->roll * (float) M_PI / 180.0f;
+    const float ux = cosf(rollRad), uy = sinf(rollRad);
+    const float vx = uy, vy = -ux;
 
-    std::string txt;
+    Point2D fpm = this->flightPathMarker(center);
+    float drift = (float) (fpm.x - center.x) * ux + (float) (fpm.y - center.y) * uy;
+    float cx = (float) center.x + drift * ux;
+    float cy = (float) center.y + drift * uy;
 
-    for (int angle = 90; angle >= -90; angle -= 5) {
-        const int lineY = center.y + (int)((this->pitch - (float)angle) * pixPerDeg);
+    int nearest = (int) floorf((this->pitch + 2.5f) / 5.0f) * 5;
+    float ref = ((float) nearest - this->pitch) * s0 / 5.0f;
+    int value = nearest - (rungs >> 1) * 5;
+    float along = ref - (float) (rungs >> 1) * s0;
+    auto px = [](float f) { return (int) floorf(f); };
 
-        if (angle == 0) {
-            // Horizon line: solid, slightly wider than the other bars
-            Point2D hStart = { center.x - ladd->ladd_half_width - 5, lineY };
-            Point2D hEnd   = { center.x + ladd->ladd_half_width + 5, lineY };
-            hStart = hStart.rotateAroundPoint(center, rollRad);
-            hEnd   = hEnd.rotateAroundPoint(center, rollRad);
-            fb->lineWithBox(hStart.x, hStart.y, hEnd.x, hEnd.y, color, bx1, bx2, by1, by2);
+    for (int r = 0; r < rungs; r++, value += 5, along += s0) {
+        float rx = cx + along * vx;
+        float ry = cy + along * vy;
+        if (value == 0) {
+            float l = s1 + s2 + s4;
+            fb->lineWithBox(px(rx), px(ry), px(rx + l * ux), px(ry + l * uy), color, bx1, bx2, by1, by2);
+            fb->lineWithBox(px(rx), px(ry), px(rx - l * ux), px(ry - l * uy), color, bx1, bx2, by1, by2);
             continue;
         }
-
-        // Left and right bar segments (pre-rotation)
-        Point2D lStart = { center.x - ladd->ladd_half_width-halfGap, lineY };
-        Point2D lEnd   = { center.x - halfGap,               lineY };
-        Point2D rStart = { center.x + halfGap,               lineY };
-        Point2D rEnd   = { center.x + ladd->ladd_half_width+halfGap, lineY };
-
-        // Tick endpoints (perpendicular, pointing toward horizon)
-        const int tickDir = (angle > 0) ? ladd->ladd_tick_height : -ladd->ladd_tick_height;
-        Point2D ltTick = { lStart.x+1, lineY + tickDir };
-        Point2D rtTick = { rEnd.x,   lineY + tickDir };
-
-        // Apply roll rotation to all points
-        lStart = lStart.rotateAroundPoint(center, rollRad);
-        lEnd   = lEnd.rotateAroundPoint(center, rollRad);
-        rStart = rStart.rotateAroundPoint(center, rollRad);
-        rEnd   = rEnd.rotateAroundPoint(center, rollRad);
-        ltTick = ltTick.rotateAroundPoint(center, rollRad);
-        rtTick = rtTick.rotateAroundPoint(center, rollRad);
-
-        // Below horizon → dashed lines
-        const int skip = (angle < 0) ? 2 : 1;
-        fb->lineWithBoxWithSkip(lStart.x, lStart.y, lEnd.x, lEnd.y, color, bx1, bx2, by1, by2, skip);
-        fb->lineWithBoxWithSkip(rStart.x, rStart.y, rEnd.x, rEnd.y, color, bx1, bx2, by1, by2, skip);
-
-        // Tick marks at outer ends
-        if (ladd->ladd_tick_height != 0) {
-            fb->lineWithBox(lStart.x+1, lStart.y, ltTick.x, ltTick.y, color, bx1, bx2, by1, by2);
-            fb->lineWithBox(rEnd.x,   rEnd.y,   rtTick.x, rtTick.y, color, bx1, bx2, by1, by2);
+        int skip = value < 0 ? 2 : 1;
+        float tick = value < 0 ? s3 : -s3;
+        for (int side = -1; side <= 1; side += 2) {
+            float inner = (float) side * s1, outer = (float) side * (s1 + s2);
+            int ox = px(rx + outer * ux), oy = px(ry + outer * uy);
+            fb->lineWithBoxWithSkip(px(rx + inner * ux), px(ry + inner * uy), ox, oy, color, bx1, bx2, by1, by2,
+                                    skip);
+            fb->lineWithBox(ox, oy, px(rx + outer * ux + tick * vx), px(ry + outer * uy + tick * vy), color, bx1, bx2,
+                            by1, by2);
+            int shown = std::abs(value);
+            if (shown > 90) {
+                shown = 180 - shown;
+            }
+            std::string txt = std::to_string(shown);
+            float label = (float) side * (s1 + s2 + s4);
+            int w = fb->getJustifiedTextWidth(ft, txt, 1) >> 1;
+            Point2D p = {px(rx + label * ux) - w, px(ry + label * uy)};
+            fb->setTextClip(bx1, bx2, by1, by2);
+            fb->printText(ft, &p, (char *) txt.c_str(), 0, 0, (uint32_t) txt.length(), 1, 2);
+            fb->clearTextClip();
         }
-
-        
-        txt = std::to_string(std::abs(angle));
-        int txtLen = (int)txt.length();
-        int spacer = ladd->ladd_text_spacer;
-        float dx = rEnd.x - lStart.x;
-        float dy = rEnd.y - lStart.y;
-        float len = sqrtf(dx*dx + dy*dy);
-        float dirX = dx / len, dirY = dy / len;
-
-        int char_w = ft->GetShapeForChar('0')->GetWidth();
-        int char_h = ft->GetShapeForChar('0')->GetHeight();
-        int txt_w  = char_w * txtLen;
-
-        // Label gauche : direction sortante = -dir
-        if (lStart.x > bx1 && lStart.x < bx2 && lStart.y > by1 && lStart.y < by2) {
-            float outX = -dirX, outY = -dirY;
-            Point2D p = {
-                (int)(lStart.x + outX * (spacer + txt_w * 0.5f) - txt_w * 0.5f),
-                (int)(lStart.y + outY * (spacer + char_h * 0.5f) - char_h * 0.5f)
-            };
-            fb->printText(ft, &p, (char *)txt.c_str(), 0, 0, (uint32_t)txt.length(), 1, 2);
-        }
-        // Label droit : direction sortante = +dir
-        if (rEnd.x > bx1 && rEnd.x < bx2 && rEnd.y > by1 && rEnd.y < by2) {
-            float outX = dirX, outY = dirY;
-            Point2D p = {
-                (int)(rEnd.x + outX * (spacer + txt_w * 0.5f) - txt_w * 0.5f),
-                (int)(rEnd.y + outY * (spacer + char_h * 0.5f) - char_h * 0.5f)
-            };
-            fb->printText(ft, &p, (char *)txt.c_str(), 0, 0, (uint32_t)txt.length(), 1, 2);
-        }
-        
     }
 }
 

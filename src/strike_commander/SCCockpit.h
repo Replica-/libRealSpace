@@ -210,7 +210,8 @@ public:
     void RenderAltiBandRoll(Point2D alti_top_left, FrameBuffer *fb, RSFont *font, CHUD_SHAPE *alti_band_roll);
     void RenderSpeedBandRoll(Point2D speed_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *speed_band);
     void RenderHeadingCompas(Point2D heading_top_left, FrameBuffer *fb, RSFont *sfont, CHUD_SHAPE *heading_compas);
-    void RenderPitchLadder(Point2D center, Point2D clip_size, FrameBuffer *fb, SLADD *ladd, RSFont *ft);
+    void RenderPitchLadder(Point2D center, CHUD *hud, FrameBuffer *fb, RSFont *ft);
+    Point2D flightPathMarker(Point2D centre);
     bool RenderOverlayAnimation(RSImageSet *overlay_animation);
     bool RenderEjectionAnimation();
     bool RenderCrashAnimationP1();

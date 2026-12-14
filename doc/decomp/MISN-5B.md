@@ -153,3 +153,11 @@ runway view (original 10.13 s into its capture, remake 0.9 s). What the review f
     altitude tape's fifth number showed over RALT).
   - Still different: the original hides WAYP ("D02.0") and the heading tape's waypoint marker without an active
     waypoint (sub_1CE1D(nav+68h)); the remake always has one.
+- Pitch ladder ported (LADD gauge: constructor sub_8D0A0, update loc_1B8C8, draw loc_1B95E). INFO s0 pixels per 5
+  degrees, s1 centre gap, s2 bar length, s3 end tick, s4 label spacer, s5 rungs (9, centred on the multiple of 5
+  nearest the pitch); the ladder slides along the horizon with the flight path marker; horizon +-(s1+s2+s4); labels
+  centred at +-(s1+s2+s4) on the rung's height, no sign; all clipped to the HINF box. The "000 NONE" tag looked
+  overwritten in the remake: the -10 rung's left "10" lands on it in both games, but in the original its pixels
+  fall inside the "O" and "N" (one stray pixel of the "1" under the "O" in the lossless capture), while the remake's
+  guessed placement showed it as separate strokes. Dash pattern below the horizon not confirmed (kept every other
+  pixel).
