@@ -3440,11 +3440,12 @@ void SCStrike::runFrame(void) {
     if (this->camera_mode == View::CAM_DIRECTOR) {
         SCCameraDirector *director = this->current_mission->camera_director;
         RSCameraType type = director->activeCameraType();
-        if (type == RSCameraType::RSCAM_CHAS || type == RSCameraType::RSCAM_TARG || type == RSCameraType::RSCAM_ROTA) {
+        if (type == RSCameraType::RSCAM_CHAS || type == RSCameraType::RSCAM_TARG || type == RSCameraType::RSCAM_ROTA ||
+            type == RSCameraType::RSCAM_COMP) {
             Renderer.camera.fovy = SCCockpit::fovyFromHalfAngle(director->fov());
             this->proj_offset_y = 0.0f;
         } else {
-            // the camera sequences (STARTCAM...) carry no file FOV: the engine's own 45, as before
+            // other procedural cameras carry no file FOV: the engine's own 45
             Renderer.camera.fovy = director->fov();
         }
         Renderer.camera.update();

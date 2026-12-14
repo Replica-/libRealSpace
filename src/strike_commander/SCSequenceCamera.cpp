@@ -23,6 +23,14 @@ const std::string &SCSequenceCamera::name() const {
     return this->def->name;
 }
 
+// The COMP header carries a FOV word (+0x0E, whole degrees, 40): sub_780A5 hands it, shifted to 24.8, to sub_6BC12,
+// which stores every camera's FOV (sub_7AEE0 passes 2800h, 40, the same way). It is the horizontal half-angle of
+// the 320x200 picture, as for the chase camera.
+float SCSequenceCamera::fov() const {
+    int value = this->def->param0;
+    return value > 0 && value < 90 ? (float) value : 45.0f;
+}
+
 void SCSequenceCamera::activate(SCMissionActors *subject, SCMissionActors *target) {
     // Les séquences COMP (STARTCAM/TAKEOFF/LANDING/AUTOPILT) sont toujours
     // liées à l'avion du joueur (OP_IA_BIND_ENTITY) : SCCameraSequence

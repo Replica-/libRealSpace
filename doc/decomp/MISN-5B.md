@@ -118,3 +118,7 @@ runway view (original 10.13 s into its capture, remake 0.9 s). What the review f
 - The remake's cockpit looked narrower in the video: the video showed the original's 320x200 with square pixels
   (16:10) and the debugger's 1200x800 window (3:2). The original was made for a 4:3 monitor (sc.exe's default
   window is 800x600). `SC_WINDOW=WxH` sets the debugger's window; the video now shows both at 4:3.
+- The runway fly-by (STARTCAM) was zoomed in about 1.3 times. The COMP header has a FOV word at +0x0E (whole
+  degrees, 40) that sub_780A5 passes to sub_6BC12 like every other camera's; the remake ignored it and used a 45
+  degree vertical FOV. The sequence cameras now take it as the chase camera does (horizontal half-angle of the
+  320x200 picture, centred). The runway stripe, hangar and jets are now the same size in both.

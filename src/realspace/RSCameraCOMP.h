@@ -79,7 +79,7 @@ struct RSCameraSequence {
     std::string           name;          // en-tête +0x00  ("STARTCAM"/"TAKEOFF"/...)
     uint16_t              flags   = 0;   // en-tête +0x08
     uint32_t              farClip = 0;   // en-tête +0x0A   (50000)
-    int16_t              param0  = 0;   // en-tête +0x0E   (le moteur fait movsx<<8)
+    int16_t              param0  = 0;   // en-tête +0x0E   FOV en degrés entiers (40) ; le moteur fait movsx<<8
     int32_t              leadIn  = 0;   // en-tête +0x10   (le moteur traite en 24.8)
     uint16_t              viewW   = 0;   // en-tête +0x18   (319)
     uint16_t              viewH   = 0;   // en-tête +0x1A   (199)
