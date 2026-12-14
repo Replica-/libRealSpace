@@ -772,3 +772,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     the player is in no scene's cast but the global one (area -1). The current-scene lookup sub_53236 (exact in
     GOG) skips a scene without an area handle (+04h), so the global scene is never current, never left, and
     sub_5317A never marks the player's part.
+
+35. **MISN-8B compared in both games (2026-12-15, `MISN-8B.md`)** `done` (no change). The fourth jump lands within
+    750 m; the F-18 pair's head-on pass, the switch to Billy at the pass, the slow turn back (wingmen 53-56 m/s in
+    both) and the re-closing from behind at about 75 m/s agree, and the two SA-2 sites fire their pairs every 10 s
+    in both (7-8 seen) with two F-18 Sidewinders in the same window. The remake's leader turns back faster (123 m/s
+    against 77), so the pair opens to 7.3 km (original 10.6). The original varies run to run: one run from the
+    start killed the player with two hits, three runs from a state after the fourth jump did not touch it.
