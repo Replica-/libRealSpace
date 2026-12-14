@@ -37,6 +37,7 @@ right of the player.
 - Original (`spawn1.txt`): MIRAGEA at full throttle pulls at 0.60-0.71 s and 1.37-1.57 s, then continuously from
   1.92 s to 4.11 s (alpha command 20 -> 30 deg, lift about 640 kN, drag 270-370 kN); 8 s after the spawn both Mirages
   are 1.1-1.5 km behind the player at 140-160 m/s and fall back to 3-4 km; the player is not hit in 96 s.
+  (That run's outcome is one of several: see "The missile kill" below.)
 - Remake: MIRAGEA's first two pulls match (0.55-0.66 s, 1.48-1.60 s), then it keeps hunting (0.12 s pulls every
   0.7 s, bank swinging 30-120 deg with full roll stick each way), flies an intercept at 197-238 m/s to 0.5 km, and
   MIRAGER, 1.4-2.5 km behind, kills the player with its second Sidewinder at 84.5 s.
@@ -65,3 +66,16 @@ right of the player.
   matrix; with the continuous angle the back-swing ran past the 30 deg band every time. The remake's Mirage now goes
   0 -> 123 -> 33 -> 98 -> 70 and holds 70-72 from 3.7 s (GOG 0 -> 120 -> 57 -> 73, from 2.3 s). `SC_CTLLOG=NAME`
   prints the remake's controller every tick in the same terms.
+
+## The missile kill (agrees)
+
+Three original flights, with `fight_log.py` (AI launches at 167c:0c0d, after 3922:10fe has launched; the hit and kill
+handler stubs) and `player_hits.py` from the `misn5c_mirages` state (`fly_save.py 61`, after the second autopilot):
+- run 1 (`fight_log.py`'s first try, `out/dosbox_x/bplog.txt` then): one launch, the hit 4.0 s later and the kill
+  handler in the same frame; the wreck reached the ground 25 s later;
+- run 2 (`out/m5c/fight1.txt`): one launch by a Mirage at its clock 68.0, three hits 4.6 s later, no kill in the
+  next 50 s;
+- run 3 (`out/m5c/hits1.txt`): a direct COCKPIT hit (amount 35168) took the pilot slot (PLAYER 5/5) and the kill
+  handler ran at once, 36 of 139.
+The remake's MIRAGER Sidewinder from 1641 m hits 6.5 s after launch (FUSELAGE 34, blast COCKPIT 40) and kills at
+once. Nothing to fix: the earlier "not hit in 96 s" was run 2's kind of outcome.

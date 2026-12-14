@@ -690,11 +690,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     (over 70 m/s above the wanted 250) and flies the remake's turn: throttle steps, turn length and post-turn q
     within half a second and 10 %.
 
-24. **MISN-5C compared in both games (2026-12-14, `MISN-5C.md`)** `in progress`. Fixed: the autopilot's live-enemy
+24. **MISN-5C compared in both games (2026-12-14, `MISN-5C.md`)** `done`. Fixed: the autopilot's live-enemy
     count read a scene's cast entries as actor ids; they are PART positions (GOG sub_52D45, as the scene activation
     and `spawnCast`). In MISN-5C the NAV 1 scene's 14 / 15 are a neutral truck and ZSU-23 but the remake's actors
     #14 / #15 enemy guns, so the first jump stopped 19 km short and the later ones did nothing. Now the jumps land on
-    NAV 1 and at the Mirage scene as in the original. Open: the Mirages' first turn (item 25).
+    NAV 1 and at the Mirage scene as in the original. The Mirages' first turn: item 25. The fight agrees: a Mirage's
+    first Sidewinder hits the hands-off player 4-6 s after launch in both games and kills it at once in two original
+    runs of three (direct COCKPIT hit, the pilot slot) and in the remake (`fight_log.py`, `player_hits.py` from the
+    new `misn5c_mirages` state, saved by the new `fly_save.py`).
 
 25. **The AI's bank hold settles in GOG, hunts in the remake (2026-12-14, `MISN-5C.md`)** `done`. MISN-5C's MIRAGEA
     swung its bank 16 <-> 123 deg with full roll stick for seconds and pulled only in short windows; GOG's settles on
