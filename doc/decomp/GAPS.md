@@ -779,3 +779,9 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     in both (7-8 seen) with two F-18 Sidewinders in the same window. The remake's leader turns back faster (123 m/s
     against 77), so the pair opens to 7.3 km (original 10.6). The original varies run to run: one run from the
     start killed the player with two hits, three runs from a state after the fourth jump did not touch it.
+
+36. **MISN-8C compared in both games (2026-12-15, `MISN-8C.md`)** `done` (no change, hands-off only). The first
+    press jumps onto the nav point (54000, 1500, -37000) in both (within 400 m); the later presses do nothing; the
+    hands-off player climbs west and flies into the canyon wall about 10 km on in both (original at x ~44000,
+    remake 1.5 km further, its climb ~10 m higher at the 1825 m step). The F-18 and A-10 pairs were not met in
+    either game.
