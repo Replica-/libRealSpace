@@ -848,5 +848,11 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     until inverted; the level-2 one wobbles around 180 for about 2 s first, so it noses down last and stays 20-35 m
     higher (`ctl0.txt`, state `misn13a_jump0`). The remake's first tick has pitch target -59 / bank target -140 (turn
     -76), and AMMIG29A noses down to -16 within 1 s while still 36-60 deg short of inverted (pitch stick 0), then hunts
-    around wings level for 4 s. Next: why the remake's nose falls at zero pitch stick when banked 120-150 deg (alpha /
-    lift kept from the last pull?) where GOG's holds, and the -59 / -76 first-tick targets.
+    around wings level for 4 s. Checked (`SC_FORCELOG=AMMIG29A`, `m13a_force.out`, against `ctl0.txt`'s rates
+    lines): the pull is a 2-3 step pulse of alpha command 30 per think in both games, and at zero stick the alpha
+    command depends on the bank in both (original -1.0 at bank 169, -2.5 at 180, -0.4 at 123, -3.3 to -4.6 later at
+    150-166; remake -1.9 at -160, -1.0 at 138, -0.5 at 118), so no gross control difference: the remake keeps 30-70
+    kN of lift (0.3-0.65 g, alpha -1 to -2 with incidence 3) and its pitch falls about 6 deg/s banked 110-150; the
+    original's holds -1 to -3 for about 3 s at banks 123-180. Next: the original's lift at zero stick when banked
+    (force sum 5401:0712 lift, not logged yet), the MiG-29's incidence / lift slope against GOG's, and the -59 / -76
+    first-tick targets (the remake rolls left, GOG right).
