@@ -736,3 +736,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     same. Left: #6 bottoms out at 54 m above ground (original 325 m); the hands-off player is still killed (original
     alive after one hit in the one fight_log run).
 
+30. **MISN-7A compared in both games (2026-12-14, `MISN-7A.md`)** `done` (no change). One jump to the SURF2 pair's
+    scene (landing within 300 m); the leader launches at the hands-off player about every 5.6 s (original 104.1,
+    109.8, 115.5 s; remake about 5.5 s, from 5.4-4.7 km), then the original's turns on Billy. The player dies to
+    the first hit in the original run, to the third in the remake.
+
