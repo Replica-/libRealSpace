@@ -1,4 +1,4 @@
-# MISN-12B: the remake against GOG's original (2026-12-15, differs: Billy's engagement, GAPS item 42)
+# MISN-12B: the remake against GOG's original (2026-12-15, agrees once the start offset is matched, GAPS item 42)
 
 Same keys as `MISN-8B.md`. Original: `M3C_EARLY=1 m3c_watch.py 230 3 out/m12b/orig1.txt` from the start (game time
 counted from the first autopilot press, about 40 s real); `fly_save.py 80 misn12b_80`, then `six_watch.py 60
@@ -16,7 +16,28 @@ and climbs to 13-14 km.
   original SU 9286 is 1.8-3 km from the player 57-72 s into the flight, in the remake TWPGOONA 0.4-2 km. Nobody is
   shot down in the first 200 s of either.
 
-## Differs (open, GAPS item 42)
+## Resolved: the original's runs start late (GAPS item 42, no change)
+
+- `start.py` then `fly_save.py`/`m3c_watch.py` sleep 55 s while the game loads, and the mission runs during that
+  sleep. In an idle start (`start.py`, 62 s, `M3C_NOW=1 m3c_watch.py 30 3 out/m12b/start1.txt`) the first sample is
+  frame 530: the player still on the runway, Billy up and circling at 2850 m 1.3-1.8 km away (15h navigate), SU 90C6
+  6.9 km out at 6.7 km diving at the base, SU 9286 8 km out at 5.8 km. So the original's player takes off about
+  40-45 s into the mission: at the first autopilot press it is only at 2098 m with SU 90C6 already 1.6 km behind it
+  (`orig1.txt`), where the remake's player (keys from frame 0) is at 3700 m with both Goons still 3-4 km ahead.
+- In the original the SUs therefore turn after Billy and the player in the climb: from `misn12b_50` (`M3C_NOW=1
+  m3c_watch.py 60 1.5 out/m12b/orig3.txt`) SU 90C6 (air target Billy) closes from 2344 to 1357 m behind Billy in 36
+  s, 1.4 km below him, until the engage reaction fires (`six_watch.py 60 out/m12b/six2.txt`: "air-engaged
+  F-169F60" with no six mark). In the remake's first run the Goons pass head-on at 4.7 km, TWPGOONR ends 9 km
+  behind and below, and Billy reacts only when TWPGOONA, chasing the player, closes inside about 1500 m right behind
+  Billy (bearing 0, heading difference 0): the same rule.
+- Remake with the keys 43 s late (`m12b_late.txt`, `m12b_late.out`, `m12b_late_autotest.log`): Billy takes off
+  alone, pursues once, then circles at 2850 m as in the original; the Goons arrive at the player's take-off;
+  TWPGOONR attacks Billy from behind with missiles from 6 km (he flares and evades), and a SWINDERM from TWPGOONA
+  hits the player head-on at 75 s. The fight starts at take-off as in the original; the outcome is chance.
+- Left: the original's SUs are higher at the base (6.7 / 5.8 km against the remake's 3-4 km at the same position),
+  not followed up (the original's mission time at a sample is not known exactly).
+
+## Differs (first reading, before the start offset was found)
 
 - **Billy's engagement.** The original's Billy breaks (14h) at about 98 s into the flight on SU 90C6, which has been
   pursuing Billy since about 75 s (its air target 9F60, 2.1-2.4 km from the player), by the engage reaction (1911:090e

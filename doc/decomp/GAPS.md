@@ -826,7 +826,15 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     Billy (split-S) after two bursts. Now, as in the original, the Goon stays on the player and guns it from 500-680
     m, and the hands-off player ends in the ground. GOG_AI_BEHAVIOURS.md corrected. New tool: `pursuit_geo.py`.
 
-42. **MISN-12B: Billy engages about 150 s late (2026-12-15, `MISN-12B.md`)** `todo`. Both games start with the
-    Goon pair over the base (no jump) and a climbing hands-off player. The original's Billy breaks at about 98 s on
-    SU 90C6, which pursues him, by the engage reaction (1911:090e), and stays at 7-8 km fighting; the remake's Billy
-    follows the player to 13.7 km and engages at about 253 s. State `misn12b_80`.
+42. **MISN-12B: Billy engages about 150 s late (2026-12-15, `MISN-12B.md`)** `done` (no change). Both games start
+    with the Goon pair over the base (no jump) and a climbing hands-off player. The original's Billy breaks at about
+    98 s on SU 90C6, which pursues him, by the engage reaction (1911:090e), and stays at 7-8 km fighting; the remake's
+    Billy follows the player to 13.7 km and engages at about 253 s. State `misn12b_80`.
+    **Cause: the test, not the AI.** The original's scripts sleep 55 s while the game loads and the mission runs
+    meanwhile (frame 530 at the first sample of an idle start): the original's player takes off about 40-45 s late,
+    with Billy already up circling at 2850 m and the SUs passing over the base at take-off, so they end up behind
+    Billy and the player in the climb. The remake's autotest starts its keys at frame 0 and meets the Goons head-on at
+    4.7 km. With the keys 43 s late (`m12b_late.txt`) the remake's Billy also circles at 2850 m alone, the Goons
+    arrive at take-off and the fight starts at once (TWPGOONR attacks Billy from behind with missiles; a SWINDERM
+    hits the player at 75 s). In the first run the engage reaction fires on TWPGOONA closing behind Billy inside
+    1400-1500 m (bearing 0, heading difference 0), by the same rule as the original's.
