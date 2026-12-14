@@ -588,10 +588,6 @@ void SCMission::loadMission() {
                     float width = std::abs(runway.lx - runway.hx); 
                     float length = std::abs(runway.ly - runway.hy);
                     
-                    // Calculer l'orientation (angle) de la piste
-                    float angle = std::atan2(runway.ly - runway.hy, 
-                                            runway.lx - runway.hx);
-                    
                     // Recalculer la bounding box
                     actor->object->entity->bb.min.x = -width / 2.0f;
                     actor->object->entity->bb.max.x = width / 2.0f;
@@ -600,8 +596,11 @@ void SCMission::loadMission() {
                     actor->object->entity->bb.min.z = -length / 2.0f;
                     actor->object->entity->bb.max.z = length / 2.0f;
                     
-                    // Appliquer l'orientation à l'objet
-                    actor->object->azymuth = angle * 180.0f / M_PI;
+                    // the box above is built along the world axes (width on x, length on z): a heading of 270 (a half turn,
+                    // see the renderer's 360 - azimuth + 90) keeps it so. The angle of the box's diagonal was taken here and
+                    // stored negative in the unsigned field (-92 -> 65444, 284 once taken modulo 360): MISN-5B's runway box
+                    // stood 14 degrees off the runway, its ends about 280 m to the side.
+                    actor->object->azymuth = 270;
                     
                     break;
                 }

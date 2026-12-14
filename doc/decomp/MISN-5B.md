@@ -130,3 +130,8 @@ runway view (original 10.13 s into its capture, remake 0.9 s). What the review f
     72-105, door 131 = (20,32,12)), whatever the face's angle to the light: textured faces are drawn unlit. The
     LGHT formula itself (sub_A7A10 -> sub_2B49F / sub_2B54A: ambient 3 and light 5 of 8, plus n.L) is the
     remake's, and stays on the flat faces. The remake dimmed textures by it, down to about 40% on walls.
+- The runway box stood 14 degrees off the runway. Runway objects (RWYEXT18 here, a model with no vertices) get a box
+  built from the TRI overlay's axis-aligned rectangle, and the remake gave them the angle of that rectangle's
+  diagonal, stored negative in the unsigned heading (-92 -> 65444, which is 284 modulo 360). The box is along the
+  world axes, so the heading is now 270 (a half turn in the renderer's and collision code's 360 - az + 90), in the
+  three places that build it (SCMission, SCMissionActors, SCMissionScene). Nothing is drawn for it.
