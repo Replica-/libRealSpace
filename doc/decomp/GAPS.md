@@ -838,3 +838,15 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     arrive at take-off and the fight starts at once (TWPGOONR attacks Billy from behind with missiles; a SWINDERM
     hits the player at 75 s). In the first run the engage reaction fires on TWPGOONA closing behind Billy inside
     1400-1500 m (bearing 0, heading difference 0), by the same rule as the original's.
+43. **MISN-13A: the MiG-29 pair closes up after the jump and collides (2026-12-15, `MISN-13A.md`)** `todo`. Both
+    games jump at the first autopilot press and place the pair 3 km behind and 1 km above the player (offsets 0 / 50 m
+    across, 3000 / 3100 m back); both close to about 1 km and attack from 1.2-1.4 km. Pilot levels agree (MIG28EEE =
+    AMMIG29A#6 level 2, roll stick 16; MIG2CF78 = AMMIG29#5 level 1). The original's pair keeps 78 m along-track at
+    equal speeds for 20 s and never touches (`orig1.txt`); the remake's level-2 wingman ends lower and 3-6 m/s faster,
+    closes to 10-20 m within 15 s and the pair collides at 95 s (both go down). Cause found so far: after the jump the
+    original's MiGs (pitch target -19) roll inverted slowly (bank +2, +4, +7 ... per tick) and keep pitch at 0 to -3
+    until inverted; the level-2 one wobbles around 180 for about 2 s first, so it noses down last and stays 20-35 m
+    higher (`ctl0.txt`, state `misn13a_jump0`). The remake's first tick has pitch target -59 / bank target -140 (turn
+    -76), and AMMIG29A noses down to -16 within 1 s while still 36-60 deg short of inverted (pitch stick 0), then hunts
+    around wings level for 4 s. Next: why the remake's nose falls at zero pitch stick when banked 120-150 deg (alpha /
+    lift kept from the last pull?) where GOG's holds, and the -59 / -76 first-tick targets.
