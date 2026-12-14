@@ -791,3 +791,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     and its turn on Billy agree; the Goons' tail Sidewinders mostly miss in both (original 141 / 47 m from a state,
     remake 42-103 m). The original's near Goon zoom-climbed after the pass and fell 7.3 km behind (remake: pursuit
     at once, 4.5 km): the zoom's +2 under 1000 m above the ground decides it, and both passed at 1000-1230 m.
+
+38. **MISN-9A compared in both games (2026-12-15, `MISN-9A.md`)** `done` (no change). Same jumps; the Nav 2 scene
+    places the Tornado pair at the same points; one launches an AIM-9M about 25 s after the jump and, from a state,
+    the first missile kills the hands-off player in both (FUSELAGE, then the blast on the COCKPIT); the other
+    Tornado then kills Billy. In one run from the start the original's player lived through two hits.
