@@ -1069,6 +1069,14 @@ bool SCPilot::CmdGuidance(Vector3D direction) {
 bool SCPilot::CmdGuidance(Vector3D direction, Vector3D reference_dir) {
     return this->guidanceSolution(direction, SCAIBrain::TICK_DURATION, &reference_dir);
 }
+// GOG's pursuit (167c:0779) and attack ticks write the line of sight to 4E6B as it is and the stick controller
+// steers to it: no deck and no dive limit, which guidanceSolution adds from the listing's build. Their only ground
+// protection is the climb-out the next choice may pick (1797:0161, at or below the level's floor while diving). With
+// the limit MISN-6D's F-16Rs levelled off 1000-1400 m above ground after their dive (a 2.5 km pull-out radius at
+// 330 m/s), the original's went down to 300-840 m and climbed out, and one zoom-climbed (out/m6d/orig1-3.txt).
+bool SCPilot::CmdGogSteer(Vector3D direction, Vector3D reference_dir) {
+    return this->gogSteer(direction, reference_dir);
+}
 
 // Matrix_OrthonormalizeKeepRow1_57660 : nez garde, envergure = ancienne envergure projetee ; attitude en dixiemes de degre
 void SCPilot::AttitudeFromAxes(Vector3D nose, Vector3D span, float &yaw, float &pitch, float &roll) {

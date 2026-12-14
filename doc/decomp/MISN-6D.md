@@ -1,4 +1,4 @@
-# MISN-6D: the remake against GOG's original (2026-12-14, in progress)
+# MISN-6D: the remake against GOG's original (2026-12-14, done)
 
 Same method as `MISN-6A.md`. Original: `fight_log.py 30 150 out/m6d/fight1.txt`, `M3C_EARLY=1 m3c_watch.py 200 3
 out/m6d/orig1.txt` (the Sentry and the F-16Rs are unnamed there: 89B6, 8CBC, 90EA). Remake: autotest `m6d.txt`,
@@ -27,3 +27,19 @@ right after another zoom climb (9 if that one is below 1000 m). So a first zoom 
 and then repeats. The remake's F-16R#5 after the pass: zoom totals 0-2 at 1130-2150 m above ground. Not settled:
 whether the original's 8CBC was below 1000 m above ground at its choice (its altitude was 3208 m), and whether the
 zoom-away recurs in other original flights.
+
+## Fixed: the F-16Rs pulled out of the dive too high
+
+Two more original flights (`out/m6d/orig2.txt`, `orig3.txt`) and the terrain under the original's positions (the new
+autotest command `groundat X,Z;X,Z...`, the same terrain in both games):
+- all three: 89B6 dives to about 2400 m (about 300 m above ground; 325 m in run 1), then alternates climb-outs (0Eh)
+  and attacks (16h); 8CBC climbs out at 590-930 m above ground and zoom-climbs two or three times (run 1: on and
+  away to 18 km), then pursues and attacks again (runs 2, 3);
+- the remake's pair levelled off at 1000-1400 m above ground with the player at 200-300 m, and #5 never climbed out.
+The cause was `guidanceSolution`'s corrections (the listing's build): a 200 m deck and a dive limit keeping a
+half-max-g pull-out radius (v^2 / (9.8 n / 2), 2.5 km at 330 m/s and 9 g) above it. GOG's pursuit (167c:0779) copies
+the line of sight 4E1D to 4E6B as it is, and the attack aims the same way; the stick controller steers to it with no
+floor; the climb-out is chosen at the next maneuver choice (score 10 at or below the level's floor while diving).
+`SCPilot::CmdGogSteer` now hands the GOG pursuit and attack ticks to the controller directly. Remake after the fix
+(`m6d_b.out`): #5 climbs out at 978 / 454 m, zoom-climbs at 621 / 921 / 1350 m and then pursues from 9-16 km; #6
+dives to 54 m, then climb-out / pursuit / attack at 4.4-4.9 km. The player is killed by #6's two missiles at 127 s.

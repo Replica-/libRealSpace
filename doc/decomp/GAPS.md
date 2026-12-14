@@ -723,13 +723,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     2164 m) and launches. The first Sidewinder kills the hands-off player in the remake and in one of two original
     runs (direct COCKPIT hit, the pilot slot); in the other it missed and the second's hit did not kill.
 
-29. **MISN-6D compared in both games (2026-12-14, `MISN-6D.md`)** `in progress`. Jump, the Sentry and the F-16R pair's
-    spawn and their diving head-on pass agree. Differs (one original run): after the pass the original's 8CBC climbs
-    out, then zoom-climbs (04h) from 6.9 km and keeps climbing away to 18 km until it has no target; 89B6 attacks
-    from 3.5-4.2 km and turns on Billy after his Immelmann; one missile hits the player, alive at 235 s. The
-    remake's pair pursue (7) and curve in behind the player; four Sidewinders, the second hit kills at 124 s. In
-    the remake's choice (1797:020e as ported) a first zoom climb beats the pursuit (5 +- 1) only with the height
-    bonus (+4 below the floor, +2 below 1000 m above ground), and once flown the next gets +3, so it repeats; the
-    remake's F-16R#5 stayed 1130-1200 m above ground after the pass. Next: more original flights (does the
-    zoom-away recur?) and the height above ground at the choice in both.
+29. **MISN-6D compared in both games (2026-12-14, `MISN-6D.md`)** `done` (sweep 192 = 191). Jump, the Sentry and the F-16R
+    pair's spawn and their diving head-on pass agree. Fixed: the remake's pursuit and attack steered through the
+    listing's `guidanceSolution`, whose 200 m deck and dive limit (a half-g pull-out radius, 2.5 km at 330 m/s) made
+    the F-16Rs level off 1000-1400 m above ground after the dive. GOG's ticks write the line of sight to 4E6B as it
+    is (167c:0779) and the stick controller steers to it; their ground protection is the climb-out (1797:0161). In
+    three original flights the F-16Rs went down to 300-840 m above ground (the new autotest `groundat` reads the
+    terrain under the original's positions), climbed out, and one zoom-climbed (repeated, as a zoom climb right
+    after another gets +3); once it climbed away to 18 km. Now `CmdGogSteer` goes to the controller directly: the
+    remake's F-16R#5 climbs out at 978 / 454 m, zoom-climbs three times and pursues from 9-16 km; #6 alternates
+    climb-out, pursuit and attack at 4.4-4.9 km, as the original's 89B6 at 3.5-4.2 km. MISN-5B's MiG turn is the
+    same. Left: #6 bottoms out at 54 m above ground (original 325 m); the hands-off player is still killed (original
+    alive after one hit in the one fight_log run).
 

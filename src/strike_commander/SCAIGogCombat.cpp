@@ -378,7 +378,7 @@ void SCAIBrain::gogAttackTick(const GogGeometry &g) {
         SCPilot::AttitudeFromAxes(direction, span, event.yaw, event.pitch, event.roll);
         MessageBus::getInstance().publish(std::make_unique<PlaneAttitudeEvent>(event));
     } else {
-        pilot->CmdGuidance(g.rel, nose);
+        pilot->CmdGogSteer(g.rel, nose);
     }
     pilot->CmdGogSpeed(g.target_speed);
     station_request = false;  // 167c:0ab5
@@ -466,7 +466,7 @@ bool SCAIBrain::gogTick() {
             g.aspect < 30) {
             owner->mission->player_on_enemy_tail_seen = true;
         }
-        pilot->CmdGuidance(g.rel, owner->plane->forward);
+        pilot->CmdGogSteer(g.rel, owner->plane->forward);
         pilot->CmdGogSpeed(wanted);
         break;
     }

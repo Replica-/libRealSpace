@@ -311,6 +311,26 @@ void DebugStrike::autotestTick() {
             }
             continue;
         }
+        if (cmd == "groundat") {
+            // outside the chain below (C1061)
+            FILE *log = fopen("autotest.log", "a");
+            // groundat X,Z;X,Z...: the terrain height under each point (to read an original's height above ground
+            // from the positions its debugger logs: the same terrain)
+            std::string spaced = arg;
+            for (char &c : spaced) {
+                if (c == ',' || c == ';') {
+                    c = ' ';
+                }
+            }
+            std::istringstream points(spaced);
+            float gx = 0.0f, gz = 0.0f;
+            while (points >> gx >> gz) {
+                fprintf(log, "frame %d: ground at %.0f %.0f = %.1f\n", this->autotest_frame, gx, gz,
+                        this->player_plane->area->getY(gx, gz));
+            }
+            fclose(log);
+            continue;
+        }
         FILE *log = fopen("autotest.log", "a");
         if (cmd == "gunat") {
             // gunat DIST FRAMES NAME: see DebugStrike.h; the named aircraft is made active (MISN-5A's TU-20s only
