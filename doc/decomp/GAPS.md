@@ -785,3 +785,9 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     hands-off player climbs west and flies into the canyon wall about 10 km on in both (original at x ~44000,
     remake 1.5 km further, its climb ~10 m higher at the 1825 m step). The F-18 and A-10 pairs were not met in
     either game.
+
+37. **MISN-7D compared in both games (2026-12-15, `MISN-7D.md`)** `done` (no change). Never compared before. Both
+    jumps land within 1.1 km; the Goons' scene, the near Goon's pass and tail pursuit, the far Goon's head-on attack
+    and its turn on Billy agree; the Goons' tail Sidewinders mostly miss in both (original 141 / 47 m from a state,
+    remake 42-103 m). The original's near Goon zoom-climbed after the pass and fell 7.3 km behind (remake: pursuit
+    at once, 4.5 km): the zoom's +2 under 1000 m above the ground decides it, and both passed at 1000-1230 m.
