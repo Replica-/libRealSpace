@@ -993,3 +993,6 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     intercept scene within 2.6 km in both; only the first escort F-15 pair is placed (~7 km, slow at first) and the
     747 is never met; both pairs close in a long tail chase. The remake's player died to a Sidewinder at 363 s, the
     original's flew on to game 285 s with the pair 300 m behind: one run each.
+58. **MISN-11A compared in both games (2026-12-16, `MISN-11A.md`)** `done` (no change). The first press stops in the
+    Sentry's scene within 300 m in both, the first F-18 pair is placed and attacks, SURFDUDE engages it; the
+    hands-off player dies in both (original about game 88 s, remake 205 s to PUNKA's gun): one run each.
