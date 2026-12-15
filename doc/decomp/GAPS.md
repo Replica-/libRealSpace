@@ -874,4 +874,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     / +227 s). The original's attacker closes about 30 m/s faster and settles at 1.04-1.12 km, tries once more 28 s
     later without launching and fires no more (no hit); the remake's closes about 17 m/s faster, settles at 1.63 km
     and fires a Sidewinder every 30 s (five, one hit, player survives). Next: why the original's second try does not
-    launch at 1 km (seeker choice / quality 0cf6 / lock), and the closing rate at 15 km.
+    launch at 1 km (seeker choice / quality 0cf6 / lock), and the closing rate at 15 km. Lead: the remake's first
+    launch is a SWINDERM and the next four SWINDERJ (mask 0x3 takes whichever type is loaded); if GOG's AI keeps its
+    station on the emptied weapon (station +06, selection 4922:231f only on controls +1D), its second try would find
+    nothing to launch, as seen. Check in a state after the first launch: the SU-27's station slots (+14, 12h each)
+    and current index (+06).

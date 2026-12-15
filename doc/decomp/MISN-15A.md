@@ -25,6 +25,7 @@ remake times below are mission seconds and (+N) the seconds after its first auto
   choice 4922:10fe refused, at about 1 km), none after in 300 s, no hit. Remake: a Sidewinder every 30 s (the TH
   launch gap) at 2.8 / 2.2 / 1.7 / 1.7 / 2.3 km (+227, +257, +287, +315, +343 s); the first hits the fuselage (70)
   and its blast the cockpit (28), the player survives.
+- Lead: the remake fired a SWINDERM first and then SWINDERJs; GOG may keep the station on the emptied type (GAPS 45).
 - Next: whether the original refuses the second launch for the short range (a minimum range in the seeker choice
   or the attack's quality 0cf6 at 1 km) or the lock, and why the remake's attacker closes at half the rate at
   15 km (thrust / drag at altitude, or the pursuit's target + 100 speed rule).
