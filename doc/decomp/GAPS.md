@@ -996,3 +996,6 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 58. **MISN-11A compared in both games (2026-12-16, `MISN-11A.md`)** `done` (no change). The first press stops in the
     Sentry's scene within 300 m in both, the first F-18 pair is placed and attacks, SURFDUDE engages it; the
     hands-off player dies in both (original about game 88 s, remake 205 s to PUNKA's gun): one run each.
+59. **MISN-11B compared in both games (2026-12-16, `MISN-11B.md`)** `done` (no change). Both presses land within
+    700 m in both, SURFDUDE joins at the Muster and holds 1.04 km behind the player, and the area-5 F-18 pair passes
+    and flies off straight at height 2645 and about 95-100 m/s in both without engaging.
