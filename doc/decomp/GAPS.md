@@ -983,3 +983,6 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     in both, the F-18 pair is placed 2.2-2.9 km away and slow, and one F-18 settles 300-500 m behind the player while
     the other trails. Which one closes differs (original the leader, remake the wingman); with it the remake's Billy
     falls into a chain of GOG zoom climbs (1797:020e scores as ported) away from his target and ends 28 km out.
+55. **MISN-10X compared in both games (2026-12-16, `MISN-10X.md`)** `done` (no change). 10B's map with two more
+    pairs; the two presses land as in 10B and only the first F-18 pair is met in both. The remake's player died to a
+    Sidewinder at 90 s, the original's lived past game 234 s: one run each, not chased.
