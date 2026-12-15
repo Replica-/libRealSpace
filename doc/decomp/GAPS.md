@@ -986,3 +986,6 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 55. **MISN-10X compared in both games (2026-12-16, `MISN-10X.md`)** `done` (no change). 10B's map with two more
     pairs; the two presses land as in 10B and only the first F-18 pair is met in both. The remake's player died to a
     Sidewinder at 90 s, the original's lived past game 234 s: one run each, not chased.
+56. **MISN-10C compared in both games (2026-12-16, `MISN-10C.md`)** `done` (no change). The first press stops in
+    the F-15 pair's scene within 2.1 km in both, the pair is placed 3-4 km away and attacks at once, Billy engages, and
+    the hands-off player dies about the same time in both (original game 101 s, remake 116 s, an F-15 Sidewinder).
