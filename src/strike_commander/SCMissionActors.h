@@ -42,6 +42,8 @@ public:
     bool spawned_by_scene{false};
     bool on_nav_map{false};   // bit 4 de +0x39 (opcodes 0xB6 / 0xB7) : trace sur la carte de navigation
     bool taken_off{false};
+    // held on its autopilot line-up during the fly-by (SCStrike::holdAutopilotLineUp): its AI does not think then
+    bool autopilot_held{false};
     bool is_destroyed{false};
     bool prog_executed{false};
     bool area_object{false};

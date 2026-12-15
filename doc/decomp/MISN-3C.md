@@ -140,3 +140,21 @@ the side and nose by `frame_nose_scale` and the up by its square, and gives (236
 Left: the original's Billy keeps falling back from the moment he reaches the slot (4 m/s, rising to 6); the remake's
 holds there for about 20 s and then drifts the same way. The original's keep factor varies from frame to frame
 (0.92-0.99, with the frame time), the remake's is the constant 0.967.
+
+### The start after the second jump, fixed (2026-12-15, GAPS item 17)
+
+Original state `misn3c_pre2` (`fly_save.py 53`, before the second A press); `form_probe.py 9F3E` from the press
+(`out/m3c/probe_jump3.txt`), turned into the leader's frame. Remake: `SC_FORM_LOG=1` with `m3c_form_long.txt`
+(`FORMREL` lines, `m3c_f17c.out`).
+
+| s after the jump | 0 | ~1 | ~2.3 | ~3.5 | ~4.5 |
+|---|---|---|---|---|---|
+| original along / across (m) | -100 / 199 | -125 / 158 | -175 / 92 | -207 / 72 | -236 / 90 |
+| remake before | -109 / 200 | -140 / 213 | -169 / 228 | -193 / 245 | -210 / 262 |
+| remake now | -141 / 173 | -154 / 142 | -199 / 98 | -223 / 89 | -238 / 97 |
+
+The slot is 190 m back and 285 m across in both. Billy's first-frame sideways speed (about 82 m/s against 175 m/s
+forward) says his 4 s nose history points 28 deg left of the new heading: the leader's heading before the press.
+GOG records no history during the fly-by. The remake's wingmen thought through it (204 frames of the line-up
+heading), and the jump's event pass ran their think before moving them, which dropped Billy out of formation and
+refilled the history. Both fixed (`SCStrike::autopilotCompute`, `SCMissionActors::autopilot_held`).

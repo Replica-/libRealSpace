@@ -1177,6 +1177,12 @@ void SCMissionActors::onAIRefresh(const AIRefreshEvent &event) {
     if (!this->is_active || this->is_destroyed || this == this->mission->player) {
         return;
     }
+    // During the autopilot fly-by GOG's flight keeps its line-up and its formation step (1911:17f2) records nothing:
+    // live in MISN-3C, the wingman's leader-nose history after the jump still points along the pre-press heading
+    // (he slides 28 deg inward for the first seconds). Thinking here filled the history with the line-up heading.
+    if (this->autopilot_held) {
+        return;
+    }
     if (this->isGroundVehicle() && this->object->alive) {
         this->groundTick(SCAIBrain::TICK_DURATION);
         return;

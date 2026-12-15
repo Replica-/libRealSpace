@@ -291,7 +291,7 @@ void SCStrike::autopilotLineUp() {
     float azimuth = radToDegree(atan2(start.x - destination.x, start.z - destination.z));
     std::vector<Vector3D> slots = flightSlots(start, azimuth, flight.size(), false);
     const float lineup_speed = 350.0f;
-    this->autopilot_lineup.clear();
+    this->releaseAutopilotLineUp();
     this->autopilot_lineup_azimuth = azimuth;
     Vector3D player_slot = slots[0];
     for (size_t i = 0; i < flight.size(); i++) {
@@ -302,6 +302,7 @@ void SCStrike::autopilotLineUp() {
     for (size_t i = 0; i < flight.size(); i++) {
         if (flight[i] != player_actor && flight[i]->plane != nullptr) {
             this->autopilot_lineup.push_back({flight[i], slots[i] - player_slot});
+            flight[i]->autopilot_held = true;
         }
     }
     for (size_t i = 0; i < flight.size(); i++) {
@@ -336,6 +337,13 @@ void SCStrike::autopilotLineUp() {
 // after A, and only the jump's own line-up (200 / 100 m) moves him. Here the formation AI would steer him back to his
 // PROG slot at once (across the player's path), so each fly-by frame puts the wingmen back at their line-up offset from
 // the player, with the line-up heading and the player's speed.
+void SCStrike::releaseAutopilotLineUp() {
+    for (auto &held : this->autopilot_lineup) {
+        held.first->autopilot_held = false;
+    }
+    this->autopilot_lineup.clear();
+}
+
 void SCStrike::holdAutopilotLineUp() {
     if (this->player_plane == nullptr) {
         return;
@@ -570,6 +578,20 @@ void SCStrike::autopilotCompute() {
     // the second sub_3E469 call, at the end of the jump, sets the aircraft off at 200 m/s (0xC800)
     const float exit_speed = 200.0f;
     this->player_plane->velocity = this->player_plane->forward * exit_speed;
+    // The whole flight moves before any queued event runs: processEvents below also delivers the frame's AI refresh,
+    // and a wingman still at his old place was then 33 km from his slot, so his formation step dropped out and, on
+    // the next tick, refilled its leader-nose history with his own nose. GOG's jump moves the flight at once and the
+    // history carries on (MISN-3C, live after the second jump: its mean stays the leader's short pre-jump nose, so
+    // the wingman sags back and in for the first seconds; GAPS item 17).
+    for (size_t member = 0; member < flight.size(); member++) {
+        SCMissionActors *team = flight[member];
+        if (team != player_actor) {
+            team->plane->x = flight_slots[member].x;
+            team->plane->y = flight_slots[member].y;
+            team->plane->z = flight_slots[member].z;
+            team->plane->position = flight_slots[member];
+        }
+    }
     // the rest of the flight goes to the slots computed above (sub_3E469 at 200 m/s for each)
     for (size_t member = 0; member < flight.size(); member++) {
         SCMissionActors *team = flight[member];
@@ -1627,7 +1649,7 @@ void SCStrike::keyAutopilot() {
 void SCStrike::endAutopilotFlyby() {
     printf("AUTOPILOT fly-by ends after %d frames (view %d)\n", this->autopilot_flyby_frames, (int) this->camera_mode);
     this->autopilot_flyby_frames = -1;
-    this->autopilot_lineup.clear();
+    this->releaseAutopilotLineUp();
     this->autopilotCompute();
     this->autopilot_timeout = -AUTOPILOTE_TIMEOUT + 60 * AUTOPILOTE_SPEED;
     if (this->autopilot_reached) {

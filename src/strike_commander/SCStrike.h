@@ -210,6 +210,7 @@ protected:
     std::vector<std::pair<SCMissionActors *, Vector3D>> autopilot_lineup;
     float autopilot_lineup_azimuth{0};
     void holdAutopilotLineUp();
+    void releaseAutopilotLineUp();
     void endAutopilotFlyby();
     float autopilot_target_azimuth{0};
     // the last autopilot jump got into the nav point's scene without live enemies there (sub_7A054 var_4B)

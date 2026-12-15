@@ -3036,6 +3036,15 @@ bool SCAIBrain::followAllyExec(SCMissionActors *leader) {
         }
     }
     if (formation.active && !result) {
+        if (std::getenv("SC_FORM_LOG") != nullptr) {
+            printf("FORM %s#%d leaves formation (leader state %d, may_hold %d, reaction %d, leader on ground %d, "
+                   "distance to leader %.0f, own (%.0f %.0f) leader (%.0f %.0f))\n",
+                   owner->actor_name.c_str(), owner->actor_id, (int) formation.leader_state, may_hold ? 1 : 0,
+                   (int) reaction_level, leader != nullptr && leader->plane != nullptr && leader->plane->on_ground ? 1 : 0,
+                   leader != nullptr && leader->plane != nullptr ? (leader->plane->position - owner->plane->position).Length() : -1.0f,
+                   owner->plane->position.x, owner->plane->position.z, leader != nullptr && leader->plane != nullptr ? leader->plane->position.x : 0.0f,
+                   leader != nullptr && leader->plane != nullptr ? leader->plane->position.z : 0.0f);
+        }
         formation.history_ready = false;
         owner->pilot->EndGroundOps();
         owner->pilot->CmdKinematic(false, owner->plane->worldVelocity(), owner->plane->forward, owner->pilot->NosePitch());
@@ -3179,6 +3188,16 @@ bool SCAIBrain::formationGuidance(SCMissionActors *leader) {
                lead->worldVelocity().Length(), lead_nose.Length() * lead->frame_nose_scale, mean_nose.Length(),
                motion.Length(), event.velocity.Length(), lead->frame_nose_scale, offset.x, offset.y, offset.z,
                offset_length, (int) owner->profile->radi.spch, mood.enemies_active ? 1 : 0);
+        // the wingman and his slot in the leader's horizontal frame (along the nose, across to the right), as
+        // scripts/dosbox_x/form_probe.py's output gives them for the original
+        Vector3D flat_nose(lead_nose.x, 0.0f, lead_nose.z);
+        flat_nose.Normalize();
+        Vector3D flat_right(-flat_nose.z, 0.0f, flat_nose.x);
+        Vector3D rel = plane->position - lead->position;
+        printf("FORMREL %s#%d wing along %.1f across %.1f | slot along %.1f across %.1f | d lead %.1f | mean nose along %.4f across %.4f\n",
+               owner->actor_name.c_str(), owner->actor_id, rel.DotProduct(&flat_nose), rel.DotProduct(&flat_right),
+               offset.DotProduct(&flat_nose), offset.DotProduct(&flat_right), rel.Length(), mean_nose.DotProduct(&flat_nose),
+               mean_nose.DotProduct(&flat_right));
         if (mood.enemies_active) {
             for (auto actor : owner->mission->actors) {
                 if (actor->team_id == 255 && actor->plane != nullptr && actor->brain != nullptr && actor->is_active &&

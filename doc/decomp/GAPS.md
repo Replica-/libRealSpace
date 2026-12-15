@@ -611,7 +611,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     95 s, 6.5 m/s (original: 1000 m at 20 s, 1530 m at 95 s, 7.1 m/s); he fights the MiG leader (bearing 51) about
     123 s after the jump (original about 110 s). The late start is gone.
 
-17. **MISN-3C compared in both games (2026-12-13, `MISN-3C.md`)** `in progress`. Fixed: the remake's game state
+17. **MISN-3C compared in both games (2026-12-13, `MISN-3C.md`)** `done` (2026-12-15, the start after the jump fixed). Fixed: the remake's game state
     started with no wingman, so `TEAM0` (the briefing's pick) had no pilot when a mission was loaded straight in;
     the original's untouched state casts Billy (read live), and `GameState.wingman` now starts as `BILLY`. The MiG-29s
     come only once flag 3 >= 4 (targets destroyed); both games' runs set it over the target (`setflag 3,4`,
@@ -626,6 +626,20 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     left: the original's Billy starts about 470 m behind after the jump, the remake's on the slot. Sweep
     179 (Billy now flies in MISN-3C, 5BB,
     7A, 7C, 12B, 13A) is the same as 178.
+    **The start after the jump, fixed (2026-12-15):** probed live from state `misn3c_pre2` (`form_probe.py` from the
+    second press, `out/m3c/probe_jump3.txt`), the original's Billy starts on the jump's line-up spot (100 m back,
+    199 m across, as the remake's) and the formation step itself carries him 28 deg inward and back: 72 m across and
+    207 m back within 3.5 s, then out to the slot from behind. His 32-entry leader-nose history (4 s) still points
+    along the heading before the A press: GOG's flight records nothing during the fly-by. The remake's history held
+    the line-up heading, for two reasons: the held wingmen kept thinking through the fly-by (their formation step
+    recorded 204 frames), and the jump's `processEvents` delivered the frame's AI refresh before the wingmen were moved,
+    so Billy, 33 km from his slot, left formation and refilled the history with his own nose. Now the jump moves the
+    whole flight first and a wingman held on the line-up (`SCMissionActors::autopilot_held`) does not think. The
+    remake's Billy goes 173 -> 89 m across and 141 -> 238 m back in 4 s, and from the player 415 m at 20 s (original
+    421, before 356), 455 at 43 s (496), 508 at 60 s (611): the later slip (about 3 m/s against 5-6, original under
+    DOSBox-X at 30 frames a second) is the frame-rate keep factor of the global average. `SC_FORM_LOG` now also prints
+    `FORMREL` (wingman, slot and mean nose in the leader's frame, as `form_probe.py` gives them) and why a wingman
+    leaves formation. Sweep 198 = 197.
 
 18. **The original's game clock runs 5-15% fast (2026-12-13)** `done` (user's choice: the average). Measured live
     (`scripts/dosbox_x/game_clock.py`: per frame, the player's distance moved / speed, and the sum of DS:322F, against
