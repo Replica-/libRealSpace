@@ -979,3 +979,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     the Nav 1 scene within 1.7 km in both, the F-18 pair is placed at 6.3 / 3.8 km, pursues and attacks from 400-900 m
     behind, Billy engages, and in both the two F-18s collide with each other while one evades Billy (original run 1
     game 163 s, remake 169 s). Original run 2 went another way (Billy guns one F-18, the player dies): varies.
+54. **MISN-10B compared in both games (2026-12-16, `MISN-10B.md`)** `done` (no change). Both presses land within 2 km
+    in both, the F-18 pair is placed 2.2-2.9 km away and slow, and one F-18 settles 300-500 m behind the player while
+    the other trails. Which one closes differs (original the leader, remake the wingman); with it the remake's Billy
+    falls into a chain of GOG zoom climbs (1797:020e scores as ported) away from his target and ends 28 km out.
