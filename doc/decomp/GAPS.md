@@ -999,3 +999,6 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 59. **MISN-11B compared in both games (2026-12-16, `MISN-11B.md`)** `done` (no change). Both presses land within
     700 m in both, SURFDUDE joins at the Muster and holds 1.04 km behind the player, and the area-5 F-18 pair passes
     and flies off straight at height 2645 and about 95-100 m/s in both without engaging.
+60. **MISN-11X compared in both games (2026-12-16, `MISN-11X.md`)** `done` (no change). As 11B: both presses land
+    within 4 km, SURFDUDE joins and holds 1.1-1.6 km behind, and the F-18 pair met at 13-14 km flies straight at
+    height 2645 and 95 m/s without engaging.
