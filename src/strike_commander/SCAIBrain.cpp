@@ -3016,6 +3016,13 @@ bool SCAIBrain::followAllyExec(SCMissionActors *leader) {
     bool result = false;
     if (leader != nullptr && leader->plane != nullptr && owner->current_command == OP_SET_OBJ_FOLLOW_ALLY && may_hold &&
         formation.leader_state == 0 && !owner->plane->ejected && !leader->plane->on_ground && reaction_level == REACT_NONE) {
+        // A maneuver left running when the formation starts is dropped: live in MISN-1C the original's Stern flies the
+        // navigate maneuver (15h) after his take-off, then "none" (pilot+0D = 0) once in formation. The remake kept the
+        // wander's 30 s segment on the stack, and after the order changed to DEFEND (the formation's own exit) the
+        // selector (1521:0d8a ticks a running maneuver) flew it south, away from the MiGs, for its remaining time.
+        if (this->behaviorRunning()) {
+            this->abandonBehavior();
+        }
         if (leader->brain != nullptr) {
             SCMissionActors *engage = nullptr;
             formation.leader_state = (uint8_t) this->escortQueryLeader(leader, engage);

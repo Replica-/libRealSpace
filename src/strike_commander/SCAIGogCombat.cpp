@@ -563,12 +563,15 @@ bool SCAIBrain::gogCombat() {
     if (!gogEnabled()) {
         return false;
     }
-    // 1b55:0341 cancels a nav maneuver before it runs 0d8a: the listing's behaviours (navigation, autopilot) give way
-    for (int i = 0; i < 4 && !behaviors.empty(); i++) {
-        this->abandonBehavior();
-    }
-    if (owner->pilot->autopilotActive()) {
-        owner->pilot->disengageAutopilot();
+    // 1521:0d92: a running maneuver (pilot+0D, any type: the navigate 15h of the wander or of an order included) is
+    // ticked and the selector returns 1. Only the engage reaction (1b55:0341) cancels a nav maneuver before it calls
+    // 0d8a (gogEngageReaction does). Cancelling it here on every call left a plane with no air target and no order
+    // (MISN-1B's Stern after his bombs, goals 5 2 4 3) restarting the wander's segment each think with nothing
+    // steering: it dived through the ground, where the original's Stern flies the navigate maneuver level.
+    if (this->behaviorRunning()) {
+        this->decide("%s en cours", this->behaviorLabel().c_str());
+        this->tickBehavior();
+        return true;
     }
     if (gog.type >= 0) {
         if (this->gogTick()) {

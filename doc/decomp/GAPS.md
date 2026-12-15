@@ -929,3 +929,19 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     the pass is mass-sensitive in the remake. Next: the original's attacker right after the pass (bearing, pitch,
     the maneuver chosen: maneuver_watch.py from state `misn15a_pre` is too late, save one at the jump), against the
     remake's candidate scores at bearing 74-96.
+47. **MISN-1B compared in both games (2026-12-15, `MISN-1B.md`): Stern froze and flew into the ground after his
+    bombs** `done` (fixed, sweep 200). The flight, the autopilot landings, Stern's bomb passes (flag 2 = 2 in the
+    original) and, with the player held at nav 2, the Mirage pair's spawn and approach (pass at game 73 s against
+    75-79 s) agree. After his last bomb the remake's Stern (order done, goals 5 2 4 3) held heading 94.9 at throttle
+    30 and descended through the ground to -12 km: `gogCombat` cancelled every behaviour and the autopilot on each
+    call before finding no air target, then the wander restarted its segment, so nothing steered. GOG's 1521:0d92
+    ticks a running maneuver (pilot+0D, the navigate 15h included) and returns 1; only the engage reaction
+    (1b55:0341) cancels a nav maneuver first. The original's Stern flies `15h navigate` level at 5675 m. Now the
+    selector ticks a running behaviour; Stern flies level wander legs at 4.9-5.8 km.
+48. **MISN-1C's MiG fight compared in both games (2026-12-15, `MISN-1C.md`): Stern flew a stale wander segment away
+    from the fight** `done` (fixed, sweep 200). Both MiGs pursue the player, one sits on its tail from game 210-230 s
+    without killing it, Stern pursues a MiG throughout; the player's track agrees to 0.5 km. With item 47 the remake's
+    Stern flew the 30 s wander segment he started after take-off once his order changed FOLLOW -> DEFEND (the
+    formation never cleared it), south away from the MiGs, then could not catch the faster player. The original's
+    Stern shows maneuver "none" (pilot+0D = 0) in formation; `followAllyExec` now drops a running behaviour when it
+    flies the formation.
