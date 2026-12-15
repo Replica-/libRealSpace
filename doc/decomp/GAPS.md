@@ -962,3 +962,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     off in both); the original's second hits and the next kills the player, the remake's three miss (692, 136, 34 m)
     and the hands-off player lives. One run each: not chased. Open question kept in the doc: the remake's AI rounds
     pass 1-6 m right (aim from the centre, round from the gun's HPTS).
+51. **MISN-8X compared in both games (2026-12-15, `MISN-8X.md`)** `done` (no change). The first press stops at the
+    nav point's scene within 140 m in both, the F-16R pair appears 7.8 km away and closes at the same rate, the
+    leader attacks from 1-2 km, and the SA-2 site at (-64400, 56100) kills the hands-off player with one missile
+    (original run 1; run 2 survived past that point, SA-2 hits vary). 6X and 8X are now both compared: every
+    campaign mission reachable by the gameflow has been flown in both games.
