@@ -2113,7 +2113,12 @@ void SCMission::placeRelativeToPlayer(SCMissionActors *actor) {
             actor->plane->velocity = Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
         }
         if (actor->pilot != nullptr) {
-            actor->pilot->target_azimut = actor->plane->yaw / 10.0f;
+            // the pilot's hold targets are the new state (GOG's tick 13fc:002b sets every target to the current one):
+            // its fallback steering runs once before the brain's first think and reads target_azimut as a heading in
+            // tenths (3600 - yaw) and target_climb as an altitude; yaw / 10 and the load-time 0 had MISN-13A's MiGs
+            // roll left toward a 59 deg dive on their first tick, where GOG's roll right toward the player
+            actor->pilot->target_azimut = norm3600(3600.0f - actor->plane->yaw);
+            actor->pilot->target_climb = (int) position.y;
         }
     }
 }

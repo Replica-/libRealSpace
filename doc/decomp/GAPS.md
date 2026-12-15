@@ -838,7 +838,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     arrive at take-off and the fight starts at once (TWPGOONR attacks Billy from behind with missiles; a SWINDERM
     hits the player at 75 s). In the first run the engage reaction fires on TWPGOONA closing behind Billy inside
     1400-1500 m (bearing 0, heading difference 0), by the same rule as the original's.
-43. **MISN-13A: the MiG-29 pair closes up after the jump and collides (2026-12-15, `MISN-13A.md`)** `todo`. Both
+43. **MISN-13A: the MiG-29 pair closes up after the jump and collides (2026-12-15, `MISN-13A.md`)** `done`
+    (fixed). **Fix:** `placeRelativeToPlayer` sets the pilot's hold targets to the placed state (`target_azimut` =
+    3600 - yaw, the heading in tenths its fallback steering reads; `target_climb` = the placed altitude). That
+    fallback runs once before the brain's first think; with yaw / 10 and the load-time altitude it aimed 59 deg down
+    and 76 deg left (the stray first tick below), so the MiGs rolled left into a dive. Now the first tick is the
+    pursuit's (pitch target -18, rolling right, bank 0, 1, 3, 6, 10, 14 ... per tick as GOG's 0, 2, 4, 7, 11, 16 ...,
+    overshoot to -139 as GOG's -123), the pair opens to 340 m in the dive and stays 70-100 m apart through the attacks
+    (original 60-110 m), no collision; Billy kills AMMIG29 later (`m13a_b.out`). Sweep 196. Both
     games jump at the first autopilot press and place the pair 3 km behind and 1 km above the player (offsets 0 / 50 m
     across, 3000 / 3100 m back); both close to about 1 km and attack from 1.2-1.4 km. Pilot levels agree (MIG28EEE =
     AMMIG29A#6 level 2, roll stick 16; MIG2CF78 = AMMIG29#5 level 1). The original's pair keeps 78 m along-track at
@@ -856,3 +863,8 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     original's holds -1 to -3 for about 3 s at banks 123-180. Next: the original's lift at zero stick when banked
     (force sum 5401:0712 lift, not logged yet), the MiG-29's incidence / lift slope against GOG's, and the -59 / -76
     first-tick targets (the remake rolls left, GOG right).
+44. **MISN-14A compared in both games (2026-12-15, `MISN-14A.md`)** `done` (no change). The jump brings the F-15
+    pair behind the player and its friendly MiG-29 wingman; in both games the F-15s fire Sidewinders from behind and
+    one hit can kill the player (original: an instant cockpit kill 33 s after state `misn14a_60`, or a survived first
+    hit and a kill by the second launch; remake: fuselage + blast on the cockpit at 104 s, 159 s with the keys 43 s
+    late); the wingman engages them by the engage reaction in both.

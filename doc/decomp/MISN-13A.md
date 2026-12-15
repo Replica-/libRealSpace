@@ -1,4 +1,4 @@
-# MISN-13A: the remake against GOG's original (2026-12-15, differs: the MiG pair's spacing, GAPS item 43)
+# MISN-13A: the remake against GOG's original (2026-12-15, MiG pair spacing fixed, GAPS item 43)
 
 Same keys as `MISN-8B.md`. Original: `M3C_EARLY=1 m3c_watch.py 230 3 out/m13a/orig1.txt` from the start (game time
 counted from the first autopilot press); `fight_log.py 40 90 out/m13a/fight1.txt`; states `misn13a_jump0`
@@ -33,3 +33,16 @@ counted from the first autopilot press); `fight_log.py 40 90 out/m13a/fight1.txt
 - The original's MIG28EEE goes "none" from 70 s, sinks 2 km and is gone at 89 s while MIG2CF78 fights on: not a
   mid-air collision (GOG's kills both), probably Billy's fire (his target was MIG2CF78 just ahead of it). Not
   checked: `fight1.txt`, another run, logged no hit or kill from 40 to 130 s.
+
+## Fixed (GAPS item 43)
+
+- The stray first tick (pitch target -59, bank -140, turn -76) was the pilot's own fallback steering
+  (`SCPilot` with no guidance set), which runs once before the brain's first think after the jump. It aims at
+  `target_climb` (still the load-time altitude) and at `target_azimut` read as a heading in tenths, where PLACE had
+  stored yaw / 10. Debug prints on the steering entry points showed no brain command on that tick.
+- `placeRelativeToPlayer` now sets both to the placed state (GOG's tick 13fc:002b sets every target to the current
+  state). After the fix (`m13a_fix.out`, `m13a_b.out`): pitch target -18 from the first tick, rolling right as GOG's
+  (bank 0, 1, 3, 6, 10, 14 ... per tick against 0, 2, 4, 7, 11, 16 ...), overshoot to -139 (GOG -123); the pair opens
+  to 340 m in the dive, then holds 70-100 m through the attacks (original 60-110 m) and splits; no collision.
+- Left as noise: how wide the level-2 MiG's bank hunting gets afterwards (both games hunt; per tick the roll ramp,
+  the 270 deg/s limit, the 3-step pull pulses of alpha command 30 and the small neutral command agree, `alpha0.txt`).
