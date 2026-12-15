@@ -967,5 +967,15 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 51. **MISN-8X compared in both games (2026-12-15, `MISN-8X.md`)** `done` (no change). The first press stops at the
     nav point's scene within 140 m in both, the F-16R pair appears 7.8 km away and closes at the same rate, the
     leader attacks from 1-2 km, and the SA-2 site at (-64400, 56100) kills the hands-off player with one missile
-    (original run 1; run 2 survived past that point, SA-2 hits vary). 6X and 8X are now both compared: every
-    campaign mission reachable by the gameflow has been flown in both games.
+    (original run 1; run 2 survived past that point, SA-2 hits vary). 6X and 8X are now both compared. (The claim
+    made here that every reachable campaign mission had then been compared was wrong: see item 52.)
+52. **MISN-10A to 11X were never compared (2026-12-16)** `in progress`. GAMEFLOW.IFF does fly them: nodes 32-38
+    run MLST 28-34 (MISN-10A, 10B, 10C, 10D, 11A, 11B, 11C; opcode 12 in `campaign_check --dump-node N`), with
+    MISN-10X and 11X as the alternates at nodes 33 and 37 (MLST 45 / 46). They were dropped from the sweep's list
+    and from the mission-by-mission comparison on the wrong belief that the campaign skipped them. Sweep 142 still
+    ran them (all WON in strike mode). MLST 42 names a MISN-3X that has no file on the disc and no node flies it.
+    Each mission gets its own item below, in campaign order.
+53. **MISN-10A compared in both games (2026-12-16, `MISN-10A.md`)** `done` (no change). The first press stops in
+    the Nav 1 scene within 1.7 km in both, the F-18 pair is placed at 6.3 / 3.8 km, pursues and attacks from 400-900 m
+    behind, Billy engages, and in both the two F-18s collide with each other while one evades Billy (original run 1
+    game 163 s, remake 169 s). Original run 2 went another way (Billy guns one F-18, the player dies): varies.
