@@ -869,7 +869,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     hit and a kill by the second launch; remake: fuselage + blast on the cockpit at 104 s, 159 s with the keys 43 s
     late); the wingman engages them by the engage reaction in both.
 45. **MISN-15A: the trailing SU-27 settles 1.6 km behind and launches every 30 s (2026-12-15, `MISN-15A.md`)**
-    `todo`. Both games bring the SU-27 pair close after the jumps; one opens to 18-19 km and comes back, the other
+    `done` (loadout ported; the attack itself moves to item 46). The original's second "try" in `fight1.txt` was a
+    launch (AX = the target; the launch breakpoint at 167c:0c0d only catches jumps, as in MISN-6A), so it fired two.
+    Read live (`stores_dump.py`, state `misn15a_pre`): each SU-27 has five stores, 30MM 900 and one SWINDERM,
+    SWINDERJ, SWINDERJ, SWINDERM (one each); the remake gave it two 9Js on each middle hardpoint (six Sidewinders, so
+    five launches fit). GOG's loader 4be1:0f93 -> 1445 spreads each WEAP entry over the stores from both ends in pairs
+    (an odd count loses one) and 4be1:0bed caps a store by its hardpoint type: one AIM-9 on types 1, 2 and 4. Ported
+    as `SCPlane::InitLoadout`; F-16, F-15, Mirage, A-10 loads unchanged. The lead (GOG stuck on the emptied station)
+    is wrong: 4922:28c4 prefers a loaded 9M (type bit 1) and falls back to the 9J (bit 2). Sweep 197 = 196. The
+    lighter SU-27 (store weight is in the mass in both) no longer turns back after the head-on pass in the remake's
+    MISN-15A runs: item 46. Original's description kept below. Both games bring the SU-27 pair close after the jumps; one opens to 18-19 km and comes back, the other
     attacks the climbing player from behind and holds its speed; the first Sidewinder comes at the same moment (+223
     / +227 s). The original's attacker closes about 30 m/s faster and settles at 1.04-1.12 km, tries once more 28 s
     later without launching and fires no more (no hit); the remake's closes about 17 m/s faster, settles at 1.63 km
@@ -879,3 +888,12 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     station on the emptied weapon (station +06, selection 4922:231f only on controls +1D), its second try would find
     nothing to launch, as seen. Check in a state after the first launch: the SU-27's station slots (+14, 12h each)
     and current index (+06).
+46. **MISN-15A: with GOG's loadout the SU-27 attacker never turns back after the head-on pass (2026-12-15,
+    `MISN-15A.md`)** `todo`. Both games agree one SU-27 attacks the climbing player from behind (the original fires
+    two Sidewinders 28 s apart). With item 45's loadout (two Sidewinders fewer, so lighter) the remake's JACKALA#4
+    flies on past 90 deg bearing after the pass (zoom-climb candidates 4:x, weapon 0) and settles 11-20 km back: no
+    attack in 5 of 5 autotests (`m15a.txt` and key-timing variants: last autopilot 4170 / 4260, second 3330, pull
+    140); the old loadout attacked in 3 of 5. The first 20 s after the jump agree to 1-2 m, so the turn-back after
+    the pass is mass-sensitive in the remake. Next: the original's attacker right after the pass (bearing, pitch,
+    the maneuver chosen: maneuver_watch.py from state `misn15a_pre` is too late, save one at the jump), against the
+    remake's candidate scores at bearing 74-96.

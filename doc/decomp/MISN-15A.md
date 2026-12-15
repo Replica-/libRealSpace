@@ -29,3 +29,18 @@ remake times below are mission seconds and (+N) the seconds after its first auto
 - Next: whether the original refuses the second launch for the short range (a minimum range in the seeker choice
   or the attack's quality 0cf6 at 1 km) or the lock, and why the remake's attacker closes at half the rate at
   15 km (thrust / drag at altitude, or the pursuit's target + 100 speed rule).
+
+## GAPS 45: the SU-27's loadout (2026-12-15)
+
+- The original fired **two** Sidewinders, not one: `fight1.txt`'s second "try" returned the player (A824), which is
+  a launch (the launch breakpoint at 167c:0c0d is reached only by a jump, see `MISN-6A.md`).
+- Read live with `scripts/dosbox_x/stores_dump.py 98F4 9AB4` in state `misn15a_pre` (fly_save.py 225 s): stations
+  30MM (0800), SWINDERM (type bit 0001, seeker 2), SWINDERJ (0002, seeker 1); stores 30MM 900, then one SWINDERM,
+  SWINDERJ, SWINDERJ, SWINDERM. SU 9AB4 had already used one 9J at that point.
+- The remake loaded SWINDERJ x2 on each middle hardpoint (six Sidewinders in all) and fired five. GOG's loader
+  (4be1:0f93 -> 4be1:1445 / 0bed) is ported in `SCPlane::InitLoadout`: one AIM-9 per hardpoint of type 1, 2 or 4.
+- GOG's station choice 4922:28c4 with mask 3 takes a loaded 9M first (287e), then the 9J; its launch 4f54:037d for
+  the 9J's seeker 1 refuses only when the two velocities point more than 90 deg apart (611e:01d4 is a dot
+  product, not a distance): no minimum range.
+- With the lighter SU-27 the remake's attacker no longer comes back after the head-on pass in any of 5 autotest
+  variants (old loadout: 3 of 5 attacked): GAPS 46.

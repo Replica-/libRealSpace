@@ -1827,97 +1827,97 @@ void SCPlane::InitLoadout() {
     // Tornado... in their own files, M21LOADA, TU20LOAD); before, every aircraft had 30 of each
     this->chaffs = this->object->entity->decoy_chaff;
     this->flares = this->object->entity->decoy_flare;
-    std::unordered_map<int, std::vector<int>> weap_map = {
-        {ID_20MM, {0}},
-        {ID_AIM9J, {4, 1, 2}},
-        {ID_AIM9M, {4, 1, 2}},
-        {ID_AGM65D, {2,3}},
-        {ID_LAU3, {2,3}},
-        {ID_MK20, {2,3}},
-        {ID_MK82, {2,3}},
-        {ID_DURANDAL, {2,3}},
-        {ID_GBU15, {2,3}},
-        {ID_AIM120, {1,2}},
-    };
-    std::unordered_map<int, std::unordered_map<int, int>> max_load_out = {
-        {ID_20MM, {{0, 1000}}},
-        {ID_AIM9J, {{4, 1}, {1, 1}, {2, 2}}},
-        {ID_AIM9M, {{4, 1}, {1, 1}, {2, 2}}},
-        {ID_AGM65D, {{2, 3}, {3, 3}}},
-        {ID_LAU3, {{2, 3}, {3, 2}}},
-        {ID_MK20, {{2, 3}, {3, 3}}},
-        {ID_MK82, {{2, 6}, {3, 6}}},
-        {ID_DURANDAL, {{2, 3}, {3, 3}}},
-        {ID_GBU15, {{2, 1}, {3, 1}}},
-        {ID_AIM120, {{1, 1}, {2, 2}}}
-    };
-    for (auto loadout: this->object->entity->weaps) {
-        if (loadout->nb_weap == 0) {
-            continue;
+    // GOG 4be1:0f93 (the WEAP form: one station per entry, in the file's order) -> 4be1:1445: each station's count
+    // is spread over the stores (one per HPTS record, 4be1:123e) from both ends of the list at once: when the front
+    // and back stores are different stores of the same hardpoint type, an odd count loses one and each side is
+    // offered half; otherwise the front store is offered all of it. A store takes one weapon type only, up to the
+    // capacity of its hardpoint type (4be1:0bed); what does not fit is not loaded. MISN-15A's Su-27 (30MM 900,
+    // SWINDERM 2, SWINDERJ 4) gets M, J, J, M, one each (read live, GAPS item 45); the old symmetric fill gave its
+    // type-2 hardpoints two Sidewinders each.
+    const auto &hpts = this->object->entity->hpts;
+    const int stores = (int) hpts.size();
+    std::vector<uint16_t> store_bit(stores, 0);
+    std::vector<int> store_count(stores, 0);
+    // 4be1:0bed's capacity by hardpoint type (store +15h) and weapon bit (+4Bh): the gun takes everything on type 0
+    auto capacity = [](int hpt_type, uint16_t bit, int offered) {
+        switch (hpt_type) {
+        case 0:
+            return bit == 0x800 ? offered : 0;
+        case 1:
+            return (bit == 0x1 || bit == 0x2 || bit == 0x100) ? 1 : 0;
+        case 2:
+            switch (bit) {
+            case 0x1: case 0x2: case 0x80: return 1;
+            case 0x8: case 0x100: return 2;
+            case 0x4: case 0x40: return 3;
+            case 0x10: case 0x20: return 6;
+            default: return 0;
+            }
+        case 3:
+            switch (bit) {
+            case 0x80: return 1;
+            case 0x8: return 2;
+            case 0x4: case 0x40: return 3;
+            case 0x10: case 0x20: return 6;
+            default: return 0;
+            }
+        case 4:
+            return (bit == 0x1 || bit == 0x2) ? 1 : 0;
+        default:
+            return 0;
         }
-        if (loadout->objct->wdat == nullptr) {
-            continue;
+    };
+    // 4be1:0bed: put up to 'offered' on the store, return how many it took
+    auto place = [&](int store, RSEntity::WEAPS *loadout, uint16_t bit, int offered) {
+        if (store_bit[store] != 0 && store_bit[store] != bit) {
+            return 0;
         }
-        int nbweap = loadout->nb_weap;
-        while (nbweap > 0) {
-            // affectation des armes sur les différents points durs
-            int hpt_id = -1;
-            for (int i=0; i < this->object->entity->hpts.size() && hpt_id == -1; i++) {
-                for (auto hpt_type: weap_map[loadout->objct->wdat->weapon_id]) {
-                    if (this->object->entity->hpts[i]->id == hpt_type && this->weaps_load[i] == nullptr) {
-                        hpt_id = i;
-                        break;
-                    }
-                }
-            }
-            if (hpt_id == -1) {
-                nbweap = 0;
-                continue;
-            }
-            SCWeaponLoadoutHardPoint *weap = new SCWeaponLoadoutHardPoint();
-            weap = new SCWeaponLoadoutHardPoint();
-            weap->objct = loadout->objct;
-            weap->nb_weap = loadout->nb_weap;
-            weap->hpts_type = this->object->entity->hpts[hpt_id]->id;
-            weap->name = loadout->name;
-            weap->position = {
-                (float) this->object->entity->hpts[hpt_id]->x,
-                (float) this->object->entity->hpts[hpt_id]->y,
-                (float) this->object->entity->hpts[hpt_id]->z
-            };
-            weap->hud_pos = {0, 0};
-            this->weaps_load[hpt_id] = weap;
-            // affectation symétrique
-            if (hpt_id == 0) {
-                nbweap -= weap->nb_weap;
-                continue;
-            }
-            // set the max loadout for this weapon and hard point type
-            int maxloadout = max_load_out[loadout->objct->wdat->weapon_id][weap->hpts_type];
-            weap->nb_weap = nbweap / 2;
-            if (weap->nb_weap > maxloadout) {
-                weap->nb_weap = maxloadout;
-            }
-            
-            nbweap -= weap->nb_weap;
-            int per_side = weap->nb_weap;
-            int second_hpt_id = (int)this->object->entity->hpts.size()-hpt_id;
-            if (second_hpt_id != hpt_id && second_hpt_id < this->weaps_load.size()) {
+        int cap = capacity(hpts[store]->id, bit, offered);
+        int taken;
+        if (offered + store_count[store] <= cap) {
+            store_count[store] += offered;
+            taken = offered;
+        } else {
+            taken = cap - store_count[store];
+            store_count[store] = cap;
+        }
+        if (taken > 0) {
+            store_bit[store] = bit;
+            SCWeaponLoadoutHardPoint *weap = this->weaps_load[store];
+            if (weap == nullptr) {
                 weap = new SCWeaponLoadoutHardPoint();
                 weap->objct = loadout->objct;
-                weap->nb_weap = per_side;
-                weap->hpts_type = this->object->entity->hpts[second_hpt_id]->id;
+                weap->hpts_type = hpts[store]->id;
                 weap->name = loadout->name;
-                weap->position = {
-                    (float) this->object->entity->hpts[second_hpt_id]->x,
-                    (float) this->object->entity->hpts[second_hpt_id]->y,
-                    (float) this->object->entity->hpts[second_hpt_id]->z
-                };
+                weap->position = {(float) hpts[store]->x, (float) hpts[store]->y, (float) hpts[store]->z};
                 weap->hud_pos = {0, 0};
-                this->weaps_load[second_hpt_id] = weap;
-                nbweap -= weap->nb_weap;
+                this->weaps_load[store] = weap;
             }
-            // fin affectation symétrique
+            weap->nb_weap = store_count[store];
+        }
+        return taken;
+    };
+    for (auto loadout: this->object->entity->weaps) {
+        if (loadout->nb_weap <= 0 || loadout->objct == nullptr || loadout->objct->wdat == nullptr) {
+            continue;
+        }
+        int weapon_id = loadout->objct->wdat->weapon_id;
+        if (weapon_id < 1 || weapon_id > 16) {
+            continue;
+        }
+        uint16_t bit = (uint16_t) (1 << (weapon_id - 1));
+        int left = loadout->nb_weap;
+        int front = 0;
+        int back = stores - 1;
+        while (left > 0 && front <= back) {
+            if (front != back && hpts[front]->id == hpts[back]->id) {
+                left -= left & 1;
+                int half = left >> 1;
+                left -= place(front++, loadout, bit, half);
+                left -= place(back--, loadout, bit, half);
+            } else {
+                left -= place(front++, loadout, bit, left);
+            }
         }
     }
 }
