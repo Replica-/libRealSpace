@@ -1002,3 +1002,6 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 60. **MISN-11X compared in both games (2026-12-16, `MISN-11X.md`)** `done` (no change). As 11B: both presses land
     within 4 km, SURFDUDE joins and holds 1.1-1.6 km behind, and the F-18 pair met at 13-14 km flies straight at
     height 2645 and 95 m/s without engaging.
+61. **MISN-11C compared in both games (2026-12-16, `MISN-11C.md`)** `done` (no change). The first press stops in the
+    carrier's scene within 260 m in both; the deck F-18 pair climbs out 23-26 km away, closes to 3.8-4.0 km at
+    91-105 s and falls back to 15-17 km in both.
