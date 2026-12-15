@@ -1007,3 +1007,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 61. **MISN-11C compared in both games (2026-12-16, `MISN-11C.md`)** `done` (no change). The first press stops in the
     carrier's scene within 260 m in both; the deck F-18 pair climbs out 23-26 km away, closes to 3.8-4.0 km at
     91-105 s and falls back to 15-17 km in both.
+62. **Tactical Operations MISN-A1 compared in both games (2026-12-16, `MISN-A1.md`)** `done` (no change). The original
+    runs TO missions through STRIKE.EXE once the game copy's SC.CFG holds SCTO1.CFG (STRIKE.EXE always opens sc.cfg;
+    `start.py` does it). Both presses land within 2 km, the NAV 2 Mirage pair closes to 1.1 km and falls back to
+    12-17 km in both, and the hands-off F-22B reaches the same 478-482 m/s at 10 km by 245 s.

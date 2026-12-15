@@ -72,11 +72,12 @@ def copy_game(mission):
     path = os.path.join(GAME, "SCCD.EXE")
     data = bytearray(open(path, "rb").read())
     old = b"\x14Fugitive    sc.cfg \r"
-    # Tactical Operations missions (MISN-A1 .. MISN-G3: a letter after the dash) run the same STRIKE.EXE with
-    # SCTO1.CFG, which loads tobigtre.tre / tovoclst.tre instead of bigtre.tre / voclist.tre
-    cfg = "scto1.cfg" if len(mission) > 5 and mission[5].isalpha() else "sc.cfg"
-    cfg = os.environ.get("SC_CFG", cfg)  # override, e.g. to test scto1.cfg with a base-game mission
-    new = b"\x14" + (cfg + " " + mission).ljust(19)[:19].encode("ascii") + b"\r"
+    # Tactical Operations missions (MISN-A1 .. MISN-G3: a letter after the dash) need SCTO1.CFG's archives
+    # (tobigtre.tre / tovoclst.tre instead of bigtre.tre / voclist.tre). STRIKE.EXE always opens sc.cfg, whatever
+    # its command line says (DOSBox-X's file log, 2026-12-16), so the copy's SC.CFG gets SCTO1.CFG's content.
+    if len(mission) > 5 and mission[5].isalpha():
+        shutil.copy2(os.path.join(GAME_DIR, "SCTO1.CFG"), os.path.join(GAME, "SC.CFG"))
+    new = b"\x14" + ("sc.cfg " + mission).ljust(19)[:19].encode("ascii") + b"\r"
     at = data.find(old)
     assert at >= 0, "STRIKE command tail not found in the loader copy"
     data[at:at + len(old)] = new
@@ -122,6 +123,7 @@ mididevice = none
 joysticktype = none
 [log]
 logfile = {log}
+{logextra}
 [capture]
 captures = {captures}
 [autoexec]
@@ -151,7 +153,9 @@ def main():
         if captures:
             os.makedirs(captures, exist_ok=True)
         f.write(CONF.format(port=PORT, log=log, game=GAME, cd=os.path.join(GAME_DIR, "SC.dat"), cycles=CYCLES, core=CORE,
-                            captures=captures or os.path.join(WORK, "capture"), run=run))
+                            captures=captures or os.path.join(WORK, "capture"), run=run,
+                            # SC_DOSLOG=1: DOSBox-X logs file opens, program starts / exits and int 21h calls
+                            logextra="files = true\nexec = true\nint21 = true" if os.environ.get("SC_DOSLOG") else ""))
     # Headless (no game window, no sound, the debugger's console hidden) by the shared launcher, see
     # dosdbg/launch.py. DBX_VISIBLE=1 shows them. DOSBox-X runs in WORK, so MEMDUMPBIN files and the link's own
     # log (control.log) land there.
