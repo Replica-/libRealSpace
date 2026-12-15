@@ -969,7 +969,9 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     leader attacks from 1-2 km, and the SA-2 site at (-64400, 56100) kills the hands-off player with one missile
     (original run 1; run 2 survived past that point, SA-2 hits vary). 6X and 8X are now both compared. (The claim
     made here that every reachable campaign mission had then been compared was wrong: see item 52.)
-52. **MISN-10A to 11X were never compared (2026-12-16)** `in progress`. GAMEFLOW.IFF does fly them: nodes 32-38
+52. **MISN-10A to 11X were never compared (2026-12-16)** `done` (items 53-61, no code change; all nine added to
+    `run_missions.ps1 -Full`, now 36 missions; sweep `mission_logs202_10xa/b`, `out/sweeps/r202_10x.txt`: all nine
+    WON, pay as sweep 142 but MISN-11C 3000k against 3200-3300k). GAMEFLOW.IFF does fly them: nodes 32-38
     run MLST 28-34 (MISN-10A, 10B, 10C, 10D, 11A, 11B, 11C; opcode 12 in `campaign_check --dump-node N`), with
     MISN-10X and 11X as the alternates at nodes 33 and 37 (MLST 45 / 46). They were dropped from the sweep's list
     and from the mission-by-mission comparison on the wrong belief that the campaign skipped them. Sweep 142 still
