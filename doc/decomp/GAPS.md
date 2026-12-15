@@ -989,3 +989,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
 56. **MISN-10C compared in both games (2026-12-16, `MISN-10C.md`)** `done` (no change). The first press stops in
     the F-15 pair's scene within 2.1 km in both, the pair is placed 3-4 km away and attacks at once, Billy engages, and
     the hands-off player dies about the same time in both (original game 101 s, remake 116 s, an F-15 Sidewinder).
+57. **MISN-10D compared in both games (2026-12-16, `MISN-10D.md`)** `done` (no change). The first press stops in the
+    intercept scene within 2.6 km in both; only the first escort F-15 pair is placed (~7 km, slow at first) and the
+    747 is never met; both pairs close in a long tail chase. The remake's player died to a Sidewinder at 363 s, the
+    original's flew on to game 285 s with the pair 300 m behind: one run each.
