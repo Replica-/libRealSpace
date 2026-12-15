@@ -933,7 +933,9 @@ bool SCPilot::gogSteer(Vector3D direction, const Vector3D &reference) {
         // debug: SC_CTLLOG=NAME prints the controller's inputs and outputs every tick, as scripts/dosbox_x/ctl_log.py
         // reads GOG's (13fc:0323: 4E87-4E8F)
         static const char *ctl_log = std::getenv("SC_CTLLOG");
-        if (ctl_log != nullptr && this->actor != nullptr && this->actor->actor_name == ctl_log) {
+        if (ctl_log != nullptr && this->actor != nullptr &&
+            (this->actor->actor_name == ctl_log ||
+             this->actor->actor_name + "#" + std::to_string(this->actor->actor_id) == ctl_log)) {
             printf("CTL %s pitch %d -> %d bank %d -> %d turn %d | states angle %d bank %d pitch %d | stick roll %.0f "
                    "pitch %.0f roll_rate %.1f true_bank %.1f\n",
                    ctl_log, pitch, pitch_target, bank, bank_target, angle, this->gog_angle_state, this->gog_bank_state,

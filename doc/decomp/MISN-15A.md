@@ -44,3 +44,22 @@ remake times below are mission seconds and (+N) the seconds after its first auto
   product, not a distance): no minimum range.
 - With the lighter SU-27 the remake's attacker no longer comes back after the head-on pass in any of 5 autotest
   variants (old loadout: 3 of 5 attacked): GAPS 46.
+
+## GAPS 46: the attacker's turn-back after the head-on pass (2026-12-15, no change)
+
+- Original state `misn15a_jump` (`fly_save.py 92`, 7 s after the last autopilot press). Logs in `out/m15a`:
+  `ctl_jump.txt` (`ctl_state.py`, 60 s), `geo_jump.txt` (`pursuit_geo.py`), `force_jump.txt` (`force_all.py`),
+  `lift_jump.txt` (`lift_terms.py`: 5401:02e8, alpha_eff, q, +66h, +7Eh, lift), `fps_jump.txt` (29.9 frames/s,
+  322F = 10/256). Remake: `m15a_c.out` (`SC_CTLLOG=JACKALA#4 SC_FORCELOG=JACKALA#4`), `m15a_fr*.out`
+  (`SC_GOG_FRAME`).
+- Agrees: geometry at the state (3708 m / 14 / -76 against 3467 / 14 / -73), controller states and targets, roll
+  steps (7.8 deg/s a step, 235 max), side force under full rudder (-238 / -241 kN), lift gain 7.0, mass, pitch rate.
+- The fork: the pitch error reaches -16 (roll-in toward bank 180) while the turn angle is under 31. The original's
+  turn angle passed 31 at bank -30, so it held -70 / -140 and came round within 15 s (turn angle never past 50). The
+  remake's nose rose faster (alpha 4.77 against 4.20, lift 490 against 428 kN), it rolled in at turn -17, reached
+  226 deg/s before the bank target flipped and overshot into a 20 s roll limit cycle, then never caught the climbing
+  player.
+- The alpha bias follows the frame length of GOG's integer attitude rotation: at the original's 0.0391 s the remake
+  holds 4.34 against command 4.42 (original 4.26 / 4.41); at the default 0.0444 s, 4.85 / 4.58.
+- Attacks in 4 of 8 rotation frame lengths (0.0366, 0.0391, 0.0440, 0.0444 attack; 0.04436, 0.0442, 0.0446, 0.0448
+  do not). The original attacked in its three runs, all at DOSBox-X's 30 frames a second.

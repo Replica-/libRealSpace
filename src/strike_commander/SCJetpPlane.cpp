@@ -318,12 +318,13 @@ void SCJetpPlane::updateForces() {
         (this->pilot->actor_name == force_log ||
          this->pilot->actor_name + "#" + std::to_string(this->pilot->actor_id) == force_log)) {
         printf("FORCE %s#%d notch %.1f q %.0f alpha %.2f eff %.2f | thrust %.1f lift %.1f drag %.1f Cd %.3f | speed %.1f "
-               "alt %.0f mass %.0f | elev %.2f cmd %.2f roll %.1f rate %.1f max %.1f\n",
+               "alt %.0f mass %.0f | elev %.2f cmd %.2f roll %.1f rate %.1f max %.1f | beta %.2f side %.1f rudder %d yaw_rate %.1f pitch_rate %.2f\n",
                this->pilot->actor_name.c_str(), this->pilot->actor_id, this->thrust / 10.0f, this->dynamic_pressure,
                this->alpha_deg, this->alpha_eff_deg, this->thrust_force / 1000.0f, this->lift_force / 1000.0f,
                this->drag_force / 1000.0f, this->Cd, sqrtf(this->vx * this->vx + this->vy * this->vy + this->vz * this->vz),
                this->y, this->mass_kg, this->elevator, this->alpha_command_deg, this->roll / 10.0f, this->roll_speed,
-               this->maxRollRate());
+               this->maxRollRate(), this->beta_deg, this->side_vector.Length() * (this->beta_deg < 0.0f ? -1.0f : 1.0f) / 1000.0f,
+               (int) this->rudder, (float) this->yaw_speed, (float) this->pitch_speed);
     }
 }
 
@@ -445,7 +446,10 @@ void SCJetpPlane::updatePosition() {
         // frames do (here 7 ticks in 8). Resetting it to 0 turned the attitude only every other 10/256 s tick
         // (12.8 a second): the AI's bank hold then read a bank one tick old every other tick and overshot, so
         // MISN-5C's Mirage hunted its bank for seconds where GOG's settles on the third swing (GAPS item 25).
-        const float original_frame = GameTimer::ORIGINAL_CLOCK_RATE / ORIGINAL_FPS;
+        // debug: SC_GOG_FRAME=SECONDS sets the frame length instead (the original under the DOSBox-X debugger steps
+        // 10/256 s = 0.039 at 30 frames a second; GAPS item 46 used it to show MISN-15A's attack is a chaotic fork)
+        static const char *frame_env = std::getenv("SC_GOG_FRAME");
+        const float original_frame = frame_env != nullptr ? (float) atof(frame_env) : GameTimer::ORIGINAL_CLOCK_RATE / ORIGINAL_FPS;
         if (this->gog_acc_time >= original_frame) {
             this->gogRotate(this->gog_acc_pitch, this->gog_acc_roll, this->gog_acc_yaw);
             this->gog_acc_pitch = this->gog_acc_roll = this->gog_acc_yaw = 0.0f;

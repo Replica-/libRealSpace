@@ -889,7 +889,25 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     nothing to launch, as seen. Check in a state after the first launch: the SU-27's station slots (+14, 12h each)
     and current index (+06).
 46. **MISN-15A: with GOG's loadout the SU-27 attacker never turns back after the head-on pass (2026-12-15,
-    `MISN-15A.md`)** `todo`. Both games agree one SU-27 attacks the climbing player from behind (the original fires
+    `MISN-15A.md`)** `done` (no change: a chaotic fork, not a model difference). From a state 7 s after the last jump
+    (`misn15a_jump`; `ctl_state.py`, `pursuit_geo.py`, `force_all.py`, new `lift_terms.py`) against the remake's
+    `SC_CTLLOG=JACKALA#4` / `SC_FORCELOG=JACKALA#4` (both now take NAME#ID; the force log adds sideslip, side force,
+    rudder, yaw and pitch rates): the geometry agrees (original d 3708 m, bearing 14, heading difference -76; remake
+    3467 / 14 / -73), and so do the controller (same states and targets), the roll steps (7.8 deg/s a step, 235
+    deg/s), the side force under full rudder (-238 / -241 kN, beta 9.5), the lift gain (+66h 7.0 = the remake's), the
+    mass (24 902 / 24 933 kg) and the pitch rate (18-20). Both roll in toward bank 180 when the pitch error reaches
+    -16 while the turn angle is under 31. The original's turn angle passed 31 two seconds into that roll (bank -30),
+    so it held -70 / -140 and came round; the remake's nose rose faster (1.3 against 0.8 deg/s: alpha 4.77 against
+    4.20 at command 4.6 / 4.4, so lift 490 against 428 kN), the roll-in came at turn -17, the jet reached 226 deg/s
+    before the target flipped to -140 and overshot into a 20 s roll limit cycle (target -70 / -140 across 180), then
+    sat 13-20 km behind. The alpha bias is GOG's integer attitude rotation (`gogRotate`) at the frame length: the
+    original under the DOSBox-X debugger runs 30 frames a second at 10/256 s a step (`fps_log.py`), and the remake
+    with `SC_GOG_FRAME=0.0391` holds alpha 4.34 at command 4.42 (original 4.26 / 4.41), with the default 0.0444 4.85 /
+    4.58. The outcome flips on tiny changes: the attacker turns back and fires in 4 of 8 frame lengths (0.0366,
+    0.0391, 0.0440, 0.0444 attack; 0.04436 = default, 0.0442, 0.0446, 0.0448 do not); item 45's five autotest
+    variants were one sample (their first 20 s after the jump agree to 1-2 m). The original attacked in all three
+    runs, all under DOSBox-X at 30 frames a second, where the remake attacks too; no original run at GOG DOSBox's
+    22.85 frames a second exists. Both games agree one SU-27 attacks the climbing player from behind (the original fires
     two Sidewinders 28 s apart). With item 45's loadout (two Sidewinders fewer, so lighter) the remake's JACKALA#4
     flies on past 90 deg bearing after the pass (zoom-climb candidates 4:x, weapon 0) and settles 11-20 km back: no
     attack in 5 of 5 autotests (`m15a.txt` and key-timing variants: last autopilot 4170 / 4260, second 3330, pull
