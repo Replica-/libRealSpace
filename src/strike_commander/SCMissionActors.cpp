@@ -203,10 +203,10 @@ bool SCMissionActors::respondToRadioMessage(int message_id, SCMission *mission, 
  */
 bool SCMissionActors::activateTarget(uint8_t arg) {
     for (auto actor: this->mission->actors) {
-        if (actor->actor_id == arg && actor->is_active == false) {
-            if (actor->is_destroyed) {
-                this->mission->respawnActor(actor);
-            }
+        // ACTIVATE_OBJ (case 0x90 of sub_51106) is sub_51EDC, which does nothing for a part that has its object
+        // (+52h): one spawned before, since destroyed or deactivated, is not brought back
+        if (actor->actor_id == arg && actor->is_active == false && !actor->spawned) {
+            actor->spawned = true;
             actor->is_active = true;
             actor->is_hidden = false;
             Vector3D correction = {0.0f, 0.0f, 0.0f};

@@ -945,3 +945,14 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     formation never cleared it), south away from the MiGs, then could not catch the faster player. The original's
     Stern shows maneuver "none" (pilot+0D = 0) in formation; `followAllyExec` now drops a running behaviour when it
     flies the formation.
+49. **MISN-6X / MISN-8X reachable; a spawned part never comes back (2026-12-15)** `done` (fixed, sweep 201 = 200).
+    Node 18 flies 6B when 6A's STAT[2] is set and 6X otherwise; node 26 does the same for 8B / 8X after 8A. STAT[2] is
+    the Sentry's death (6A: SENTRYEA's destroy program sets flag 9; 8A: SENTRYEC's adds 1 to flag 2). campaign_check
+    reaches the victory through 6X / 8X by default and through 6B / 8B with `--pay` lines giving 6A / 8A `stat2=1`. The
+    remake's 6A and 8A flights set STAT[2] = 1 when the Sentry dies. Neither X mission is in the sweep lists; both win
+    as strike runs. Their logs showed kills above the totals (8X air 18/9, 6X ground 35/23): since item 33 every scene
+    activation re-created destroyed and deactivated members. In GOG, sub_530FF spawns a member only when its part has
+    no object (+52h = 0). sub_51EDC, also ACTIVATE_OBJ (case 0x90 of sub_51106), does nothing for an active part or one
+    with +52h. Only the part loader sub_A9DFD zeroes +52h, so deactivation (sub_5242A) and death both keep it. The
+    remake's `SCMissionActors::spawned` now stands for +52h: set at the first spawn (scene or ACTIVATE_OBJ) and never
+    cleared, so neither path brings a part back. 8X now 9/9 air (pay 25300k -> 9200k), 6X 19/23 ground (9600k -> 5000k).

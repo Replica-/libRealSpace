@@ -47,8 +47,8 @@ void SCMissionScene::runLeaving() {
 
 // Scene_TriggerActivation_531CD : le script d'activation repasse à chaque fois que la scène redevient courante, et
 // sub_530FF (5c6a:2860 chez GOG) fait apparaître à chaque activation les membres de la scène qui n'ont pas d'objet
-// (sub_51EDC : ni actif, ni objet) ; ceux que le pilote automatique a désactivés en quittant la scène
-// (SCStrike::autopilotLeaveScene) reviennent donc neufs quand le joueur y retourne.
+// (sub_51EDC : ni actif, ni objet). Seul le chargeur des parts (sub_A9DFD) remet +52h à zéro : un membre déjà apparu,
+// détruit ou désactivé par le pilote automatique (SCStrike::autopilotLeaveScene), ne revient pas.
 void SCMissionScene::activate() {
     MISN_SCEN *scene = this->scene;
     printf("SCENE: activation, zone %d, %zu objets, script %d, %s\n", scene->area_id, scene->cast.size(), scene->on_is_activated, scene->has_been_activated ? "retour dans la scene" : "premiere fois");
@@ -69,13 +69,10 @@ void SCMissionScene::spawnCast() {
                     if (actor->actor_name == "PLAYER") {
                         continue;
                     }
-                    if (actor->actor_id == part->id && (actor->is_active == false)) {
-                        // sub_51EDC builds a new object from the part record: an actor spawned before (and since
-                        // deactivated) starts again from its creation state, as a destroyed one does
-                        if (actor->is_destroyed || actor->spawned_by_scene) {
-                            sc_mission->respawnActor(actor);
-                        }
-                        actor->spawned_by_scene = true;
+                    // sub_530FF spawns only a member whose part has no object (+52h == 0): one spawned before,
+                    // since destroyed or deactivated (the autopilot's sub_5242A), keeps its object and stays as it is
+                    if (actor->actor_id == part->id && actor->is_active == false && !actor->spawned) {
+                        actor->spawned = true;
                         actor->is_active = true;
                         actor->is_hidden = false;
                         // Zone de l'objet (PartEntry_ResolveSpawnPositionAndActivate_51EDC : AreaRelPos_ToWorld_50EEB sur part+0x1D),
