@@ -72,13 +72,19 @@ def copy_game(mission):
     path = os.path.join(GAME, "SCCD.EXE")
     data = bytearray(open(path, "rb").read())
     old = b"\x14Fugitive    sc.cfg \r"
-    new = b"\x14" + ("sc.cfg " + mission).ljust(19)[:19].encode("ascii") + b"\r"
+    # Tactical Operations missions (MISN-A1 .. MISN-G3: a letter after the dash) run the same STRIKE.EXE with
+    # SCTO1.CFG, which loads tobigtre.tre / tovoclst.tre instead of bigtre.tre / voclist.tre
+    cfg = "scto1.cfg" if len(mission) > 5 and mission[5].isalpha() else "sc.cfg"
+    cfg = os.environ.get("SC_CFG", cfg)  # override, e.g. to test scto1.cfg with a base-game mission
+    new = b"\x14" + (cfg + " " + mission).ljust(19)[:19].encode("ascii") + b"\r"
     at = data.find(old)
     assert at >= 0, "STRIKE command tail not found in the loader copy"
     data[at:at + len(old)] = new
     at = data.find(b"opttest.exe ")
     assert at >= 0, "front end name not found in the loader copy"
-    data[at:at + 12] = b"strike.exe\0\0"
+    # SC_PROGRAM: another program in the 12-byte slot (topttst1.exe, the Tactical Operations game, fits exactly);
+    # not DBX_EXE, which the shared launcher reads as the DOSBox-X executable
+    data[at:at + 12] = os.environ.get("SC_PROGRAM", "strike.exe").encode("ascii").ljust(12, b"\0")[:12]
     open(path, "wb").write(bytes(data))
 
 
