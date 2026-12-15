@@ -32,5 +32,8 @@ two F-16 pairs (area 4) guard home. The player (F-16) and Billy.
   pass from 1100 m to 100 m dead astern lands four 14-point hits (RWING, FUSELAGE, RELAVE x2); the hands-off player
   lives. One run each; the launch geometries differ by the pair's slightly different pursuit.
 - The remake's F-15 rounds pass 1-6 m right and 1-12 m low of the player at 400-1100 m (`SC_ROUNDLOG`): the round
-  leaves the gun's HPTS point while the aim (gunPredict, loc_4D770) is taken from the aircraft's centre. Not
-  checked whether GOG's aim adds the gun offset.
+  leaves the gun's HPTS point while the aim (gunPredict, loc_4D770) is taken from the aircraft's centre. GOG does
+  the same (checked 2026-12-15): loc_4D770 takes the range as the target object's +12h position minus the shooter
+  object's +12h (both centres) and the round's velocity as nose x muzzle (+7Ch) + the shooter's velocity (vtable
+  +4Ch) - the target's, with no station offset; the AI caller sub_6469 (0.883, confirmed) passes the two objects
+  as they are. The round's start at the station's HPTS point is sub_3E744 +EC5. So the offset is the original's.
