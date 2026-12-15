@@ -956,3 +956,9 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     with +52h. Only the part loader sub_A9DFD zeroes +52h, so deactivation (sub_5242A) and death both keep it. The
     remake's `SCMissionActors::spawned` now stands for +52h: set at the first spawn (scene or ACTIVATE_OBJ) and never
     cleared, so neither path brings a part back. 8X now 9/9 air (pay 25300k -> 9200k), 6X 19/23 ground (9600k -> 5000k).
+50. **MISN-6X compared in both games (2026-12-15, `MISN-6X.md`)** `done` (no change). The first press stops in the
+    Sentry scene 40 km short of Tank One in both (within 2 km), the F-15 pair dives in pursuit and closes to 2 km
+    about 26 s after the landing, Billy breaks on them. Sidewinders from behind miss in both (the first passes ~700 m
+    off in both); the original's second hits and the next kills the player, the remake's three miss (692, 136, 34 m)
+    and the hands-off player lives. One run each: not chased. Open question kept in the doc: the remake's AI rounds
+    pass 1-6 m right (aim from the centre, round from the gun's HPTS).
