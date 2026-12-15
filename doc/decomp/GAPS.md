@@ -868,3 +868,10 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     one hit can kill the player (original: an instant cockpit kill 33 s after state `misn14a_60`, or a survived first
     hit and a kill by the second launch; remake: fuselage + blast on the cockpit at 104 s, 159 s with the keys 43 s
     late); the wingman engages them by the engage reaction in both.
+45. **MISN-15A: the trailing SU-27 settles 1.6 km behind and launches every 30 s (2026-12-15, `MISN-15A.md`)**
+    `todo`. Both games bring the SU-27 pair close after the jumps; one opens to 18-19 km and comes back, the other
+    attacks the climbing player from behind and holds its speed; the first Sidewinder comes at the same moment (+223
+    / +227 s). The original's attacker closes about 30 m/s faster and settles at 1.04-1.12 km, tries once more 28 s
+    later without launching and fires no more (no hit); the remake's closes about 17 m/s faster, settles at 1.63 km
+    and fires a Sidewinder every 30 s (five, one hit, player survives). Next: why the original's second try does not
+    launch at 1 km (seeker choice / quality 0cf6 / lock), and the closing rate at 15 km.
