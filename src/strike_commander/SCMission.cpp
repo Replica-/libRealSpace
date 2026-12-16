@@ -1463,6 +1463,21 @@ void SCMission::update() {
     if (this->player->plane->landed && this->exit_code == 0) {
         this->setExitCode(1, "joueur arrete au sol (Landing_Phase5_Stop_76E67)");
     }
+    // GOG 5F30C (the listing's sub_53586), the main loop's test each frame: with the mission decided (mission block
+    // +A1h or +AFh: the success / failure radio messages), the player's aircraft on the ground, not out of play
+    // (+59h), and slower than 500h (5 m/s, 24.8), the flight ends with the exit byte left at 0. No landing needed:
+    // a jet still parked on the runway when the mission is decided goes straight back to the base.
+    SCPlane *pp = this->player->plane;
+    if (!this->mission_ended && this->exit_code == 0 && this->mission_over && pp->on_ground && !pp->crached &&
+        !pp->ejected && this->player->object->alive) {
+        float metres_per_second = sqrtf(pp->vx * pp->vx + pp->vy * pp->vy + pp->vz * pp->vz) * pp->tps * 0.3048f;
+        if (metres_per_second < 5.0f) {
+            printf("MISSION: mission decided, player stopped on the ground (%.1f m/s): end of flight, exit 0\n",
+                   metres_per_second);
+            this->finishScenes();
+            this->mission_ended = true;
+        }
+    }
 }
 
 void SCMission::setExitCode(uint8_t code, const char *reason) {
