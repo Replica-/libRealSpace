@@ -2,6 +2,11 @@
 #include "../engine/EventManager.h"
 #include <boost/filesystem.hpp>
 
+// The original draws the requester 11 px right of and 4 px above the centre of the screen: frame, title, text and
+// buttons all moved by the same amount (load dialog compared, doc/decomp/FRONTEND.md).
+static const int FRAME_X = 11;
+static const int FRAME_Y = -4;
+
 
 void SCFileRequester::cancel() {
     this->opened = false;
@@ -19,7 +24,7 @@ SCFileRequester::SCFileRequester(std::function<void(std::string)> callback, uint
     this->color_offset = 49;
     SCButton *button;
 
-    Point2D frp = {(320-uiImageSet->GetShape(0)->GetWidth())/2, (200-uiImageSet->GetShape(0)->GetHeight())/2};
+    Point2D frp = {(320-uiImageSet->GetShape(0)->GetWidth())/2 + FRAME_X, (200-uiImageSet->GetShape(0)->GetHeight())/2 + FRAME_Y};
     Point2D buttonDimension = {75, 12};
     Point2D loadGamePosition = {frp.x+54, frp.y+97};
     Point2D cancelPosition = {frp.x+10, frp.y+112};
@@ -97,7 +102,7 @@ SCFileRequester::SCFileRequester(std::function<void(std::string)> callback, uint
     this->color_offset = 49;
     SCButton *button;
 
-    Point2D frp = {(320-uiImageSet->GetShape(0)->GetWidth())/2, (200-uiImageSet->GetShape(0)->GetHeight())/2};
+    Point2D frp = {(320-uiImageSet->GetShape(0)->GetWidth())/2 + FRAME_X, (200-uiImageSet->GetShape(0)->GetHeight())/2 + FRAME_Y};
     Point2D buttonDimension = {75, 12};
     Point2D loadGamePosition = {frp.x+54, frp.y+97};
     Point2D cancelPosition = {frp.x+10, frp.y+112};
@@ -194,7 +199,7 @@ SCFileRequester::~SCFileRequester() {
 // (6 lignes de 8) ; rail de l'ascenseur x 14 à 23, y 54 à 80.
 Point2D SCFileRequester::frameCorner() {
     RLEShape *shape = this->uiImageSet->GetShape(this->shape_id_offset + 0);
-    Point2D corner = { (320 - shape->GetWidth()) / 2, (200 - shape->GetHeight()) / 2 };
+    Point2D corner = { (320 - shape->GetWidth()) / 2 + FRAME_X, (200 - shape->GetHeight()) / 2 + FRAME_Y };
     return corner;
 }
 
@@ -206,7 +211,7 @@ void SCFileRequester::draw(FrameBuffer *fb) {
     RLEShape *shape = this->uiImageSet->GetShape(shape_id_offset+0);
     fb2->drawShape(shape);
     
-    fb->blitLargeBuffer(fb2->framebuffer, 320, 200, shape->GetLeft(), shape->GetTop(), (320-shape->GetWidth())/2, (200-shape->GetHeight())/2, 182, 131);
+    fb->blitLargeBuffer(fb2->framebuffer, 320, 200, shape->GetLeft(), shape->GetTop(), (320-shape->GetWidth())/2 + FRAME_X, (200-shape->GetHeight())/2 + FRAME_Y, 182, 131);
     if (!this->save_mode) {
         RLEShape *shape2 = this->uiImageSet->GetShape(this->shape_id_offset+1);
         Point2D shape2Pos = {
@@ -222,8 +227,8 @@ void SCFileRequester::draw(FrameBuffer *fb) {
             200,
             0,
             0,
-            (320-shape->GetWidth())/2+(shape2->GetWidth()/2)-18,
-            (200-shape->GetHeight())/2+(shape2->GetHeight()/2)+1,
+            (320-shape->GetWidth())/2+(shape2->GetWidth()/2)-19 + FRAME_X,
+            (200-shape->GetHeight())/2+(shape2->GetHeight()/2) + FRAME_Y,
             107,
             12
         );
@@ -421,11 +426,14 @@ void SCFileRequester::loadFiles() {
         if (entry.is_regular_file()) {
             std::string fileName = entry.path().filename().string();
             if (fileName.size() >= 4 && (fileName.substr(fileName.size() - 4) == ".sav" || fileName.substr(fileName.size() - 4) == ".SAV")) {
-                files.push_back(fileName);
+                files.push_back(fileName.substr(0, fileName.size() - 4));
             }
         }
     }
     printf("REQUESTER: %zu fichiers de sauvegarde\n", this->files.size());
+    if (this->opened) {
+        this->activateTextEditor(nullptr, 0);
+    }
 }
 void SCFileRequester::fileUp() {
     if (this->first_file > 0) {
@@ -514,7 +522,14 @@ void SCFileRequester::loadFile() {
 }
 
 void SCFileRequester::saveRequested() {
-    this->requested_file = this->current_file;
+    // the list and the name field hold names without .SAV
+    std::string name = this->current_file;
+    std::string upper = name;
+    std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+    if (!name.empty() && (upper.size() < 4 || upper.substr(upper.size() - 4) != ".SAV")) {
+        name += ".SAV";
+    }
+    this->requested_file = name;
     this->opened = false;
     this->callback(this->requested_file);
 }
@@ -530,7 +545,7 @@ bool SCFileRequester::fileExists(const std::string &name) {
         wanted += ".SAV";
     }
     for (const std::string &file : this->files) {
-        std::string upper = file;
+        std::string upper = file + ".SAV";
         std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
         if (upper == wanted) {
             return true;
