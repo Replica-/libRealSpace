@@ -172,6 +172,8 @@ void DebugStrike::keyShowNavMap() {
 //   radar : radar MFD on/off      gnd : air/ground radar          weapon : next weapon (opens the MFD first)
 //   fire : trigger for one frame  autopilot : autopilot key       throttle N
 //   log : write target, radar and weapon state to autotest.log    shot NAME : save the frame as NAME.bmp
+//   sfx 0|1 / music 0|1 : SOUND FX / MUSIC off or on, as Alt+S / Alt+M
+//   tune N : play flight tune N on the mixer (after "music 0": reference recordings of each tune)
 //   quit : leave the program
 void DebugStrike::autotestTick() {
     if (autotest_script.empty()) {
@@ -309,6 +311,22 @@ void DebugStrike::autotestTick() {
             if (std::sscanf(arg.c_str(), "%d,%d", &n, &v) == 2 && n >= 0 && (size_t) n < flags.size()) {
                 flags[n] = (int16_t) v;
             }
+            continue;
+        }
+        if (cmd == "sfx" || cmd == "music") {
+            // sfx 0|1 / music 0|1: SOUND FX / MUSIC as Alt+S / Alt+M set them in flight (music-only recordings);
+            // outside the chain below (C1061)
+            SCGameOptions::set(cmd == "sfx" ? SCGameOptions::SOUND_FX : SCGameOptions::MUSIC, std::atoi(arg.c_str()) != 0);
+            if (this->current_mission != nullptr) {
+                this->current_mission->applyAudioOptions();
+            }
+            continue;
+        }
+        if (cmd == "tune") {
+            // tune N: play flight tune N straight on the mixer (with "music 0" first the selector starts none of its
+            // own): reference recordings of each tune; outside the chain below (C1061)
+            Mixer.playMusic((uint32_t) std::atoi(arg.c_str()));
+            printf("AUTOTEST frame %d: tune %s\n", this->autotest_frame, arg.c_str());
             continue;
         }
         if (cmd == "groundat") {

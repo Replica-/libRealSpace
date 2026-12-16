@@ -11,6 +11,54 @@ static RSMixer *g_rsmixer_instance = nullptr;
 
 namespace {
 std::mutex g_mixMutex;
+
+// SC_WAV=FILE: the final mix (music, effects, speech) written to a WAV file, for comparisons with the original's
+// DOSBox capture. Works with SDL_AUDIODRIVER=dummy, which still runs the mixer in real time.
+std::mutex g_wavMutex;
+FILE *g_wavFile = nullptr;
+uint32_t g_wavBytes = 0;
+int g_wavRate = 44100;
+int g_wavChannels = 2;
+bool g_wavFloat = false;
+
+void wavHeader(FILE *f, uint32_t dataBytes) {
+    auto u32 = [f](uint32_t v) { fwrite(&v, 4, 1, f); };
+    auto u16 = [f](uint16_t v) { fwrite(&v, 2, 1, f); };
+    const int bytes = g_wavFloat ? 4 : 2;
+    fseek(f, 0, SEEK_SET);
+    fwrite("RIFF", 1, 4, f);
+    u32(36 + dataBytes);
+    fwrite("WAVEfmt ", 1, 8, f);
+    u32(16);
+    u16(g_wavFloat ? 3 : 1);
+    u16((uint16_t)g_wavChannels);
+    u32((uint32_t)g_wavRate);
+    u32((uint32_t)(g_wavRate * g_wavChannels * bytes));
+    u16((uint16_t)(g_wavChannels * bytes));
+    u16((uint16_t)(bytes * 8));
+    fwrite("data", 1, 4, f);
+    u32(dataBytes);
+    fseek(f, 0, SEEK_END);
+}
+
+void wavPostMix(void *, Uint8 *stream, int len) {
+    std::lock_guard<std::mutex> lock(g_wavMutex);
+    if (g_wavFile != nullptr) {
+        fwrite(stream, 1, (size_t)len, g_wavFile);
+        g_wavBytes += (uint32_t)len;
+        // keep the header right, so a run that is killed still leaves a readable file
+        wavHeader(g_wavFile, g_wavBytes);
+    }
+}
+
+void wavClose() {
+    std::lock_guard<std::mutex> lock(g_wavMutex);
+    if (g_wavFile != nullptr) {
+        wavHeader(g_wavFile, g_wavBytes);
+        fclose(g_wavFile);
+        g_wavFile = nullptr;
+    }
+}
 }
 
 static void ChannelFinishedCallback(int ch) {
@@ -121,6 +169,21 @@ void RSMixer::init() {
         sequencer.init(&xmi, &this->music->timbres);
     }
     Mix_HookMusic(RSMixer::musicHook, this);
+    if (const char *wav = std::getenv("SC_WAV")) {
+        std::lock_guard<std::mutex> lock(g_wavMutex);
+        if (g_wavFile == nullptr && (this->audioFormat == AUDIO_S16SYS || this->audioFormat == AUDIO_F32SYS)) {
+            g_wavFile = fopen(wav, "wb");
+            if (g_wavFile != nullptr) {
+                g_wavRate = this->sampleRate;
+                g_wavChannels = this->audioChannels;
+                g_wavFloat = this->audioFormat == AUDIO_F32SYS;
+                wavHeader(g_wavFile, 0);
+                Mix_SetPostMix(wavPostMix, nullptr);
+                std::atexit(wavClose);
+                printf("RSMixer: mix recorded to %s (%d Hz, %d channels)\n", wav, g_wavRate, g_wavChannels);
+            }
+        }
+    }
     Mix_ChannelFinished(ChannelFinishedCallback);
 }
 

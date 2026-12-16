@@ -25,6 +25,17 @@ public:
         m_deltaTime = m_fixedDeltaTime;
         m_totalTime += m_fixedDeltaTime;
         m_frameCount++;
+        // SC_REALTIME=1: no faster than real time, so the music and sound (played on the audio clock) keep pace with
+        // the game, as in a recording of the original (SC_WAV)
+        static const bool paced = std::getenv("SC_REALTIME") != nullptr;
+        if (paced) {
+            static const uint64_t start = SDL_GetTicks64();
+            uint64_t due = start + (uint64_t) (m_totalTime * 1000.0);
+            uint64_t now = SDL_GetTicks64();
+            if (due > now) {
+                SDL_Delay((uint32_t) (due - now));
+            }
+        }
     }
     float getDeltaTime() const override { return m_fixedDeltaTime; }
     double getTotalTime() const override { return m_totalTime; }
