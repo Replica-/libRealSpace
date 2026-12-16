@@ -51,6 +51,8 @@ public:
     uint32_t choice_time{0};
 
     uint32_t creationTime; // Used to check when a frame expires.
+    // SDL_GetTicks when the line's voice was first seen finished, 0 while it plays
+    uint32_t voice_end_time{0};
 
     inline void SetExpired(bool exp) { this->expired = exp; }
     inline bool IsExpired(void) { return this->expired; }

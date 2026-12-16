@@ -517,6 +517,7 @@ ConvFrame *SCConvPlayer::newFrame(void) {
     ConvFrame *frame = new ConvFrame();
 
     frame->creationTime    = SDL_GetTicks();
+    frame->voice_end_time  = 0;
     frame->text            = nullptr;
     frame->sound_file_name = nullptr;
     frame->facePaletteID   = 0;
@@ -905,8 +906,18 @@ void SCConvPlayer::CheckFrameExpired(void) {
         int32_t currentTime = SDL_GetTicks();
 
         if (this->current_frame->sound_file_name != nullptr && this->current_frame->sound_file_name->length()>0) {
+            // The original leaves ~1/3 s after a line's voice before the next line (tent conversation, both games
+            // recorded: every line change lands 0.23-0.41 s later, 0.34 s on average): 20 tics at 60 Hz.
+            static const uint32_t kVoicePauseMs = 20 * 1000 / 60;
             if (Mixer.isSoundPlaying(6) == false) {
-                this->current_frame->SetExpired(true);
+                if (this->current_frame->voice_end_time == 0) {
+                    this->current_frame->voice_end_time = (uint32_t)currentTime;
+                    if (this->current_frame->voice_end_time == 0) {
+                        this->current_frame->voice_end_time = 1;
+                    }
+                } else if ((uint32_t)currentTime - this->current_frame->voice_end_time >= kVoicePauseMs) {
+                    this->current_frame->SetExpired(true);
+                }
             }
         } else {
             uint32_t limit = this->current_frame->duration > 0 ? this->current_frame->duration : 5000;
@@ -1514,6 +1525,7 @@ void SCConvPlayer::runFrame(void) {
     if (this->current_frame == nullptr) {
         this->current_frame = this->conversation_frames[0];
         this->current_frame->creationTime       = SDL_GetTicks();
+        this->current_frame->voice_end_time     = 0;
         this->current_frame->SetExpired(false);
         this->startVoice();
         this->prepareZones();
@@ -1533,6 +1545,7 @@ void SCConvPlayer::runFrame(void) {
         }
         this->current_frame = this->conversation_frames[0];
         this->current_frame->creationTime       = SDL_GetTicks();
+        this->current_frame->voice_end_time     = 0;
         this->startVoice();
         this->prepareZones();
     }

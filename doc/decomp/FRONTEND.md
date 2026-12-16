@@ -44,6 +44,7 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 | Load dialog | 11 px right of and 4 px above the screen centre, names listed without ".SAV", "_" ready in the name field | centred (11 px left, 4 px low), "TEST.SAV", no cursor until clicked |
 | Object viewer name box | "F-16" in grey (56, 56, 56), centred | empty. Now SM-FONT in that grey: the original's small font is none of the data's fonts |
 | PLAY TACTICAL OPERATIONS | the whole SC intro, then the TO menu | the TO menu at once |
+| Pause after a voiced conversation line | ~1/3 s (tent conversation, matched by the speech band of both recordings: each line lands 0.23-0.41 s later, 0.34 s on average) | none: the next line started as the voice stopped, 4.7 s ahead after 48 s (doc said "behind": that measure was from screenshots of runs that did not line up). Now 20 tics at 60 Hz: 1.0 s over the same 48 s |
 
 ## Differences found (not fixed)
 
@@ -65,9 +66,9 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
   grid points); the remake shows the arrow there (clicks still work).
 
 ### Conversations (Stern in the tent, the briefing)
-* Text, faces, backgrounds identical (1-2 % = lips). The remake falls behind by ~4 s over 52 s (~8 %) in the tent
-  conversation, ~1.5 s in the briefing. Not found yet: the recordings of the two runs do not line up (the
-  original's run sat on one screen for a minute), a fresh paired run is needed to time each line.
+* Text, faces, backgrounds identical (1-2 % = lips). (Line pause fixed, see below.) The original shows the tent
+  ~2.3 s longer before the conversation starts (a scene transition, not the conversation's pace). In the second
+  recording the original showed no subtitles at all (the first had them): a setting of that work copy, not checked.
 * Speech level matches (-18.0 vs -18.7 dBFS); the remake's speech has less treble (resampled with filtering; the
   original's 11 kHz VOCs are played raw).
 
