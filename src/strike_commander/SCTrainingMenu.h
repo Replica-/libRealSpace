@@ -80,6 +80,10 @@ private:
     RLEShape title;
     RLEShape background;
     PakArchive tm_pack;
+    // GAUNTMEN.SHP : bouton GAUNTLET du premier écran (0 normal, 1 enfoncé).
+    PakArchive gauntlet_pack;
+    // Mission du vol lancé : TEMPLATE.IFF (complété par l'entraînement) ou GAUNTLET.IFF.
+    std::string flight_mission{ "TEMPLATE.IFF" };
     // Les 7 écrans, construits une fois par init ; seul l'écran affiché suit la souris et se dessine.
     SCPanel panels[SCREEN_TOTAL];
     RSFont *font{ nullptr };
@@ -105,6 +109,7 @@ private:
     bool zone_pending{ false };
     bool flight_pending{ false };
     bool flight_started{ false };
+    void onGauntlet();
     static AREA *trainingArea(const MISN_TRAINING &training); // vol lancé : focus() remet le menu à zéro au retour
     bool loadout_fly{ false };
 

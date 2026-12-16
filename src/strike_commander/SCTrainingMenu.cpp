@@ -260,7 +260,7 @@ void SCTrainingMenu::OnSearchAndDestroy() {
     SCStrike *strike = new SCStrike();
     strike->init();
     strike->player_loadout = this->player_loadout_pending;
-    strike->setMission("TEMPLATE.IFF");
+    strike->setMission(this->flight_mission.c_str());
     Game->addActivity(strike);
 }
 
@@ -300,6 +300,10 @@ void SCTrainingMenu::init() {
     // TM.SHP : les panneaux et les boutons de tous les écrans.
     TreEntry *trButtonsEntry = Assets.GetEntryByName("..\\..\\DATA\\GAMEFLOW\\TM.SHP");
     this->tm_pack.InitFromRAM("TM.SHP", trButtonsEntry->data, trButtonsEntry->size);
+    TreEntry *gauntletEntry = Assets.GetEntryByName("..\\..\\DATA\\GAMEFLOW\\GAUNTMEN.SHP");
+    if (gauntletEntry != nullptr) {
+        this->gauntlet_pack.InitFromRAM("GAUNTMEN.SHP", gauntletEntry->data, gauntletEntry->size);
+    }
 
     // BWFONT.SHP : police chargée par Training_TypeScreen_5547D (absente de RSFontManager).
     TreEntry *fontEntry = Assets.GetEntryByName("..\\..\\DATA\\GAMEFLOW\\BWFONT.SHP");
@@ -345,6 +349,11 @@ void SCTrainingMenu::buildPanels() {
     this->addButton(panel, 16, 9, 136, 12, 1, std::bind(&SCTrainingMenu::onTypeChosen, this, 2));
     this->addButton(panel, 155, 9, 136, 12, 3, std::bind(&SCTrainingMenu::onTypeChosen, this, 1));
     this->addButton(panel, 155, 24, 65, 12, 5, std::bind(&SCTrainingMenu::OnExitTraining, this));
+    // GAUNTLET sous SEARCH AND DESTROY, à gauche de CANCEL (original : vol direct de MISSIONS\GAUNTLET.IFF)
+    if (this->gauntlet_pack.IsReady() && this->gauntlet_pack.GetNumEntries() >= 2) {
+        panel->addButton(16, 24, 136, 12, this->gauntlet_pack.GetEntry(0), this->gauntlet_pack.GetEntry(1),
+                         std::bind(&SCTrainingMenu::onGauntlet, this));
+    }
 
     panel = &this->panels[SCREEN_COUNT];
     panel->init(this->tm_pack.GetEntry(7), PANEL_LOW);
@@ -445,7 +454,17 @@ void SCTrainingMenu::backup() {
     this->showScreen(step.screen);
 }
 
+// GAUNTLET : ni réglage ni armement, le vol de MISSIONS\GAUNTLET.IFF part aussitôt (écran de chargement puis cockpit,
+// comme l'original).
+void SCTrainingMenu::onGauntlet() {
+    GameState.training_active = false;
+    this->flight_mission = "GAUNTLET.IFF";
+    this->player_loadout_pending = false;
+    this->flight_pending = true;
+}
+
 void SCTrainingMenu::startFlight(bool with_loadout) {
+    this->flight_mission = "TEMPLATE.IFF";
     GameState.training = this->settings;
     GameState.training_active = true;
     this->player_loadout_pending = with_loadout;
