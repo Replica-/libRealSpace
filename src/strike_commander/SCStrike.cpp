@@ -1397,7 +1397,10 @@ void SCStrike::updateEngineSound() {
         }
         this->engine_sound = -1;
     };
-    if (m == nullptr || this->player_plane == nullptr || m->sound.sounds.empty() || !m->sound_applied ||
+    // SOUND FX does not gate it: 683C:0097 tests only DS:5120 (ENGINE) and 511F (digital driver), not 511D (SOUND FX,
+    // the byte GOG's Alt+S flips, 32B4:018C); live, GAUNTLET's engine noise played on at -24 dBFS after Alt+S and
+    // stopped only at Alt+E
+    if (m == nullptr || this->player_plane == nullptr || m->sound.sounds.empty() ||
         !SCGameOptions::get(SCGameOptions::ENGINE_SOUND) || this->player_plane->ejected ||
         this->player_plane->crached) {
         stop();
