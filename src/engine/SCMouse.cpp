@@ -45,21 +45,19 @@ void SCMouse::draw(void){
     if (! iIsVisible())
         return;
     
-    // We need to draw the cursor a little bit higher left than the mouse
-    // position so it is centered.
+    // As the original draws them (front end screenshots compared, out/frontend): the arrow's tip on the mouse
+    // position, the visor (11x11) centred on it.
     Point2D cursorPos = this->position;
-    //printf("Cursor pos: %d, %d\n", cursorPos.x, cursorPos.y);
-    cursorPos.x -= 4;
-    cursorPos.y -= 4;
-    
-    
+
     //If the mouse is over a clickable button, the current appearance has already been selected.
     if (mode == CURSOR){
         appearances[1]->SetPosition(&cursorPos);
         VGA.getFrameBuffer()->drawShape(appearances[1]);
     }
-    
+
     if (mode == VISOR){
+        cursorPos.x -= 5;
+        cursorPos.y -= 5;
         appearances[0]->SetPosition(&cursorPos);
         VGA.getFrameBuffer()->drawShape(appearances[0]);
         

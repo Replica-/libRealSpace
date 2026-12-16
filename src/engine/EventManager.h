@@ -38,6 +38,8 @@ public:
     bool isKeyJustReleased(SDL_Scancode key) const;
     // Modificateurs enfoncés (MAJ, CTRL, ALT), en bits KeyModifier.
     int getKeyModifiers() const;
+    // Scripted tests: hold a key down (or let it go) as if it were pressed on the keyboard, from the next update on
+    void injectKey(SDL_Scancode key, bool down);
 
     // État de la souris
     bool isMouseButtonPressed(int button) const;
@@ -123,7 +125,10 @@ private:
     bool m_forwardImGui = false;
     bool m_keyboardCaptureImGui = false;
     // État actuel et précédent du clavier
-    const Uint8* m_currentKeyStates = nullptr;
+    const Uint8* m_currentKeyStates = nullptr;  // m_keyStates: SDL's keyboard state with the injected keys
+    const Uint8* m_sdlKeyStates = nullptr;
+    std::vector<Uint8> m_keyStates;
+    std::vector<Uint8> m_injectedKeys;
     std::vector<Uint8> m_previousKeyStates;
     int m_numKeys = 0;
     

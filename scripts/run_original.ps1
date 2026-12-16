@@ -22,9 +22,17 @@
     <ms> mem <name>          the emulated 16 MB of RAM saved as <name>.bin (file offset = physical address)
     <ms> mem <name> <s> <n>  only n bytes from physical address s (both hex)
     <ms> video               start DOSBox's video capture ...
-    <ms> video <name>        ... stop it and save <name>.avi
+    <ms> video <name>        ... stop it and save <name>.avi (with -Sound: with the sound)
+    <ms> wav                 start DOSBox's sound capture (-Sound) ...
+    <ms> wav <name>          ... stop it and save <name>.wav
+    <ms> move <x> <y>        mouse to x,y in the game's 320x200 picture
+    <ms> click <x> <y> [right]  move there and click
+    <ms> type <text>         press the keys of the text (letters, digits, spaces)
+    <ms> skip                ESC (ends a cutscene; frontend_check.exe does the same its own way)
     <ms> quit                end DOSBox
-  Lines starting with # are ignored.
+  Lines starting with # are ignored. Start captures 2 s or more after launch: an earlier Ctrl+F6 / Ctrl+Alt+F5 is
+  lost, and the next one then starts the capture instead of stopping it (a capture is only readable once stopped).
+  The same script runs on the remake with frontend_check.exe (scripts/frontend/run_pair.sh runs both).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\run_original.ps1 -Mission MISN-12B -Script keys.txt -OutDir out\orig
@@ -41,7 +49,11 @@ param(
     # leave DOSBox at the DOS prompt when the command ends (to read an error)
     [switch]$KeepPrompt,
     # show DOSBox's window (default: hidden, headless)
-    [switch]$Visible
+    [switch]$Visible,
+    # emulate the sound (mixer on, SDL audio to a null file) so "wav" and "video" record it; default: no sound at all
+    [switch]$Sound,
+    # files copied into the game folder of the work copy (saved games, ...), as given; others there are removed first
+    [string[]]$Extra = @()
 )
 $ErrorActionPreference = "Stop"
 
@@ -57,6 +69,8 @@ Get-ChildItem $GameDir -File | Where-Object {
     $_.Name -ne "SC.dat" -and $_.Extension -notin ".pdf", ".ico", ".lnk", ".hashdb", ".info", ".script" -and
     $_.Name -notlike "unins*" -and $_.Name -notlike "goggame*"
 } | ForEach-Object { Copy-Item $_.FullName $game -Force }
+Get-ChildItem $game -Filter *.SAV -File -ErrorAction SilentlyContinue | Remove-Item -Force -Confirm:$false
+foreach ($x in $Extra) { Copy-Item $x $game -Force }
 
 # STRIKE.EXE only runs under Origin's JEMM loader (SCCD.EXE; alone it prints "Type SC to run Strike Commander").
 # "SCCD -g" starts the campaign front end (opttest.exe) with the DOS command tail "Fugitive    sc.cfg " (sc.cfg
@@ -119,7 +133,7 @@ core=auto
 cputype=auto
 cycles=fixed $Cycles
 [mixer]
-nosound=true
+nosound=$(if ($Sound) { "false`nrate=44100`nblocksize=1024" } else { "true" })
 [midi]
 mpu401=intelligent
 mididevice=none
@@ -207,6 +221,12 @@ public static class ScInput {
         System.IO.File.WriteAllBytes(path, buf);
         return true;
     }
+    // Mouse: WM_MOUSEMOVE / WM_LBUTTONDOWN / WM_LBUTTONUP / WM_RBUTTON* posted to the SDL window with client
+    // coordinates. With autolock=false DOSBox passes the absolute position (fraction of the window) to its mouse
+    // driver, which calls the game's int 33h handler.
+    public static void Mouse(IntPtr hwnd, uint msg, int x, int y, int buttons) {
+        PostMessage(hwnd, msg, (IntPtr) buttons, (IntPtr) ((y << 16) | (x & 0xFFFF)));
+    }
     public static bool AltDown = false;
     public static void Key(IntPtr hwnd, ushort scan, ushort vkExt, bool extended, bool up) {
         uint vk = vkExt != 0 ? vkExt : MapVirtualKey(scan, 3);
@@ -261,6 +281,8 @@ $commands = Get-Content $Script | Where-Object { $_.Trim() -ne "" -and -not $_.T
 
 # SDL 1.2's plain Windows driver (windib) takes posted key messages; the DirectX one reads DirectInput instead
 $env:SDL_VIDEODRIVER = "windib"
+# -Sound: SDL 1.2's disk audio driver writes the output to NUL (nothing is heard; DOSBox's captures are taken from its mixer)
+if ($Sound) { $env:SDL_AUDIODRIVER = "disk"; $env:SDL_DISKAUDIOFILE = "NUL"; $env:SDL_DISKAUDIODELAY = "20" }
 # headless: SDL 1.2 opens its window off screen, so nothing flashes before it is hidden
 if (-not $Visible) { $env:SDL_VIDEO_WINDOW_POS = "-32000,-32000" }
 $proc = Start-Process -FilePath $dosbox -ArgumentList "-conf `"$conf`" -noconsole" -WorkingDirectory (Split-Path $dosbox) -PassThru
@@ -318,12 +340,25 @@ try {
             "video" {
                 Send-Combo "ctrl+alt+f5"
                 if ($c.Arg -ne "") {
-                    Start-Sleep -Milliseconds 1500
+                    Start-Sleep -Milliseconds 3000
                     $avi = Get-ChildItem $capture -Filter *.avi | Sort-Object LastWriteTime | Select-Object -Last 1
                     if ($avi -ne $null) {
                         $dest = Join-Path $OutDir ($c.Arg + ".avi")
                         Copy-Item $avi.FullName $dest -Force
                         Write-Output ("{0,7} ms  video {1}" -f $watch.ElapsedMilliseconds, $dest)
+                    }
+                }
+            }
+            # DOSBox sound capture on / off (Ctrl+F6, the mixer's output as .wav), copied as <name>.wav
+            "wav" {
+                Send-Combo "ctrl+f6"
+                if ($c.Arg -ne "") {
+                    Start-Sleep -Milliseconds 2000
+                    $wav = Get-ChildItem $capture -Filter *.wav | Sort-Object LastWriteTime | Select-Object -Last 1
+                    if ($wav -ne $null) {
+                        $dest = Join-Path $OutDir ($c.Arg + ".wav")
+                        Copy-Item $wav.FullName $dest -Force
+                        Write-Output ("{0,7} ms  wav {1}" -f $watch.ElapsedMilliseconds, $dest)
                     }
                 }
             }
@@ -340,6 +375,25 @@ try {
                     Write-Output ("{0,7} ms  mem {1} FAILED (emulated RAM not found)" -f $watch.ElapsedMilliseconds, $c.Arg)
                 }
             }
+            # mouse, in the game's 320x200 coordinates (the window is 640x400: scaler normal2x)
+            "move" {
+                $m = $c.Arg -split "\s+"
+                [ScInput]::Mouse($script:hwnd, 0x0200, [int]$m[0] * 2 + 1, [int]$m[1] * 2 + 1, 0)
+            }
+            "click" {
+                $m = $c.Arg -split "\s+"
+                $x = [int]$m[0] * 2 + 1; $y = [int]$m[1] * 2 + 1
+                $right = $m.Count -ge 3 -and $m[2] -eq "right"
+                [ScInput]::Mouse($script:hwnd, 0x0200, $x, $y, 0)
+                Start-Sleep -Milliseconds 120
+                if ($right) { [ScInput]::Mouse($script:hwnd, 0x0204, $x, $y, 2) } else { [ScInput]::Mouse($script:hwnd, 0x0201, $x, $y, 1) }
+                Start-Sleep -Milliseconds 150
+                if ($right) { [ScInput]::Mouse($script:hwnd, 0x0205, $x, $y, 0) } else { [ScInput]::Mouse($script:hwnd, 0x0202, $x, $y, 0) }
+            }
+            # skip a cutscene (frontend_check: the same through its own path)
+            "skip" { Send-Combo "esc" }
+            # type letters, digits and spaces (one key each, shift for nothing: the game takes them as typed)
+            "type" { foreach ($ch in $c.Arg.ToLower().ToCharArray()) { if ($ch -eq " ") { Send-Combo "space" } else { Send-Combo ([string]$ch) }; Start-Sleep -Milliseconds 40 } }
             "quit" { $quit = $true }
             default { throw "unknown command '$($c.Cmd)'" }
         }

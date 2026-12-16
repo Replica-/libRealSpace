@@ -167,9 +167,11 @@ SCZone *SCGameFlow::CheckZones(void) {
                         Mouse.buttons[MouseButton::LEFT].event = MouseButton::NONE;
                         zone->onAction();
                     }
-                    Point2D p = {160 - static_cast<int32_t>(zone->label->length() / 2) * 8, 180};
+                    // as the original: centred on the text's width, top row at y 177, glyph advances only (no extra spacing)
+                    Point2D p = {0, 175};
                     VGA.getFrameBuffer()->printText(fnt, &p, (char *)zone->label->c_str(), color, 0,
-                                                    static_cast<uint32_t>(zone->label->length()), 3, 5);
+                                                    static_cast<uint32_t>(zone->label->length()), 0, 5,
+                                                    TEXT_JUSTIFY_CENTER, 320);
                     return zone;
                 }
             }
@@ -184,9 +186,10 @@ SCZone *SCGameFlow::CheckZones(void) {
                     Mouse.buttons[MouseButton::LEFT].event = MouseButton::NONE;
                     zone->onAction();
                 }
-                Point2D p = {160 - ((int32_t)(zone->label->length() / 2) * 8), 180};
+                Point2D p = {0, 175};
                 VGA.getFrameBuffer()->printText(fnt, &p, (char *)zone->label->c_str(), color, 0,
-                                                static_cast<uint32_t>(zone->label->length()), 3, 5);
+                                                static_cast<uint32_t>(zone->label->length()), 0, 5,
+                                                TEXT_JUSTIFY_CENTER, 320);
 
                 return zone;
             }

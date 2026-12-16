@@ -172,9 +172,10 @@ void SCRegister::checkKeyboard(void) {
 
             stop();
         } else {
-            if (GameState.player_firstname.empty())
+            // the original fills the fields in order: surname (0), first name (1), callsign (2)
+            if (GameState.player_name.empty())
                 activateEditor(0);
-            else if (GameState.player_name.empty())
+            else if (GameState.player_firstname.empty())
                 activateEditor(1);
             else if (GameState.player_callsign.empty())
                 activateEditor(2);

@@ -44,7 +44,10 @@ void EventManager::initialize() {
     SDL_JoystickEventState(SDL_ENABLE);
     SDL_GameControllerEventState(SDL_ENABLE);
     
-    m_currentKeyStates = SDL_GetKeyboardState(&m_numKeys);
+    m_sdlKeyStates = SDL_GetKeyboardState(&m_numKeys);
+    m_keyStates.assign(m_sdlKeyStates, m_sdlKeyStates + m_numKeys);
+    m_injectedKeys.assign(m_numKeys, 0);
+    m_currentKeyStates = m_keyStates.data();
     m_previousKeyStates.resize(m_numKeys);
     
     // Copier l'état initial du clavier
@@ -318,6 +321,15 @@ void EventManager::update() {
         }
     }
     // L'état du clavier est mis à jour automatiquement par SDL_PumpEvents() appelé par SDL_PollEvent()
+    for (int i = 0; i < m_numKeys; i++) {
+        m_keyStates[i] = (Uint8) (m_sdlKeyStates[i] | m_injectedKeys[i]);
+    }
+}
+
+void EventManager::injectKey(SDL_Scancode key, bool down) {
+    if ((int) key >= 0 && (int) key < m_numKeys) {
+        m_injectedKeys[key] = down ? 1 : 0;
+    }
 }
 
 void EventManager::handleJoystickEvent(const SDL_Event& event) {
