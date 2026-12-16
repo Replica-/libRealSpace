@@ -174,6 +174,7 @@ void DebugStrike::keyShowNavMap() {
 //   log : write target, radar and weapon state to autotest.log    shot NAME : save the frame as NAME.bmp
 //   sfx 0|1 / music 0|1 : SOUND FX / MUSIC off or on, as Alt+S / Alt+M
 //   tune N : play flight tune N on the mixer (after "music 0": reference recordings of each tune)
+//   engine 0|1 / digital 0|1 : ENGINE / DIGITAL FX          fx N : effect N at the camera, full volume
 //   quit : leave the program
 void DebugStrike::autotestTick() {
     if (autotest_script.empty()) {
@@ -313,13 +314,27 @@ void DebugStrike::autotestTick() {
             }
             continue;
         }
-        if (cmd == "sfx" || cmd == "music") {
-            // sfx 0|1 / music 0|1: SOUND FX / MUSIC as Alt+S / Alt+M set them in flight (music-only recordings);
-            // outside the chain below (C1061)
-            SCGameOptions::set(cmd == "sfx" ? SCGameOptions::SOUND_FX : SCGameOptions::MUSIC, std::atoi(arg.c_str()) != 0);
+        if (cmd == "sfx" || cmd == "music" || cmd == "engine" || cmd == "digital") {
+            // sfx / music / engine / digital 0|1: SOUND FX, MUSIC, ENGINE, DIGITAL FX as Alt+S / Alt+M / Alt+E and
+            // the AUDIO screen set them in flight (recordings of one kind of sound); outside the chain below (C1061)
+            SCGameOptions::Id id = cmd == "sfx"      ? SCGameOptions::SOUND_FX
+                                   : cmd == "music"  ? SCGameOptions::MUSIC
+                                   : cmd == "engine" ? SCGameOptions::ENGINE_SOUND
+                                                     : SCGameOptions::DIGITAL_FX;
+            SCGameOptions::set(id, std::atoi(arg.c_str()) != 0);
             if (this->current_mission != nullptr) {
                 this->current_mission->applyAudioOptions();
             }
+            continue;
+        }
+        if (cmd == "fx") {
+            // fx N: effect N (SoundEffectIds) at the camera, full volume, as the game chooses it (digitized clip or
+            // SOUNDFX sequence): reference recordings of each effect; outside the chain below (C1061)
+            if (this->current_mission != nullptr) {
+                this->current_mission->playEffect((SoundEffectIds) std::atoi(arg.c_str()),
+                                                  SCRenderer::getInstance().getCamera()->getPosition());
+            }
+            printf("AUTOTEST frame %d: fx %s\n", this->autotest_frame, arg.c_str());
             continue;
         }
         if (cmd == "tune") {

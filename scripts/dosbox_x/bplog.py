@@ -27,7 +27,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import sc  # noqa: E402
 
-LOG = os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "dosbox_x", "bplog.txt")
+# DBX_BPLOG: another file for a second instance (with DBX_WORK / DBX_CMD_PORT), so two never share one
+LOG = os.environ.get("DBX_BPLOG") or os.path.join(os.path.dirname(os.path.dirname(HERE)), "out", "dosbox_x", "bplog.txt")
 _ID = re.compile(r"id=(\d+)")
 
 

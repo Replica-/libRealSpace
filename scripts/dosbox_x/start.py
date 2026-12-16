@@ -75,7 +75,8 @@ def copy_game(mission):
     # Tactical Operations missions (MISN-A1 .. MISN-G3: a letter after the dash) need SCTO1.CFG's archives
     # (tobigtre.tre / tovoclst.tre instead of bigtre.tre / voclist.tre). STRIKE.EXE always opens sc.cfg, whatever
     # its command line says (DOSBox-X's file log, 2026-12-16), so the copy's SC.CFG gets SCTO1.CFG's content.
-    if len(mission) > 5 and mission[5].isalpha():
+    # (only MISN- names: GAUNTLET's 6th letter made it a TO mission, and STRIKE.EXE exited at once)
+    if mission.upper().startswith("MISN-") and len(mission) > 5 and mission[5].isalpha():
         shutil.copy2(os.path.join(GAME_DIR, "SCTO1.CFG"), os.path.join(GAME, "SC.CFG"))
     new = b"\x14" + ("sc.cfg " + mission).ljust(19)[:19].encode("ascii") + b"\r"
     at = data.find(old)
