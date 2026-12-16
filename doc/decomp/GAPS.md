@@ -1011,3 +1011,35 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     runs TO missions through STRIKE.EXE once the game copy's SC.CFG holds SCTO1.CFG (STRIKE.EXE always opens sc.cfg;
     `start.py` does it). Both presses land within 2 km, the NAV 2 Mirage pair closes to 1.1 km and falls back to
     12-17 km in both, and the hands-off F-22B reaches the same 478-482 m/s at 10 km by 245 s.
+63. **The other 29 Tactical Operations missions compared (2026-12-16, `MISN-TO.md`)** `done`. A2 to H1 (A2, B1-B4,
+    BW, C1-C4, CW, CY, CZ, D1, D2, DW, E1-E4, F1-F4, FX, G1-G3, H1) flown once each in both games with the standard
+    keys. They agree (jump points, which enemies are met, their distances and speeds) once items 64-67 were fixed;
+    open: item 68. The hands-off original often dies early (C2-C4, D2, E1, E3, F1, G1, H1), so those runs are short.
+64. **The autopilot arrival heading was turned around for 0 and 180 (2026-12-16)** `done`. A scene's arrival heading
+    turns the north vector by -heading (sub_556D4: x' = x cos + y sin, y' = y cos - x sin): 0 north, 90 west, 180
+    south. The remake took azimuth = 180 - heading, right for 90 / 270 (base MISN-8C agreed) and backwards for 0 /
+    180; TO MISN-A2 (180) flew north instead of south, E1-E4 likewise. Now azimuth = heading. Sweep 203: the
+    15-mission sample unchanged.
+65. **The remake crashed at random loading the F-22 cockpit (2026-12-16)** `done`. RLEShape::init read an LZ shape
+    from 2 bytes in instead of 6 (every other LZ reader skips "LZ" and the uint32 size): a 5078-byte shape began with
+    code 470, read past the 258-entry dictionary and threw length_error (exit C0000409) whenever the heap garbage
+    there made a huge vector; F2 crashed 5 times in 7, A1 and B1 once. The shape now decodes to its stored size.
+    LZBuffer refuses a first code past the dictionary, and the headless debugger prints the stack on abort().
+66. **Scene opcodes 0x80 / 0x81 / 0x82 name an area, not a scene (2026-12-16)** `done`. sub_51106 takes entry n of
+    the area list (sub_53034, +1Ah) and the first scene whose area is that one (sub_532AD; scene +4 is the area, the
+    object sub_53236 asks "contains"). They differ wherever a scene has no area: TO MISN-B2's ENABLE 2 opens Jackal
+    Base (scene 3), and the remake, which opened scene 2 (already on), never jumped there after the rendezvous; the
+    original does. Also changes base 1C, 2A, 4B, 4C, 6B, 6D, 6X, 7C, 7D, 12A, 13B. Sweep 205 (with item 67): same as
+    203 but MISN-1C, whose return-leg Mirage pair (area 3) now spawns and is shot down (air_kills 4/4, was 2/4).
+    4B, 4C, 6B, 6D, 6X, 7D, 12A, 13B (`mission_logs205x`): every outcome as in runs 143 / 149 / mlog_6x2; 12A
+    ends with 0 aircraft left (was 3), 7D strike with 4 (was 6).
+67. **GOG's ground attack had no speed brake in the remake (2026-12-16)** `done`. States 0/1 (85A9:0343) and 4
+    (85A9:00B9, cruise speed +A5h) write the wanted speed 4E85, which the speed hold 13fc:0740 flies with its brake;
+    the remake used the listing's notch, which has none. TO MISN-B1's A-10s fire a Maverick at once and slowed from
+    244 m/s to 140 in 40 s; now to 118 in 14 s and hold 109-118 (original: 114 in 8 s, then 100-120).
+68. **TO MISN-F2: the carrier's two CAP F-18s (parts 22 / 23, F18LOADX, 3000 m over the carrier) spawn in the remake,
+    not in the original (2026-12-16)** `open`. Both third presses stop in the carrier scene; the original shows no
+    F-18 (scans list only Billy) and its fourth press jumps on to Patrol 3, the remake meets the pair at 14-19 km
+    and makes no fourth jump. Not the scene lookup (item 66), not the 20 km cylinder. To read: what keeps those
+    two cast members from sub_530FF in the original (their part fields differ from the F18LOADA ones only in the
+    placement byte, 0).
