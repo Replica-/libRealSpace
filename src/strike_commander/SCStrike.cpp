@@ -1516,13 +1516,15 @@ const char *SCStrike::autopilotRefusal(bool landing) {
             }
         }
     }
-    // sub_54121(camp 0xFF): an active enemy aircraft within 18520, or one destroyed and still falling
+    // sub_54121(camp 0xFF): an active enemy aircraft within 18520, or one destroyed and still falling. GOG 5c6a:382f
+    // measures with the approximate length (6415:027a = sub_5828E), which reads up to 5% long: TO MISN-F2's carrier
+    // CAP at 17.6 km is 18.4 km to it
     Vector3D pos = m->player->plane->position;
     for (auto a : m->actors) {
         if (a->team_id != 0xFF || !a->is_active || a->plane == nullptr) {
             continue;
         }
-        if (a->is_destroyed || (a->plane->position - pos).Length() < 18520.0f) {
+        if (a->is_destroyed || originalDistance(a->plane->position - pos) < 18520.0f) {
             return "ENEMIES NEAR";
         }
     }
@@ -1535,7 +1537,8 @@ const char *SCStrike::autopilotRefusal(bool landing) {
     }
     if (!landing && this->nav_point_id < m->waypoints.size() && m->waypoints[this->nav_point_id]->spot != nullptr) {
         Vector3D dest = m->waypoints[this->nav_point_id]->spot->position;
-        if (m->current_area_id == m->getAreaID(dest) && (dest - pos).Length() < 500.0f) {
+        // 5c6a:3e7c: the same approximate length against 1F400h (500 m)
+        if (m->current_area_id == m->getAreaID(dest) && originalDistance(dest - pos) < 500.0f) {
             return "ALREADY NEAR";
         }
     }

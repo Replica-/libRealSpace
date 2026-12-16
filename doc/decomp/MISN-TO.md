@@ -6,8 +6,8 @@ the game copy's SC.CFG) and `m3c_watch.py 330 4 out/to/XX/orig1.txt`; remake aut
 `mxx_a.out`, `autotest_mxx.log`. Original samples begin once the player is airborne (as in every base mission), so
 the comparison is tied to the autopilot jumps. Speeds: original m/s, remake knots.
 
-Four remake bugs came out of it (GAPS 64-67) and one open difference (GAPS 68). The rows below are after the
-fixes (the 13 missions they touch were run again).
+Five remake bugs came out of it (GAPS 64-68). The rows below are after the fixes (the 13 missions they touch were
+run again).
 
 | Mission | Player | Result |
 |---|---|---|
@@ -29,7 +29,7 @@ fixes (the 13 missions they touch were run again).
 | E3 | F-16 | Agrees: four F-18s 5-10 km at the stop, closing to 1-3 km (original player killed at about 70 s). |
 | E4 | F-16 | Agrees after 64 (north from heading 0); F-18 pair 1-3 km. The original's F-4s arrive at 155 s after an F-18 dies (program 8, flag 4 = kills); no F-18 died in the remake run. |
 | F1 | F-16 | Agrees: stop on the way at the same point, four F-18s 1-7 km. |
-| F2 | F-22B | Open (GAPS 68): the carrier's CAP F-18s spawn only in the remake. Crashed 5 in 7 loads before 65. |
+| F2 | F-22B | Agrees on the edge (GAPS 68): third press stops 19-20 km short of the carrier, its CAP F-18 pair 18.8-20 km off in both. The original's fourth press (9 s after the arrival) jumps on to Patrol 3; the remake's at frame 5100 finds the nearer F-18 at 18402 by GOG's approximate length, under ENEMIES NEAR's 18520, one second earlier it jumps to the same point. Crashed 5 in 7 loads before 65. |
 | F3 | F-16 | No nav points (empty MSGS): no jump in either, so not comparable for the player's climb (the original's run starts airborne); the deck F-18s chase and fall behind in both. |
 | F4 / FX | F-16 | Agree: F-18 pair 3-6 km, one pair chases the hands-off player in both. |
 | G1 | F-16 | Agrees: F-4 pair 16 km at the stop, closing to 2 km. |

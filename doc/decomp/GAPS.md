@@ -1013,8 +1013,7 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     12-17 km in both, and the hands-off F-22B reaches the same 478-482 m/s at 10 km by 245 s.
 63. **The other 29 Tactical Operations missions compared (2026-12-16, `MISN-TO.md`)** `done`. A2 to H1 (A2, B1-B4,
     BW, C1-C4, CW, CY, CZ, D1, D2, DW, E1-E4, F1-F4, FX, G1-G3, H1) flown once each in both games with the standard
-    keys. They agree (jump points, which enemies are met, their distances and speeds) once items 64-67 were fixed;
-    open: item 68. The hands-off original often dies early (C2-C4, D2, E1, E3, F1, G1, H1), so those runs are short.
+    keys. They agree (jump points, which enemies are met, their distances and speeds) once items 64-68 were fixed. The hands-off original often dies early (C2-C4, D2, E1, E3, F1, G1, H1), so those runs are short.
 64. **The autopilot arrival heading was turned around for 0 and 180 (2026-12-16)** `done`. A scene's arrival heading
     turns the north vector by -heading (sub_556D4: x' = x cos + y sin, y' = y cos - x sin): 0 north, 90 west, 180
     south. The remake took azimuth = 180 - heading, right for 90 / 270 (base MISN-8C agreed) and backwards for 0 /
@@ -1037,9 +1036,12 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     (85A9:00B9, cruise speed +A5h) write the wanted speed 4E85, which the speed hold 13fc:0740 flies with its brake;
     the remake used the listing's notch, which has none. TO MISN-B1's A-10s fire a Maverick at once and slowed from
     244 m/s to 140 in 40 s; now to 118 in 14 s and hold 109-118 (original: 114 in 8 s, then 100-120).
-68. **TO MISN-F2: the carrier's two CAP F-18s (parts 22 / 23, F18LOADX, 3000 m over the carrier) spawn in the remake,
-    not in the original (2026-12-16)** `open`. Both third presses stop in the carrier scene; the original shows no
-    F-18 (scans list only Billy) and its fourth press jumps on to Patrol 3, the remake meets the pair at 14-19 km
-    and makes no fourth jump. Not the scene lookup (item 66), not the 20 km cylinder. To read: what keeps those
-    two cast members from sub_530FF in the original (their part fields differ from the F18LOADA ones only in the
-    placement byte, 0).
+68. **TO MISN-F2: the fourth press jumps on in the original, ENEMIES NEAR in the remake (2026-12-16)** `done`.
+    The first reading (no CAP F-18s in the original) was wrong: the scans ran just before the arrival and just after
+    the fourth press, but Billy's air target was the F-18 8A5E. Read live (out/to/F2/parts*.txt): parts 22 / 23 are
+    active, side FF, flags 01, 18.8-19.4 km off 1 s after the arrival, loitering and turning back to the player
+    2-4 s later than the remake's F-18#23. The autopilot's enemy count (5c6a:382f) measures with the approximate
+    length (6415:027a = sub_5828E, up to 5% long); the remake used the exact one, which made the press refuse
+    earlier. Now the approximate length for ENEMIES NEAR (18520) and ALREADY NEAR (500, 5c6a:3e7c). F2 stays on the
+    edge: at frame 5100 the CAP is 18402 by GOG's measure (refused), at 5040 the press is taken and jumps to Patrol
+    3 at (60000, -50000), the original's (60739, -50025). Sweep 206 = 205.
