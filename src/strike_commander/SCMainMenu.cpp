@@ -35,12 +35,29 @@ std::string SCMainMenu::findLatestSave() {
     return best;
 }
 
+// CONTINUE GAME: the game saved on its own (AUTOSAVE.SAV, the original's own temporary save, not a player's save:
+// with only TEST.SAV the original greys it out).
+static const char *CONTINUE_SAVE = "AUTOSAVE.SAV";
+
+static bool fileExists(const char *name) {
+    boost::system::error_code ec;
+    return boost::filesystem::is_regular_file(name, ec);
+}
+
 void SCMainMenu::OnContinue(void) {
-    std::string latest = findLatestSave();
-    if (latest.empty()) {
+    if (!fileExists(CONTINUE_SAVE)) {
         return;
     }
-    this->LoadGame(latest);
+    this->LoadGame(CONTINUE_SAVE);
+}
+
+void SCMainMenu::updateSaveButtons(void) {
+    if (this->continueButton != nullptr) {
+        this->continueButton->setEnable(fileExists(CONTINUE_SAVE));
+    }
+    if (this->loadButton != nullptr) {
+        this->loadButton->setEnable(!findLatestSave().empty());
+    }
 }
 
 void SCMainMenu::OnLoadGame() { 
@@ -54,6 +71,8 @@ void SCMainMenu::OnLoadGame() {
 }
 
 void SCMainMenu::OnStartNewGame() {
+    // the original fades the menu to black before the registration screen
+    VGA.fadeOut(30, 6);
     SCGameFlow *gfl = new SCGameFlow();
     GameState.Reset();
     gfl->init();
@@ -87,6 +106,9 @@ SCMainMenu::SCMainMenu() {
 SCMainMenu::~SCMainMenu() {}
 
 void SCMainMenu::focus(void) {
+    if (!this->focused) {
+        updateSaveButtons();
+    }
     this->focused = true;
     if (!this->music_playing) {
         Mixer.switchBank(0);
@@ -109,6 +131,7 @@ void SCMainMenu::init(void) {
     LoadButtons();
     LoadBoard();
     LoadBackgrounds();
+    updateSaveButtons();
 
     timer = 4200;
 }
@@ -142,7 +165,7 @@ void SCMainMenu::LoadButtons(void) {
                                                           &continuePosition);
     button->appearance[SCButton::APR_DOWN].InitWithPosition(subPak.GetEntry(5)->data, subPak.GetEntry(5)->size,
                                                             &continuePosition);
-    button->setEnable(!findLatestSave().empty());
+    this->continueButton = button;
     buttons.push_back(button);
 
     button = new SCButton();
@@ -152,7 +175,7 @@ void SCMainMenu::LoadButtons(void) {
                                                           &loadGamePosition);
     button->appearance[SCButton::APR_DOWN].InitWithPosition(subPak.GetEntry(6)->data, subPak.GetEntry(6)->size,
                                                             &loadGamePosition);
-    button->setEnable(true);
+    this->loadButton = button;
     buttons.push_back(button);
 
     button = new SCButton();
@@ -263,7 +286,13 @@ void SCMainMenu::runFrame(void) {
 
     VGA.getFrameBuffer()->drawShape(&board);
 
-    drawButtons();
+    // a greyed-out button is not drawn: the board's own engraved label shows (MAINMENU.PAK has no greyed picture)
+    for (auto button : buttons) {
+        if (button->isEnabled()) {
+            RLEShape ap = button->appearance[button->getAppearance()];
+            VGA.getFrameBuffer()->drawShape(&ap);
+        }
+    }
     if (this->frequest!= nullptr && this->frequest->opened) {
         this->frequest->draw(VGA.getFrameBuffer());
     }

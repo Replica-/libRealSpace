@@ -53,7 +53,38 @@ void SCRegister::init() {
     paletteReader.Set(palettesPak.GetEntry(OPTPALS_PAK_STARTGAME_REGISTRATION)->data, palettesPak.GetEntry(OPTPALS_PAK_STARTGAME_REGISTRATION)->size);
     this->palette.ReadPatch(&paletteReader);
 
-    this->font = FontManager.GetFont("..\\..\\DATA\\FONTS\\SM-FONT.SHP");
+    // The original writes the names as typed with the licence form's font (FORMFONT.SHP) in dark blue ink,
+    // RGB (20, 36, 60) on its screen (doc/decomp/FRONTEND.md).
+    this->font = FontManager.GetFont("..\\..\\DATA\\FONTS\\FORMFONT.SHP");
+    {
+        uint8_t glyph = 0;
+        RLEShape *a = this->font != nullptr ? this->font->GetShapeForChar('a') : nullptr;
+        if (a != nullptr) {
+            FrameBuffer probe(320, 200);
+            probe.fillWithColor(0);
+            Point2D at = {10, 10};
+            RLEShape copy = *a;
+            copy.SetPosition(&at);
+            probe.drawShape(&copy);
+            for (size_t i = 0; i < 320 * 200 && glyph == 0; i++) {
+                glyph = probe.framebuffer[i];
+            }
+        }
+        int best = 0;
+        int bestDist = 1 << 30;
+        for (int i = 0; i < 256; i++) {
+            int dr = (int)this->palette.colors[i].r - 20;
+            int dg = (int)this->palette.colors[i].g - 36;
+            int db = (int)this->palette.colors[i].b - 60;
+            int dist = dr * dr + dg * dg + db * db;
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = i;
+            }
+        }
+        this->ink = (uint8_t)(best - glyph);
+        printf("REGISTER: font colour %d, ink %d (offset %d)\n", glyph, best, this->ink);
+    }
 
     m_zoneName = new SCZone();
     m_zoneName->id = 0;
@@ -225,9 +256,11 @@ void SCRegister::runFrame(void) {
     std::string callsignDisplay  = (m_activeEditor==2) ? m_editorCallsign->getDisplayText()
                                                        : GameState.player_callsign;
 
-    fb->printText(this->font, {172,98}, firstNameDisplay, 0);
-    fb->printText(this->font, {88,98},  nameDisplay, 0);
-    fb->printText(this->font, {122,104}, callsignDisplay, 0);
+    // positions matched to the original's screen (first ink pixel of "smith" at (91, 97), "john" (176, 97),
+    // "ace" (124, 106))
+    fb->printText(this->font, {174,97}, firstNameDisplay, this->ink);
+    fb->printText(this->font, {91,97},  nameDisplay, this->ink);
+    fb->printText(this->font, {124,103}, callsignDisplay, this->ink);
 
     Mouse.draw();
 

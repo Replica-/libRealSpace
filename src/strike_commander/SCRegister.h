@@ -27,6 +27,8 @@ private:
     RLEShape book;
     std::string *current_entry{nullptr};
     RSFont *font{nullptr};
+    // offset added to the font's own pixel colour to get the original's dark blue ink
+    uint8_t ink{0};
 
     Keyboard* m_keyboard = nullptr;  // AJOUT
 

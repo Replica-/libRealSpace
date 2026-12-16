@@ -53,6 +53,10 @@ private:
     void OnLoadGame();
     void OnContinue(void);
     std::string findLatestSave();
+    // CONTINUE GAME and LOAD GAME are greyed out (not drawn over the board's engraved label) without their file
+    void updateSaveButtons(void);
+    SCButton *continueButton{nullptr};
+    SCButton *loadButton{nullptr};
 };
 
 #endif /* defined(__libRealSpace__SCMainMenu__) */
