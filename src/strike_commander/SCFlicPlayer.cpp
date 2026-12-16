@@ -12,8 +12,11 @@ static const char *FLIC_FILE = "..\\..\\DATA\\FLIC\\THEFLIC.FLX";
 static const char *FLIC_PAK = "..\\..\\DATA\\FLIC\\FLIC.PAK";
 
 // Durée d'une image : 475 unités de l'horloge de MENU.EXE (72633 : 198 périodes du compteur à
-// 1 193 182 Hz par unité), valeur choisie par 62497 sur une machine rapide.
-static const double FRAME_MS = 475.0 * 198.0 * 1000.0 / 1193182.0;
+// 1 193 182 Hz par unité, 78,8 ms), valeur choisie par 62497 sur une machine rapide. Mais 63113 n'attend
+// pas l'horloge : il mesure le décodage puis attend le reste dans une boucle de 1048:02F7 calibrée par
+// 62415 (1 250 000 / durée mesurée), qui dure ~18 % de plus que prévu. Le film original (GOG, DOSBox,
+// 25000 comme 90000 cycles) dure ~78 s, soit ~93 ms par image : c'est la durée mesurée qui est gardée.
+static const double FRAME_MS = 93.0;
 
 // Sons numérisés : nombre d'images déjà dessinées → entrée de FLIC.PAK, -1 sans son (table en 65299,
 // cibles 63400 à 64290). Le jeu ne les joue qu'avec une carte de son numérisé.

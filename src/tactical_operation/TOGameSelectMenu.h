@@ -4,7 +4,7 @@
 //  libRealSpace
 //
 //  Menu de la version CD-ROM après l'animation THEFLIC.FLX (MENU.EXE, strike_commander_re/analysis/menu_cd/README.md) :
-//  « PLAY STRIKE COMMANDER » ou « PLAY TACTICAL OPERATIONS ». Sans choix pendant 20 secondes, l'animation est rejouée.
+//  « PLAY STRIKE COMMANDER » ou « PLAY TACTICAL OPERATIONS ». Sans choix pendant ~68 secondes, l'animation est rejouée.
 //  Rangé dans tactical_operation parce qu'il lance Tactical Operations (la bibliothèque strike_commander ne la voit pas).
 //
 
@@ -21,7 +21,8 @@ public:
     void unFocus(void) override;
 
 private:
-    static const uint32_t IDLE_MS = 20000;
+    // mesuré sur l'original (GOG, DOSBox) : ~68 s sans choix avant que l'animation soit rejouée
+    static const uint32_t IDLE_MS = 68000;
     PakArchive tomenu;
     PakArchive panel_images;
     PakArchive button_images;
@@ -30,6 +31,9 @@ private:
     SCPanel panel;
     VGAPalette palette;
     uint32_t shown_at{ 0 };
+    // l'original ne montre pas le curseur avant que la souris bouge
+    Point2D cursor_at{ 0, 0 };
+    bool cursor_shown{ false };
 
     void applyPalette(PakEntry *entry);
     void onStrikeCommander();

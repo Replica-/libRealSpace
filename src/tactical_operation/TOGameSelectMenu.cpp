@@ -74,6 +74,8 @@ void TOGameSelectMenu::focus(void) {
     }
     this->focused = true;
     this->shown_at = SDL_GetTicks();
+    this->cursor_at = Mouse.getPosition();
+    this->cursor_shown = false;
     if (!this->music_playing) {
         Mixer.switchBank(0);
         Mixer.playMusic(23);
@@ -103,7 +105,13 @@ void TOGameSelectMenu::runFrame(void) {
     VGA.getFrameBuffer()->drawShape(&this->mountains);
     this->panel.checkButtons();
     this->panel.draw(VGA.getFrameBuffer());
-    Mouse.draw();
+    Point2D cursor = Mouse.getPosition();
+    if (cursor.x != this->cursor_at.x || cursor.y != this->cursor_at.y) {
+        this->cursor_shown = true;
+    }
+    if (this->cursor_shown) {
+        Mouse.draw();
+    }
     VGA.vSync();
 }
 
@@ -130,6 +138,10 @@ void TOGameSelectMenu::onTacticalOperations() {
     TOMainMenu *main = new TOMainMenu();
     main->init();
     Game->addActivity(main);
+    // the original plays the whole Strike Commander intro ("Origin presents ...") before the Tactical Operations menu
+    SCAnimationPlayer *intro = new SCAnimationPlayer();
+    intro->init();
+    Game->addActivity(intro);
 }
 
 // Copie du chargement de DebugGame::loadTO, sans la partie de débogage.
