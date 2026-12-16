@@ -50,6 +50,11 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 | Engine sound with SOUND FX off (Alt+S) | plays on (GAUNTLET, music off: -24 dBFS before and after Alt+S, silent only after Alt+E). GOG's Alt keys (32B4:01B5 table): E flips DS:5120, S 511D, M 511C; the engine routine 683C:0097 tests only 5120 and the digital driver 511F | stopped with the effects (`updateEngineSound` tested SOUND FX). Now plays on, -26 dBFS |
 | Fly-by whoosh (GAUNTLET fight, GOG's players logged with DOSBox-X breakpoints) | once in 150 s: GOG's test (67d1:0429) skips an aircraft whose drawn-object handle (object +0Eh) is null, so only aircraft on screen count; the enemy gunning the player from behind never did | every ~3 s while that enemy sat 170-199 m on the player's six (13 plays). Now only aircraft in the view (`Camera::inView`) |
 | Digitized effects (GOG's take table DS:D4F2, read live; its players 6865:0139, 67d1:003d / 00d6 and their seven callers) | a slot per event with random takes, a far take over 1000 m, always at full volume: explosion 3 (clip 2 far, 3 / 4 near), bomb release 8 (0 far, 1 near), aircraft gun hit 10 (10-12; FM when far), the player hit 9 (13-15, F1 view only), gear 4 / 5; clips 5-9 (the remake's EXPLOSION_4 and missile-launch clips) are never played and no missile launch has a sound; digitized effects need DIGITAL FX only, the SOUNDFX sequences SOUND FX | one clip per effect (explosions clip 2, the far take, even close; bombs clip 0; hits clip 10; launch clips played), volume by distance and nothing beyond 5 km, all gated by SOUND FX. Now as GOG (`RSSound::gogTake`, `SCMission::gogSlot`) |
+| End of a flight once the mission is decided (MISN-1A won or lost by its flag on the runway) | the flight ends within seconds, exit 0, score 400: GOG 5F30C (listing sub_53586), each frame: mission decided (+A1h / +AFh), on the ground, not out, under 5 m/s | went on until a landing. Now as GOG (`SCMission::update`) |
+| Game-flow shots (Wildcat trip: road and Hercules, shots 13 and 3) | 12 frames a second (a frame every 5-6 vblanks at 70 Hz): road 4.3 s, sky 4.4 s | a frame per 130 ms: 6.5 s and 6.75 s. Now 4.25 s and 4.5 s (`SCShot::runFrame`) |
+| Ledger (Wildcat office after MISN-1A..1C) | text 6 px higher, amounts as "4850 000" with the last digit at x 241, GBU-15 before LAU-3 | lower, "4 850 000" wider. Both pages now pixel-identical |
+| Kill board (same office) | header y 46, rows every 15 px from y 61, names x 83, counts right-aligned on x 249 / 289, letters touching, "ACE" in capitals; only the strip from y 151 down leaves it ("Return to office") | rows every 12 px from y 73, counts left-aligned, "ace", the whole screen a "Return to base" zone. Now pixel-identical |
+| ESC on the ledger or the kill board | back to the office | opened the options menu |
 
 ## Differences found (not fixed)
 
@@ -94,8 +99,21 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 ## Not compared
 
 * Campaign cutscenes (MID 2, 3, 5, 12, 14-17, 20, 34, 36; node entry scripts 8, 45, 46, 47, 48 and the mission
-  scripts) and the death cutscene (MID 33): they play only after a flown mission. Loading a save does not run a
-  node's entry script (remake `runEffectAfterLoad`; the original probably the same). A way: a stand-in STRIKE.EXE
-  that reports the mission won, or DOSBox-X save states after each mission.
-* Mission report, newspaper, kill board, cash screen, in-game options, save dialog, credits, the TO screens beyond
-  its menu, the training missions themselves.
+  scripts) and the death cutscene (MID 33). They are now reachable: see "Campaign runs" below.
+* Newspaper, in-game options, save dialog, credits, the TO screens beyond its menu, the training missions
+  themselves. (No separate mission-report screen shows after MISN-1A..1C in the original: the front end goes straight
+  back to the hub.)
+
+## Campaign runs (both games, 2026-12-17)
+
+* Original: `start.py CAMPAIGN` (SCCD -g from a clean folder) with `bridge.py`, then `campaign.py new fly:12 fly:1
+  fly:3` (MISN-1A, 1B, 1C won by their success flags, the STAT[0] word their PROG 1 maps: 12, 1, 3; 13 fails 1A).
+  The patched DOSBox-X adds the debugger commands MOUSE and SCREENSHOT; `ui.py` drives the menus with them and waits
+  for reference screens (out/campaign/screens). Never use shot.py or save states in the front end: stopping the CPU
+  repeatedly while it loads overlays crashes it (invalid opcode loop). `set_flag.py` writes a flag only in a stop
+  where the flag words are mapped (the JEMM window gives garbage elsewhere).
+* Remake: `frontend_check SCRIPT OUT --sc` with `flag N V` lines in flight (example scripts in out/campaign:
+  remake5.txt flies 1A-1C, takes the truck to Wildcat and opens the ledger and kill board). Use `--realtime` for any
+  timing: SCShot and the scenes run on the wall clock.
+* Wildcat after 1C: truck, road, Hercules, conversation 30, barracks; "Return to hangar" (80,80), "Enter Office"
+  (50,90), ledger (70,110), kill board (310,70).
