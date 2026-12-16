@@ -48,7 +48,8 @@ protected:
     bool stay_on_current_shot{false};
     VGAPalette original_palette;
     VGAPalette previous_palette;
-    uint64_t frame_tick{0};
+    // time of the next frame step, in ms (SDL_GetTicks)
+    double frame_tick{0.0};
 
     bool isInWindow(uint16_t frame_start, uint16_t nb_frames, int frame);
     MIDGAME_LAYER_REF findLayer(MIDGAME_SHOT *shot, int16_t layer_id);

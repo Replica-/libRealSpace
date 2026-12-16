@@ -675,17 +675,15 @@ void SCAnimationPlayer::runFrame(void){
     int fpsupdate = 0;
     if (!pause) {
         if (shot->fps > 0) {
-            uint64_t ticks = 60 / shot->fps;
-            if (ticks < 1) {
-                ticks = 1;
-            }
-            uint64_t now = (uint64_t)SDL_GetTicks() * 60 / 1000;
-            if (now - this->frame_tick >= ticks) {
+            // exact period (60 / fps in whole 60 Hz tics ran 9, 11, 13, 14, 16, 18... fps shots too fast)
+            double period = 1000.0 / (double)shot->fps;
+            double now = (double)SDL_GetTicks();
+            if (now - this->frame_tick >= period) {
                 fpsupdate = 1;
-                this->frame_tick += ticks;
-                if (now - this->frame_tick >= ticks) {
-                    printf("MIDGAME: plan %d, retard de %llu tics, cadence recalee\n", shot_counter,
-                           (unsigned long long)(now - this->frame_tick));
+                this->frame_tick += period;
+                if (now - this->frame_tick >= period) {
+                    printf("MIDGAME: plan %d, retard de %.0f ms, cadence recalee\n", shot_counter,
+                           now - this->frame_tick);
                     this->frame_tick = now;
                 }
             }
@@ -946,7 +944,7 @@ void SCAnimationPlayer::loadShot(std::string filename) {
     archive.LoadFromFile(filename.c_str(), this->midgames_shots[1]);
     this->shot_counter = 0;
     this->fps = 1;
-    this->frame_tick = (uint64_t)SDL_GetTicks() * 60 / 1000;
+    this->frame_tick = (double)SDL_GetTicks();
     for (auto shot : this->midgames_shots[1]) {
         resetShot(shot);
     }
