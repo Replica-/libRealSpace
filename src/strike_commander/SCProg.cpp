@@ -808,13 +808,27 @@ void SCProg::opGoto(const PROG &instruction) {
 }
 
 // 0x82 (4c6a:08d7): clears EQUAL, then sets it when the scene is enabled (scene numbered as by ENABLE/DISABLE_SCENE)
+// Cases 0x80 / 0x81 / 0x82 of the interpreter (sub_51106) name an AREA, not a scene: sub_53034 takes entry n of the
+// area list (+1Ah) and sub_532AD the first scene (0x27-byte entries, list +3Ah) whose area pointer (+4) is that
+// area. Scene n and area n differ wherever a scene has no area (area -1): in TO MISN-B2, ENABLE_SCENE 2 opens the
+// Jackal Base scene (scene 3, area 2), and the remake, which took scene 2 (the rendezvous, already on), never jumped
+// there; in MISN-C1, ENABLE_SCENE 4 is scene 5. Seen live: the original jumps to Jackal Base after the rendezvous.
+static MISN_SCEN *sceneOfArea(SCMission *mission, uint16_t area) {
+    for (auto scen : mission->mission->mission_data.scenes) {
+        if (scen->area_id >= 0 && (uint16_t) scen->area_id == area) {
+            return scen;
+        }
+    }
+    return nullptr;
+}
+
 void SCProg::opIfSceneEnabled(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
     this->compare_flag &= ~PROG_CMP_EQUAL;
-    const auto &scenes = this->mission->mission->mission_data.scenes;
-    if (instruction.arg < scenes.size() && scenes[instruction.arg]->is_enabled) {
+    MISN_SCEN *scen = sceneOfArea(this->mission, instruction.arg);
+    if (scen != nullptr && scen->is_enabled) {
         this->compare_flag |= PROG_CMP_EQUAL;
     }
 }
@@ -830,13 +844,8 @@ void SCProg::opEnableScene(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    int scene_id = 0;
-    for (auto scen : this->mission->mission->mission_data.scenes) {
-        if (scene_id == instruction.arg) {
-            scen->is_enabled = 1;
-            break;
-        }
-        scene_id++;
+    if (MISN_SCEN *scen = sceneOfArea(this->mission, instruction.arg)) {
+        scen->is_enabled = 1;
     }
 }
 
@@ -844,12 +853,7 @@ void SCProg::opDisableScene(const PROG &instruction) {
     if (!this->exec) {
         return;
     }
-    int scene_id = 0;
-    for (auto scen : this->mission->mission->mission_data.scenes) {
-        if (scene_id == instruction.arg) {
-            scen->is_enabled = 0;
-            break;
-        }
-        scene_id++;
+    if (MISN_SCEN *scen = sceneOfArea(this->mission, instruction.arg)) {
+        scen->is_enabled = 0;
     }
 }
