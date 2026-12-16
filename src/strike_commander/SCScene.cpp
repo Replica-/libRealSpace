@@ -1555,15 +1555,17 @@ std::vector<SCZone *> *KillBoardScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, st
     z->id     = 0;
     z->active = true;
     z->onclick = onclick;
-    z->label  = new std::string("Return to base");
+    // the original: only the strip under the board leaves it (from y 151-152 down, all across), labelled "Return to
+    // office"; a click on the board does nothing (DOSBox-X, Wildcat office, 2026-12-17)
+    z->label  = new std::string("Return to office");
     z->quad = new std::vector<Point2D *>();
     Point2D *p = new Point2D();
     p->x = 0;
-    p->y = 0;
+    p->y = 151;
     z->quad->push_back(p);
     p = new Point2D();
     p->x = 320;
-    p->y = 0;
+    p->y = 151;
     z->quad->push_back(p);
     p = new Point2D();
     p->x = 320;
@@ -1595,15 +1597,29 @@ void KillBoardScene::Render() {
         return scoreA > scoreB;
     });
     
-    fb->printText(this->font, {152, 60}, std::string("GROUND"), 0);
-    fb->printText(this->font, {240, 60}, std::string("AIR"), 0);
+    // Layout measured on the original's board (Wildcat office after MISN-1A..1C, DOSBox-X, 2026-12-17): header at
+    // y 46, rows from y 61 every 15 px, names from x 83, the two counts right-aligned on x 249 and 289 (the last
+    // digit's right column), the player's callsign in capitals like the
+    // squadron's. printText draws the glyph tops 1 px below the y given. BOARDFNT's letters touch: no space between
+    // them, where printText(font, coo, text, color) puts one.
+    auto board = [&](int x, int y, std::string text) {
+        Point2D at = {x, y};
+        fb->printText(this->font, &at, (char *) text.c_str(), 0, 0, (uint32_t) text.size(), 0, 0);
+    };
+    auto width = [&](const std::string &text) { return fb->getJustifiedTextWidth(this->font, text, 0); };
+    board(177, 45, "GROUND");
+    board(259, 45, "AIR");
+    position.y = 60;
     for (auto pil : sorted_board) {
-        position.x = 80;
-        fb->printText(this->font, position, pilot_names[pil.first], 0);
-        position.x += 130;
-        fb->printText(this->font, position, std::to_string(pil.second[KillBoardType::GROUND_KILL]), 0);
-        position.x += 30;
-        fb->printText(this->font, position, std::to_string(pil.second[KillBoardType::AIR_KILL]), 0);
-        position.y += 12;
+        std::string name = pilot_names[pil.first];
+        for (char &c : name) {
+            c = (char) toupper((unsigned char) c);
+        }
+        std::string ground = std::to_string(pil.second[KillBoardType::GROUND_KILL]);
+        std::string air = std::to_string(pil.second[KillBoardType::AIR_KILL]);
+        board(83, position.y, name);
+        board(250 - width(ground), position.y, ground);
+        board(290 - width(air), position.y, air);
+        position.y += 15;
     }
 }
