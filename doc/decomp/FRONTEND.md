@@ -30,44 +30,35 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 | Registration: ENTER moves to the next empty field (surname, first name, callsign) | yes | stayed in the surname field (all text went there) — `SCRegister::checkKeyboard` tested the fields in the wrong order |
 | Game-flow hover caption ("Transport to Strike Base", "Fly Mission", "Enter tent") | centred on its width, top row y 177, glyph advance only | 3 px extra per letter, 5 px lower, centred by 8 px per character |
 | Mouse cursor | arrow tip on the point, visor centred (-5..+5) | both drawn 4 px up-left (arrow 4 px off, visor 1 px) |
+| CD movie (THEFLIC.FLX) length | ~78 s, ~93 ms a frame: MENU.EXE (63113) measures the decode and waits out the rest of 475 clock units in a busy loop calibrated at 62415, which runs ~18 % long | 66 s, 78.8 ms a frame (`SCFlicPlayer` FRAME_MS now 93 ms) |
+| Choice menu idle before the movie replays | ~68 s | 20 s (`TOGameSelectMenu::IDLE_MS` now 68 s) |
+| Choice menu cursor | hidden until the mouse moves | arrow shown at once |
+| ESC in a cutscene, the CD movie, the intro or a conversation | skips it | opened the options menu (SKIP SCENE inside); Alt+O / the menu button still open it |
+| SC intro (MID_1.IFF) length | ~120 s: most 20 fps shots play at ~15 fps, the 60 fps opening shot at ~53, shot lengths measured from the scene cuts | ~97 s: frame period rounded down to whole 60 Hz tics (18 fps ran at 20); now exact periods and the measured rates in `resources/MID_1.IFF` |
+| AdLib music level (OPL) | hub tune -23.8 dBFS RMS, peaks 14408 | -36.9 dBFS, peaks 3468: `OplDevice::render` now adds Nuked OPL3's output x4.5 (+13 dB); speech was already equal |
+| Main menu without saves | CONTINUE GAME and LOAD GAME greyed (only the board's engraved label shows) | both drawn active. Now LOAD GAME needs a .SAV, CONTINUE GAME the remake's own AUTOSAVE.SAV (the original's own temporary save, GENSAVE/TMPSAV: with only TEST.SAV it stays grey); MAINMENU.PAK has no greyed picture, so a greyed button is not drawn |
+| Registration text | as typed, FORMFONT.SHP (the licence's font, colour 2 = dark blue), first ink pixel of "smith" at (91, 97) | SM-FONT in black, 3 px left, 1 px low |
+| Registration entry | the menu fades to black first | shown at once |
+| Route map (Europe to Mauritania) | the red route drawn at ~20 map px/s, a town's name shown when the line reaches it, ~1 s held, never scrolled past the 817 x 437 map | 15 px/s, every name at once, scrolled into black past the map's right edge. (The earlier "0.5 s" did not come back: before this change the remake's map already ran ~11 s.) |
+| Training menu | GAUNTLET button (GAUNTMEN.SHP) under SEARCH AND DESTROY: flies MISSIONS\GAUNTLET.IFF at once (loading screen, then airborne in the F-16) | missing |
+| Load dialog | 11 px right of and 4 px above the screen centre, names listed without ".SAV", "_" ready in the name field | centred (11 px left, 4 px low), "TEST.SAV", no cursor until clicked |
+| Object viewer name box | "F-16" in grey (56, 56, 56), centred | empty. Now SM-FONT in that grey: the original's small font is none of the data's fonts |
+| PLAY TACTICAL OPERATIONS | the whole SC intro, then the TO menu | the TO menu at once |
 
 ## Differences found (not fixed)
 
 ### Start (SCCD.EXE: CD movie, game choice menu)
-* THEFLIC.FLX decodes identically (sampled frames 0.0-0.3 % different), but the remake plays it in **66 s**, the
-  original in **~78 s** (same at 90000 cycles, so not the emulated CPU): the remake's 78.8 ms per frame
-  (`SCFlicPlayer` FRAME_MS, from MENU.EXE's 475 units) is ~18 % short; ~93 ms measured.
-* Idle on the choice menu before the movie replays: original **~68 s**, remake **20 s** (`TOGameSelectMenu::IDLE_MS`).
 * One palette-change frame: the original shows one frame drawn with the old palette (beacon close-up at ~14 s),
   the remake never does.
-* The remake shows the arrow cursor in the middle of the menu at once; the original shows none until the mouse moves.
-* ESC during the movie: the original skips it; the remake opens its options menu (Space/Enter still skip). Same for
-  every cutscene: ESC = options menu (SKIP SCENE inside), not skip.
-* Sound: menu tune 23 is **~17 dB quieter** in the remake (-34 vs -17 dBFS); in the movie the remake drops to
-  -35 dBFS in stretches where the original stays at -15 (the movie's music under the digitised sound).
 
 ### Strike Commander intro (SCCD.EXE -g)
-* Same shots, art and order, but the remake plays it in **~97 s**, the original in **~120 s** (also at 90000
-  cycles): from 37 s on the remake runs a steady **1.28x** fast. The remake's midgames are hand-written scripts
-  (`assets/MID_*.IFF`, frame rates per shot), the original builds them in code.
 * The remake prints subtitles under the pictures ("Dammit! You take him out or I will", ...); the original's CD intro
   shows none.
-
-### Main menu
-* Without saved games the original greys out CONTINUE GAME and LOAD GAME; the remake shows both active.
-* With a saved game (TEST.SAV) the original still greys out CONTINUE GAME (it wants another file), the remake
-  enables it.
-
-### Registration screen
-* Picture identical (0 %). The typed text: original as typed (lower case), dark blue ink, the licence's own font;
-  remake capitalises the first letter and draws in black with another font.
-* The original fades to black before it; the remake shows it at once.
 
 ### Game flow, first screens
 * Base exterior, "Transport to Strike Base", runway, Hercules flight, F-16 hub ("Fly Mission", "Enter tent"),
   tent, loadout: pictures identical (0-3 %; the rest was the caption and the cursor, fixed).
-* Route map (Europe to Mauritania): the original animates it for **~9.5 s** (the red route drawn in steps, the
-  map panning); the remake shows the finished map for **~0.5 s**.
+* The route map starts ~1.5 s later than in the original (the screens before it).
 * Zone edges: the original takes "Fly Mission" at (150,10) and "Enter tent" at (110,150), the remake does not
   (2 of 160 grid points); everything else agrees.
 * Tent: the original shows the visor over Stern, the woman on the cot and the objects lower right (about 15 of 160
@@ -75,26 +66,14 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 
 ### Conversations (Stern in the tent, the briefing)
 * Text, faces, backgrounds identical (1-2 % = lips). The remake falls behind by ~4 s over 52 s (~8 %) in the tent
-  conversation, ~1.5 s in the briefing.
+  conversation, ~1.5 s in the briefing. Not found yet: the recordings of the two runs do not line up (the
+  original's run sat on one screen for a minute), a fresh paired run is needed to time each line.
 * Speech level matches (-18.0 vs -18.7 dBFS); the remake's speech has less treble (resampled with filtering; the
   original's 11 kHz VOCs are played raw).
-* Background music ~**13 dB quieter** in the remake (-24 vs -37 dBFS) while speech matches: the AdLib music
-  (Nuked OPL3, `OplDevice::render`) is mixed far below the original's OPL level.
-
-### Training mission menu
-* The original has a **GAUNTLET** button; the remake has only SEARCH AND DESTROY, DOGFIGHT, CANCEL.
 
 ### Object viewer
-* The remake leaves the name box empty (original: "F-16"), draws the model larger (closer), smooth-shaded (the
-  original is flat-shaded) and turning another way.
-
-### Load game dialog
-* The remake draws the dialog 5 px lower, lists "TEST.SAV" (original "TEST", no extension), and has no text cursor
-  in the name field (original: "_" ready to type).
-
-### Tactical Operations entry
-* PLAY TACTICAL OPERATIONS: the original plays the full SC intro ("Origin presents ...") before its menu; the remake
-  goes straight to the menu.
+* The remake draws the model larger (closer), smooth-shaded (the original is flat-shaded) and turning another way;
+  the name's glyphs differ (see above).
 
 ## Not compared
 
