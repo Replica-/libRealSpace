@@ -64,8 +64,10 @@ public:
     void render(int16_t *out, int frames) override {
         buffer.resize((size_t)frames * 2);
         OPL3_GenerateStream(&chip, buffer.data(), (uint32_t)frames);
+        // Gain 4.5 (+13 dB): the original's AdLib music (GOG DOSBox, SB16, sbmixer) measures 13.1 dB louder (RMS)
+        // than Nuked OPL3's raw output, peaks 14408 vs 3468 (doc/decomp/FRONTEND.md, hub tune); speech matched.
         for (size_t i = 0; i < buffer.size(); i++) {
-            int v = out[i] + buffer[i];
+            int v = out[i] + buffer[i] * 9 / 2;
             if (v > 32767) {
                 v = 32767;
             }
