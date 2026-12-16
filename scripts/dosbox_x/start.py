@@ -2,6 +2,7 @@
 
     python -I scripts/dosbox_x/bridge.py          (leave running; the debugger's link)
     python scripts/dosbox_x/start.py [MISN-1A]     (prints DOSBox-X's pid; flight starts ~20-30 s later)
+    python scripts/dosbox_x/start.py CAMPAIGN      (the whole game, SCCD -g as shipped: menus by bridge MOUSE / keys)
 
 Then use sc.py / shot.py / stack.py / disasm.py in this folder; states.py saves and loads whole-machine states by
 name, bplog.py sets breakpoints that log and keep running (both need the patched build, see EXE).
@@ -67,6 +68,15 @@ def copy_game(mission):
                 or low.startswith("unins") or low.startswith("goggame")):
             continue
         shutil.copy2(src, os.path.join(GAME, name))
+    # CAMPAIGN: the loader as shipped (SCCD -g: the front end, then each mission's STRIKE.EXE and back), driven with
+    # the debugger's MOUSE command (patched build) and keys
+    if mission.upper() == "CAMPAIGN":
+        # a new career each time: no saves or mission files from the last run (they enable CONTINUE GAME)
+        for name in os.listdir(GAME):
+            low = name.lower()
+            if low.endswith((".tmp", ".sav")) or low in ("misn2op.iff", "op2misn.iff"):
+                os.remove(os.path.join(GAME, name))
+        return
     # SCCD -g starts "opttest.exe " with the tail "Fugitive    sc.cfg "; make it start strike.exe with
     # "sc.cfg <mission>" (STRIKE.EXE's main flies the last plain argument), as run_original.ps1 does
     path = os.path.join(GAME, "SCCD.EXE")

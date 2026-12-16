@@ -1203,6 +1203,18 @@ void SCStrike::checkKeyboard(void) {
     this->cockpit->mouse_control = this->mouse_control;
 }
 
+bool SCStrike::setMissionFlag(int n, int v) {
+    if (this->current_mission == nullptr) {
+        return false;
+    }
+    std::vector<int16_t> &flags = this->current_mission->mission->mission_data.flags;
+    if (n < 0 || (size_t) n >= flags.size()) {
+        return false;
+    }
+    flags[n] = (int16_t) v;
+    return true;
+}
+
 bool SCStrike::canSkipLanding() const {
     SCMission *m = this->current_mission;
     return m != nullptr && m->player_autoland != nullptr && m->player != nullptr && m->player->plane != nullptr &&

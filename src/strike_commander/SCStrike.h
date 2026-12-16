@@ -416,6 +416,8 @@ protected:
     virtual void keySpecKey1();
     virtual void keySpecKey2();
 public:
+    /** Test scripts: mission flag N = V, as the original's flag words are written under the debugger. */
+    bool setMissionFlag(int n, int v);
     /** QUIT MISSION of the ESC menu: ends the flight like the original ESC key. */
     void quitMission() { this->keyEndMission(); }
     // true while the player's automatic landing is flying the aircraft

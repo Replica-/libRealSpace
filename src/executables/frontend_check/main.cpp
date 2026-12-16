@@ -16,6 +16,7 @@
 //   <ms> type STRING         typed text (SDL_TEXTINPUT, for name fields; run_original.ps1 presses the keys)
 //   <ms> shot NAME           OUTDIR/NAME.bmp, the 320x200 picture (window 1280x960 read back and scaled down)
 //   <ms> skip                end the current cutscene (the original: ESC; the remake: what SKIP SCENE does)
+//   <ms> flag N V            mission flag N = V in the flight in progress
 //   <ms> quit
 // Lines starting with # are ignored.
 //
@@ -247,6 +248,14 @@ private:
         } else if (c.cmd == "skip") {
             // the original's ESC on a cutscene; here ESC opens the options menu, whose SKIP SCENE stops the activity
             this->stopTopActivity();
+        } else if (c.cmd == "flag") {
+            // flag N V: mission flag N = V in the flight in progress (the original: the flag words under the
+            // debugger, scripts/dosbox_x/m2_flags.py); MISN-1A's flag 13 wins it
+            int n = 0, v = 0;
+            SCStrike *strike = this->hasActivity() ? dynamic_cast<SCStrike *>(this->getCurrentActivity()) : nullptr;
+            if (std::sscanf(c.arg.c_str(), "%d %d", &n, &v) != 2 || strike == nullptr || !strike->setMissionFlag(n, v)) {
+                printf("flag %s: no flight or no such flag\n", c.arg.c_str());
+            }
         } else if (c.cmd == "quit") {
             this->quitting = true;
         } else if (c.cmd == "video" || c.cmd == "mem" || c.cmd == "wav") {
