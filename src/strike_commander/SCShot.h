@@ -41,6 +41,9 @@ protected:
     RSImageSet* getShape(uint8_t shpid);
     virtual void checkKeyboard(void);
     int fps;
+    // SCShot::runFrame's 12 fps clock: start time and frames stepped
+    Uint32 shot_start_ms{0};
+    int shot_frames{0};
 };
 
 class EndMissionScene : public SCShot {

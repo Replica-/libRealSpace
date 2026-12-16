@@ -131,11 +131,16 @@ void SCShot::runFrame(void) {
     VGA.activate();
     VGA.getFrameBuffer()->fillWithColor(0);
     ByteStream paletteReader;
-    int fpsupdate = 0;
-    fpsupdate = (SDL_GetTicks() / 10) - this->fps > 12;
-    if (fpsupdate) {
-        this->fps = (SDL_GetTicks() / 10);
+    // The original plays these game-flow shots (the Wildcat trip's road and Hercules, shots 13 and 3) at 12 frames a
+    // second: its picture changes every 5 or 6 vertical blanks of the 70 Hz mode, 5.83 on average (DOSBox-X capture,
+    // 2026-12-17). Was one frame per 130 ms, about 1.5 times too slow. At most one step per call, so no frame is skipped.
+    const Uint32 now = SDL_GetTicks();
+    if (this->shot_start_ms == 0) {
+        this->shot_start_ms = now;
     }
+    const int due = (int) ((now - this->shot_start_ms) * 12 / 1000);
+    int fpsupdate = due > this->shot_frames ? 1 : 0;
+    this->shot_frames += fpsupdate;
 
     bool ended = false;
     int cpt = 0;
