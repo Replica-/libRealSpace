@@ -26,8 +26,9 @@ bool fileExists(const std::string &path) {
 
 // Ready-made setup for the player's VKB sticks, found by the name SDL gives them, so it does not matter in which order
 // Windows lists them:
-// - VKB Gunfighter: axis 0 (X) rolls, axis 1 (Y) pitches;
-// - VKB Sim Gladiator NXT: axis 1 (Y) is the throttle, axis 0 (X, the strafe axis) is the rudder.
+// - VKB Space Gunfighter: axis 0 (X) rolls, axis 1 (Y) pitches, axis 5 (Rot Z, the twist, its last axis) is the rudder
+//   (strafe left / right);
+// - VKB Sim Gladiator NXT: axis 1 (Y) is the throttle; its axis 0 (X) is the rudder only without a Gunfighter.
 // It is applied at every start over what the bindings file says for these four axes, until one of them is assigned by hand
 // in CONTROLS (that sets [Input] joystick_profile = custom). Pushing forward gives a negative raw value, hence scale -1 for
 // pitch and throttle, like the default gamepad bindings.
@@ -94,16 +95,20 @@ void applyVkbProfile() {
     if (gunfighter >= 0) {
         bindAxis(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_X), gunfighter, 0, 1.0f);
         bindAxis(CreateAction(InputAction::SIM_START, SimActionOfst::CONTROLLER_STICK_LEFT_Y), gunfighter, 1, -1.0f);
+        bindAxis(gamemenu::ACTION_RUDDER_AXIS, gunfighter, 5, 1.0f);
         bindButton(CreateAction(InputAction::SIM_START, SimActionOfst::FIRE_GUN), gunfighter, 0);
         bindButton(CreateAction(InputAction::SIM_START, SimActionOfst::FIRE_MISSILE), gunfighter, 1);
         bindButton(CreateAction(InputAction::SIM_START, SimActionOfst::TARGET_CLOSEST), gunfighter, 2);
-        printf("[menu] VKB Gunfighter (joystick %d): roll axis 0, pitch axis 1, button 1 gun, button 2 missile, "
+        printf("[menu] VKB Gunfighter (joystick %d): roll axis 0, pitch axis 1, rudder axis 5 (Rot Z), button 1 gun, button 2 missile, "
                "button 3 nearest target\n", gunfighter + 1);
     }
     if (gladiator >= 0) {
         bindAxis(gamemenu::ACTION_THROTTLE_AXIS, gladiator, 1, -1.0f);
-        bindAxis(gamemenu::ACTION_RUDDER_AXIS, gladiator, 0, 1.0f);
-        printf("[menu] VKB Gladiator NXT (joystick %d): throttle axis 1, rudder axis 0\n", gladiator + 1);
+        if (gunfighter < 0) {
+            bindAxis(gamemenu::ACTION_RUDDER_AXIS, gladiator, 0, 1.0f);
+        }
+        printf("[menu] VKB Gladiator NXT (joystick %d): throttle axis 1%s\n", gladiator + 1,
+               gunfighter < 0 ? ", rudder axis 0" : "");
     }
 }
 
