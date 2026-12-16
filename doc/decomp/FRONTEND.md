@@ -45,6 +45,8 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 | Object viewer name box | "F-16" in grey (56, 56, 56), centred | empty. Now SM-FONT in that grey: the original's small font is none of the data's fonts |
 | PLAY TACTICAL OPERATIONS | the whole SC intro, then the TO menu | the TO menu at once |
 | Pause after a voiced conversation line | ~1/3 s (tent conversation, matched by the speech band of both recordings: each line lands 0.23-0.41 s later, 0.34 s on average) | none: the next line started as the voice stopped, 4.7 s ahead after 48 s (doc said "behind": that measure was from screenshots of runs that did not line up). Now 20 tics at 60 Hz: 1.0 s over the same 48 s |
+| GAUNTLET start (airborne) | flies off at the PART's 250 along the nose, throttle MIL 4 (HUD, 10 s to 150 s): Mach 0.78 at 19,500 ft, 1.21 at 23,800 ft after 150 s | the cast-PLAYER spawn left the jet at rest (stalled, shot down within a minute, music ended on tune 11), and the airborne start set throttle 100 (AFT 5): once moving, 1170 kt at 9.7 km after 150 s, out of the fight. Now 250 along the nose at notch 4: 274 -> 381 m/s, 7.9 km |
+| In-flight / combat music (GAUNTLET, music-only recordings, tunes named by matching each 4 s against reference renderings of every flight tune) | 6 at 1 s, 9 at 15 s, 4 at 24 s, 9 from 28 s held to the end | 6, then 4 held (never 9: the jet had outrun the enemies, see the row above). Now 6 at 1.5 s, 4 at 17 s, 9 from 26 s held. Tune content and tempo match (correlation 0.9+); levels of the same passages within 2 dB, either way by tune (an instrument balance, not the overall gain) |
 
 ## Differences found (not fixed)
 
@@ -75,6 +77,15 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 ### Object viewer
 * The remake draws the model larger (closer), smooth-shaded (the original is flat-shaded) and turning another way;
   the name's glyphs differ (see above).
+
+### In-flight sound
+* The original's engine sound (GOG's ENGINE option, on in the user's OPTIONS.CFG) is a steady broadband noise at
+  -24 dBFS from take-off; Alt+S alone seemed to leave it playing (recorded, but the key's effect was not confirmed on
+  screen), where the remake's engine needs SOUND FX on (`SCStrike::updateEngineSound`). Not changed: check GOG's
+  683C:0097 for a test of byte_7236C first.
+* How recorded: `run_original.ps1 -Sound` with `key alt+e` / `key alt+s` once in flight (12 s; at 2.5 s the flight
+  has not loaded and the keys are lost); the remake with `SC_WAV=FILE SC_REALTIME=1 debugger.exe --headless
+  --autotest` and the script commands `sfx 0`, `music 0`, `tune N` (reference renderings: tune N every 20 s).
 
 ## Not compared
 

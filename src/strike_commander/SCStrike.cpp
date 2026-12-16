@@ -2967,9 +2967,21 @@ void SCStrike::setMission(char const *missionName) {
     this->applyGameOptions();
     float ground = this->area->getY(new_position.x, new_position.z);
     if (fabs(ground - new_position.y) > 10.0f) {
-        this->player_plane->SetThrottle(100);
+        // notch 4: the original's HUD reads "MIL 4" through GAUNTLET's airborne start (live, 10 s to 150 s); 100
+        // (AFT 5) took the remake's jet to 1170 kt and 9.7 km, out of the fight, where the original's held Mach 0.8-1.2
+        // with the enemies on its tail (combat tune 9)
+        this->player_plane->SetThrottle(40);
         this->player_plane->SetWheel();
         this->player_plane->vz = -20;
+        // an airborne start flies off along the nose at its PART speed (GAUNTLET: 250; the original's HUD reads
+        // ~480 kt at 10 s). The cast PLAYER spawn (SCMission) left the jet at rest: it stalled and fell, got shot
+        // down within a minute and the combat music ended on tune 11 where the original's held its fight tunes.
+        if (playerCoord->speed != 0) {
+            float spawn_yaw = tenthOfDegreeToRad(this->player_plane->yaw);
+            float spawn_speed = (float) playerCoord->speed;
+            this->player_plane->velocity =
+                Vector3D(-sinf(spawn_yaw) * spawn_speed, 0.0f, -cosf(spawn_yaw) * spawn_speed);
+        }
         this->player_plane->Simulate();
     }
     // MissionScenario_LoadFromIFF_A8C44 : sans PLYR, l'avion garde les armes de son fichier.
