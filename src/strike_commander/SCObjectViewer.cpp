@@ -320,6 +320,30 @@ void SCObjectViewer::runFrame(void) {
 
     drawButtons();
 
+    // Name of the object in the NEXT box (original: "F-16" in grey (56, 56, 56), centred in x 15..91, top at y 172;
+    // its small font is none of the data's fonts, SM-FONT is the closest)
+    RSFont *nameFont = FontManager.GetFont("..\\..\\DATA\\FONTS\\SM-FONT.SHP");
+    if (nameFont != nullptr) {
+        int black = 0;
+        int bestDist = 1 << 30;
+        for (int i = 0; i < 256; i++) {
+            int dr = (int)this->palette.colors[i].r - 56;
+            int dg = (int)this->palette.colors[i].g - 56;
+            int db = (int)this->palette.colors[i].b - 56;
+            int dist = dr * dr + dg * dg + db * db;
+            if (dist < bestDist) {
+                bestDist = dist;
+                black = i;
+            }
+        }
+        std::string name = objs.showCases[currentObject].displayName;
+        Point2D at = {15, 172};
+        RLEShape *space = nameFont->GetShapeForChar('A');
+        VGA.getFrameBuffer()->printText(nameFont, &at, (char *)name.c_str(), (uint8_t)(black - 15), 0,
+                                        (uint32_t)name.size(), 2, space != nullptr ? space->GetWidth() : 4,
+                                        TEXT_JUSTIFY_CENTER, 76);
+    }
+
     // Draw Mouse
     Mouse.draw();
 
