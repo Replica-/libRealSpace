@@ -114,6 +114,14 @@ uint8_t* LZBuffer::DecodeLZW(const uint8_t* compData, size_t compSize, size_t &u
     }
     if (code < 0 || code == STOP_CODE)
         return nullptr;  // Erreur ou rien à décoder.
+    if (code >= (int) dictionary.size()) {
+        // not LZW data (a first code past the 258 initial entries): dictionary[code] read past the vector and the
+        // copy threw length_error, which ended the program (seen loading the F-22 cockpit, TO missions, 2026-12-16)
+        fprintf(stderr, "LZW: first code %d out of range, %zu bytes, md5 %s, starts %02X %02X %02X %02X\n", code,
+                compSize, hash.c_str(), compSize > 0 ? compData[0] : 0, compSize > 1 ? compData[1] : 0,
+                compSize > 2 ? compData[2] : 0, compSize > 3 ? compData[3] : 0);
+        return nullptr;
+    }
     prevEntry = dictionary[code];
     output.insert(output.end(), prevEntry.begin(), prevEntry.end());
     

@@ -7,6 +7,7 @@
 //
 
 #include "../../strike_commander/precomp.h"
+#include <csignal>
 #include "DebugGame.h"
 #include "DebugScreen.h"
 #include "DebugEmptyActivity.h"
@@ -67,6 +68,28 @@ int main(int argc, char* argv[]) {
                 }
                 fflush(stderr);
                 return EXCEPTION_EXECUTE_HANDLER;
+            });
+            // abort() (and std::terminate, an uncaught exception) ends in a fail-fast (0xC0000409) that skips the
+            // filter above, but raises SIGABRT first: print the calling thread's return addresses there
+            signal(SIGABRT, [](int) {
+                void *frames[48];
+                USHORT n = RtlCaptureStackBackTrace(0, 48, frames, nullptr);
+                uintptr_t base = (uintptr_t) GetModuleHandleA(nullptr);
+                fflush(stdout);
+                fprintf(stderr, "CRASH: abort on thread %lu\n", (unsigned long) GetCurrentThreadId());
+                for (USHORT i = 0; i < n; i++) {
+                    uintptr_t v = (uintptr_t) frames[i];
+                    HMODULE module = nullptr;
+                    char name[MAX_PATH] = "?";
+                    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR) v, &module)) {
+                        GetModuleFileNameA(module, name, MAX_PATH);
+                    }
+                    const char *file = strrchr(name, '\\') ? strrchr(name, '\\') + 1 : name;
+                    fprintf(stderr, "CRASH abort [%u]: %s+0x%llX\n", i, file,
+                            (unsigned long long) (v - (module ? (uintptr_t) module : base)));
+                }
+                fflush(stderr);
             });
 #endif
         }

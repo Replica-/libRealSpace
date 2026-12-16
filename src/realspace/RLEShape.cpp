@@ -214,11 +214,23 @@ void RLEShape::init(uint8_t *idata, size_t isize) {
     }
     this->size = isize;
     uint8_t *tmpdata = idata;
-    if (idata[0] == 'L' && idata[1] == 'Z') {
+    if (isize > 6 && idata[0] == 'L' && idata[1] == 'Z') {
+        // "LZ", the uncompressed size (uint32), then the LZW codes, as every other LZ reader here takes it; this one
+        // started the codes at the size, so a cockpit shape of the F-22 (5078 bytes: D6 13 00 00) began with code
+        // 470, read past the dictionary and ended the program at random in TO missions (2026-12-16)
         LZBuffer lzbuffer;
-        lzbuffer.init(idata+2, isize-2);
+        lzbuffer.init(idata+6, isize-6);
         size_t csize = 0;
-        tmpdata = lzbuffer.DecodeLZW(idata+2, isize-2, csize);
+        tmpdata = lzbuffer.DecodeLZW(idata+6, isize-6, csize);
+        uint32_t stored = idata[2] | (idata[3] << 8) | (idata[4] << 16) | ((uint32_t) idata[5] << 24);
+        if (tmpdata == nullptr || csize != stored) {
+            printf("RLEShape: LZ data decoded to %zu bytes, %u stored\n", csize, stored);
+        }
+        if (tmpdata == nullptr) {
+            this->size = 0;
+            this->data = nullptr;
+            return;
+        }
         this->size = csize;
     }
     stream.Set(tmpdata, this->size);
