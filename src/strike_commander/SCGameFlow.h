@@ -65,6 +65,8 @@ public:
     void loadMiss();
     void runFrame(void);
     void checkKeyboard(void);
+    /** ESC on the ledger or the kill board: back to the room, as the original (true when it did). */
+    bool escapeLeavesScene();
     std::string gameflow_file;
 protected:
     SCState &GameState = SCState::getInstance();

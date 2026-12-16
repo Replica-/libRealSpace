@@ -341,6 +341,11 @@ void SCGameEngine::run() {
                                      dynamic_cast<SCFlicPlayer *>(current) != nullptr ||
                                      dynamic_cast<SCAnimationPlayer *>(current) != nullptr ||
                                      dynamic_cast<SCCredit *>(current) != nullptr;
+            SCGameFlow *flow = dynamic_cast<SCGameFlow *>(current);
+            if (!textInput && input.escape && flow != nullptr && flow->escapeLeavesScene()) {
+                Mouse.flushEvents();
+                continue;
+            }
             const bool escapeOpens = input.escape && !escapeSkips;
             if (!textInput && (escapeOpens || input.altO || input.menuButton) && this->menu.available()) {
                 // keep the last picture on screen (no swap); the activity runs once more in the next frame

@@ -127,6 +127,17 @@ void SCGameFlow::autoSave() {
 }
 
 void SCGameFlow::returnFromScene(std::vector<EFCT *> *script, uint8_t id) { this->createScen(); }
+
+// The original leaves the ledger and the kill board on ESC (DOSBox-X, Wildcat office after MISN-1C, 2026-12-17);
+// here ESC opened the options menu over them.
+bool SCGameFlow::escapeLeavesScene() {
+    if (this->scen == nullptr || this->efect != nullptr ||
+        (dynamic_cast<LedgerScene *>(this->scen) == nullptr && dynamic_cast<KillBoardScene *>(this->scen) == nullptr)) {
+        return false;
+    }
+    this->returnFromScene(nullptr, 0);
+    return true;
+}
 // Sortie de l'écran d'armement : le test WEAPON_LOADOUT réussit si le joueur part en vol, et le script reprend. Le vol
 // part quand le script est fini (runFrame) ; au retour, la scène du déroulement est rétablie.
 void SCGameFlow::loadoutExit(bool fly) {

@@ -1027,7 +1027,8 @@ std::string format_number_grouped(int value, int minDigits = 4) {
     std::string result;
     int n = (int)digits.size();
     for (int i = 0; i < n; i++) {
-        if (i > 0 && (n - i) % 3 == 0) {
+        // one break only, before the last three digits: the original writes 4,850,000 as "4850 000"
+        if (i > 0 && n - i == 3) {
             result += ' ';
         }
         result += digits[i];
@@ -1044,12 +1045,16 @@ void LedgerScene::Render() {
         {ID_DURANDAL, "DURANDAL"},
         {    ID_MK20,    "MK-20"},
         {    ID_MK82,    "MK-82"},
-        {    ID_LAU3,    "LAU-3"},
         {   ID_GBU15,   "GBU-15"},
+        {    ID_LAU3,    "LAU-3"},
         {  ID_AIM120,  "AIM-120"},
         {    ID_20MM,     "20MM"},
     };
+    // rows and columns measured on the original (DOSBox-X screenshots of the ledger after MISN-1A..1C, 2026-12-17):
+    // text 6 px higher and labels 1 px further right than before; page 1's amounts end at x 241, page 2's counts
+    // 1 px left of before
     std::vector<int> line_y = {
+        59,
         65,
         70,
         76,
@@ -1058,10 +1063,9 @@ void LedgerScene::Render() {
         93,
         99,
         105,
-        111,
-        116,
-        121,
-        126,
+        110,
+        115,
+        120,
     };
     int color = 0;
     if (this->turn_page_animation_playing) {
@@ -1089,15 +1093,15 @@ void LedgerScene::Render() {
             return;
         }
     }
-    int right_edge = 244;
+    int right_edge = 241;
     if (page == 0) {
         this->turn_page_animation_frame = 0;
-        fb->printText(this->font, {67, 65}, std::string("PREVIOUS CASH"), color);
-        fb->printText(this->font, {67, 70}, std::string("F-16 REPLACEMENT"), color);
-        fb->printText(this->font, {67, 76}, std::string("WEAPONS"), color);
-        fb->printText(this->font, {67, 87}, std::string("CURRENT CASH"), color);
-        fb->printText(this->font, {67, 99}, std::string("PROJ OVERHEAD"), color);
-        fb->printText(this->font, {67, 105}, std::string("PROJ CASH"), color);
+        fb->printText(this->font, {68, 59}, std::string("PREVIOUS CASH"), color);
+        fb->printText(this->font, {68, 65}, std::string("F-16 REPLACEMENT"), color);
+        fb->printText(this->font, {68, 70}, std::string("WEAPONS"), color);
+        fb->printText(this->font, {68, 82}, std::string("CURRENT CASH"), color);
+        fb->printText(this->font, {68, 93}, std::string("PROJ OVERHEAD"), color);
+        fb->printText(this->font, {68, 99}, std::string("PROJ CASH"), color);
         
         std::string proj_cash_str = format_number_grouped(GameState.proj_cash - GameState.weapons_costs - GameState.over_head);
         // PREVIOUS CASH = bank + this flight's jet cost (OPTTEST 0x62D15), so the column adds up
@@ -1107,12 +1111,28 @@ void LedgerScene::Render() {
         std::string current_cash_str = format_number_grouped(GameState.proj_cash - GameState.weapons_costs);
         std::string proj_overhead_str = format_number_grouped(GameState.over_head);
 
-        fb->printText(this->font, {right_edge - fb->getTextWidth(this->font, cash_str), 65}, cash_str, color);
-        fb->printText(this->font, {right_edge - fb->getTextWidth(this->font, f16_replacements_str), 70}, f16_replacements_str, color);
-        fb->printText(this->font, {right_edge - fb->getTextWidth(this->font, weapons_costs_str), 76}, weapons_costs_str, color);
-        fb->printText(this->font, {right_edge - fb->getTextWidth(this->font, current_cash_str), 87}, current_cash_str, color);
-        fb->printText(this->font, {right_edge - fb->getTextWidth(this->font, proj_overhead_str), 99}, proj_overhead_str, color);
-        fb->printText(this->font, {right_edge - fb->getTextWidth(this->font, proj_cash_str), 105}, proj_cash_str, color);
+        // the last three digits end at x 241; the thousands end 4 blank columns before them, closer than the font's
+        // space would put them (original, same screenshots)
+        auto printAmount = [&](std::string amount, int y) {
+            size_t cut = amount.rfind(' ');
+            if (cut == std::string::npos) {
+                fb->printText(this->font, {right_edge - fb->getTextWidth(this->font, amount), y}, amount, color);
+                return;
+            }
+            std::string high = amount.substr(0, cut);
+            std::string low = amount.substr(cut + 1);
+            // getTextWidth counts 2 columns after the last glyph: the last digit's right column is x 241
+            fb->printText(this->font, {right_edge + 2 - fb->getTextWidth(this->font, low), y}, low, color);
+            std::string spaced_low = " " + low;
+            int high_right = right_edge - fb->getTextWidth(this->font, spaced_low) + 3;
+            fb->printText(this->font, {high_right - fb->getTextWidth(this->font, high), y}, high, color);
+        };
+        printAmount(cash_str, 59);
+        printAmount(f16_replacements_str, 65);
+        printAmount(weapons_costs_str, 70);
+        printAmount(current_cash_str, 82);
+        printAmount(proj_overhead_str, 93);
+        printAmount(proj_cash_str, 99);
 
     } else if (page == 1) {
         int y = 64;
@@ -1123,8 +1143,8 @@ void LedgerScene::Render() {
                 auto weap = std::make_pair(weap_label.first, GameState.weapon_inventory[weap_label.first]);
                 y = line_y[i];
                 std::string weap_str = std::to_string(weap.second);
-                fb->printText(this->font, {67, y}, weap_label.second, color);
-                fb->printText(this->font, {220-fb->getTextWidth(this->font, weap_str), y}, weap_str, color);
+                fb->printText(this->font, {68, y}, weap_label.second, color);
+                fb->printText(this->font, {219-fb->getTextWidth(this->font, weap_str), y}, weap_str, color);
                 
             }
         }
@@ -1133,7 +1153,7 @@ void LedgerScene::Render() {
                 y = line_y[i];
                 std::string weap_str = std::to_string(weap.second);
                 fb->printText(this->font, {67, y}, weapon_label[weapon_ids(weap.first)], color);
-                fb->printText(this->font, {220-fb->getTextWidth(this->font, weap_str), y}, weap_str, color);
+                fb->printText(this->font, {219-fb->getTextWidth(this->font, weap_str), y}, weap_str, color);
                 
                 i++;
             }
