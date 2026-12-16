@@ -77,6 +77,10 @@ class MapShot : public SCShot {
     float point_y_move;
     float current_x;
     float current_y;
+    // index of the last town the line has reached (its name shows), route finished, time shown since
+    int reached{0};
+    bool route_done{false};
+    float hold_time{0.0f};
 public:
     MapShot() : SCShot() {};
     void init();

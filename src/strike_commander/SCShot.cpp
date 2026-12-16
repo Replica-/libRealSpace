@@ -350,6 +350,14 @@ void MapShot::init() {
     
     this->font = FontManager.GetFont("..\\..\\DATA\\FONTS\\OPTFONT.SHP");
 }
+// Route sur la carte (comparée à l'original, doc/decomp/FRONTEND.md) : la ligne rouge avance à ~20 pixels de carte par
+// seconde (2/3 de pixel tous les 1/30 s), le nom d'une ville paraît quand la ligne l'atteint, la carte finie reste
+// ~1 s. La vue ne sort jamais des images de la carte (817 x 437 pixels).
+static const float MAP_STEP_PIXELS = 2.0f / 3.0f;
+static const float MAP_HOLD_SECONDS = 1.0f;
+static const int MAP_WIDTH = 497 + 320;
+static const int MAP_HEIGHT = 237 + 200;
+
 void MapShot::SetPoints(std::vector<MAP_POINT *> *points) { 
     this->points = points;
     point_counter = 0;
@@ -358,8 +366,7 @@ void MapShot::SetPoints(std::vector<MAP_POINT *> *points) {
     float dx = (float)((*this->points)[next_point_counter]->x - (*this->points)[point_counter]->x);
     float dy = (float)((*this->points)[next_point_counter]->y - (*this->points)[point_counter]->y);
     float dist = sqrtf(dx * dx + dy * dy);
-    const float SPEED = 0.5f; // pixels par étape
-    this->nb_etapes = (int)(dist / SPEED);
+    this->nb_etapes = (int)(dist / MAP_STEP_PIXELS);
     if (this->nb_etapes < 1) this->nb_etapes = 1;
 
     point_x_move = dx / (float)this->nb_etapes;
@@ -367,10 +374,14 @@ void MapShot::SetPoints(std::vector<MAP_POINT *> *points) {
     current_x = (float)(*this->points)[point_counter]->x;
     current_y = (float)(*this->points)[point_counter]->y;
 
-    this->cam_x = (float)(std::max)(0, (std::min)((int)current_x - 160, x_max - 320));
-    this->cam_y = (float)(std::max)(0, (std::min)((int)current_y - 100, y_max - 200));
+    this->cam_x = (float)(std::max)(0, (std::min)((int)current_x - 160, MAP_WIDTH - 320));
+    this->cam_y = (float)(std::max)(0, (std::min)((int)current_y - 100, MAP_HEIGHT - 200));
     this->x = (int)this->cam_x;
     this->y = (int)this->cam_y;
+    printf("MAPSHOT: %zu points, first segment %d steps\n", this->points->size(), this->nb_etapes);
+    for (auto p : *this->points) {
+        printf("MAPSHOT:   (%d, %d) %s\n", (int)p->x, (int)p->y, p->label.c_str());
+    }
 }
 
 void MapShot::runFrame(void) {
@@ -381,47 +392,52 @@ void MapShot::runFrame(void) {
     VGA.activate();
     VGA.getFrameBuffer()->fillWithColor(255);
     VGA.setPalette(&this->palette);
-    
+
     this->fp_counter++;
 
+    float dt = GameTimer::getInstance().getDeltaTime();
     bool ended = false;
-    
-    if (this->nb_etapes < 0) {
+
+    if (!this->route_done && this->nb_etapes <= 0) {
+        // segment fini : la ville atteinte s'affiche, puis le segment suivant ou la fin du trajet
         point_counter++;
-        if (point_counter >= this->points->size()) {
-            point_counter = 0;
-        }
+        this->reached = point_counter;
         next_point_counter = point_counter + 1;
-        if (next_point_counter >= this->points->size()) {
-            next_point_counter = 0;
-            ended = true;
+        if (next_point_counter >= (int)this->points->size()) {
+            this->route_done = true;
+            current_x = (float)(*this->points)[point_counter]->x;
+            current_y = (float)(*this->points)[point_counter]->y;
+            printf("MAPSHOT: route drawn\n");
+        } else {
+            current_x = (float)(*this->points)[point_counter]->x;
+            current_y = (float)(*this->points)[point_counter]->y;
+            float dx = (float)((*this->points)[next_point_counter]->x - (*this->points)[point_counter]->x);
+            float dy = (float)((*this->points)[next_point_counter]->y - (*this->points)[point_counter]->y);
+            float dist = sqrtf(dx * dx + dy * dy);
+            this->nb_etapes = (int)(dist / MAP_STEP_PIXELS);
+            if (this->nb_etapes < 1) this->nb_etapes = 1;
+            point_x_move = dx / (float)this->nb_etapes;
+            point_y_move = dy / (float)this->nb_etapes;
         }
-        current_x = (float)(*this->points)[point_counter]->x;
-        current_y = (float)(*this->points)[point_counter]->y;
-
-        
-        float dx = (float)((*this->points)[next_point_counter]->x - (*this->points)[point_counter]->x);
-        float dy = (float)((*this->points)[next_point_counter]->y - (*this->points)[point_counter]->y);
-        float dist = sqrtf(dx * dx + dy * dy);
-        const float SPEED = 0.5f;
-        this->nb_etapes = (int)(dist / SPEED);
-        if (this->nb_etapes < 1) this->nb_etapes = 1;
-
-        point_x_move = dx / (float)this->nb_etapes;
-        point_y_move = dy / (float)this->nb_etapes;
     }
 
-    float dt = GameTimer::getInstance().getDeltaTime();
-    this->move_accumulator += dt;
-
-    const float MOVE_INTERVAL = 1.0f / 30.0f;
-    if (this->move_accumulator >= MOVE_INTERVAL) {
-        this->move_accumulator -= MOVE_INTERVAL;
-        this->nb_etapes--;
-        original_pos.x = current_x;
-        original_pos.y = current_y;
-        current_x += point_x_move;
-        current_y += point_y_move;
+    if (this->route_done) {
+        this->hold_time += dt;
+        if (this->hold_time >= MAP_HOLD_SECONDS) {
+            ended = true;
+        }
+    } else {
+        this->move_accumulator += dt;
+        const float MOVE_INTERVAL = 1.0f / 30.0f;
+        while (this->move_accumulator >= MOVE_INTERVAL && this->nb_etapes > 0) {
+            this->move_accumulator -= MOVE_INTERVAL;
+            this->nb_etapes--;
+            float from_x = current_x;
+            float from_y = current_y;
+            current_x += point_x_move;
+            current_y += point_y_move;
+            frameBufferA->lineThick(from_x, from_y, current_x, current_y, 246, 3);
+        }
     }
 
     const int MARGIN_X = 80;
@@ -444,8 +460,8 @@ void MapShot::runFrame(void) {
         target_y = current_y - (200 - MARGIN_Y);
     }
 
-    target_x = (std::max)(0.0f, (std::min)(target_x, (float)(x_max - 320)));
-    target_y = (std::max)(0.0f, (std::min)(target_y, (float)(y_max - 200)));
+    target_x = (std::max)(0.0f, (std::min)(target_x, (float)(MAP_WIDTH - 320)));
+    target_y = (std::max)(0.0f, (std::min)(target_y, (float)(MAP_HEIGHT - 200)));
 
     const float CAM_SPEED = 0.25f;
     float lerp_t = 1.0f - expf(-CAM_SPEED * dt);
@@ -453,22 +469,15 @@ void MapShot::runFrame(void) {
     this->cam_y += (target_y - this->cam_y) * lerp_t;
     this->x = (int)this->cam_x;
     this->y = (int)this->cam_y;
-    //frameBufferA->framebuffer[(int)current_y * x_max + (int)current_x] = 246;
-    if (original_pos.x != 0 && original_pos.y != 0) {
-        frameBufferA->lineThick(original_pos.x, original_pos.y, current_x, current_y, 246, 3);
-    }
     VGA.getFrameBuffer()->blitLargeBuffer(frameBuffer->framebuffer, x_max, y_max, this->x, this->y, 0, 0, 320, 200);
-    float rx = (this->x / (x_max / 320.0f));
-    float ry = (this->y / (y_max / 200.0f)) + 100;
-    
     VGA.getFrameBuffer()->blitLargeBuffer(frameBufferA->framebuffer, x_max, y_max, this->x, this->y, 0, 0, 320, 200);
     Mouse.draw();
-    for (auto p: *this->points) {
-        //VGA.getFrameBuffer()->plot_pixel((int)p->x, (int)p->y, 0);
-        //VGA.getFrameBuffer()->line((int)original_pos.x, (int)original_pos.y, (int)p->x, (int)p->y, 0);
+    for (int i = 0; i <= this->reached && i < (int)this->points->size(); i++) {
+        MAP_POINT *p = (*this->points)[i];
+        Point2D at = {p->x - this->x, p->y - this->y};
         VGA.getFrameBuffer()->printText_SM(
             this->font,
-            new Point2D{p->x-this->x, p->y-this->y},
+            &at,
             (char*)p->label.c_str(),
             90,
             0,
