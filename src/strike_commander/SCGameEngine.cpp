@@ -329,7 +329,15 @@ void SCGameEngine::run() {
 
         if (this->state == State::Running) {
             const bool textInput = EventManager::getInstance().isTextInputActive();
-            if (!textInput && (input.escape || input.altO || input.menuButton) && this->menu.available()) {
+            // in the original ESC skips a cutscene, the CD movie or a conversation: there it reaches the scene
+            // (Alt+O and the menu button still open the options menu)
+            const bool escapeSkips = dynamic_cast<SCConvPlayer *>(current) != nullptr ||
+                                     dynamic_cast<SCShot *>(current) != nullptr ||
+                                     dynamic_cast<SCFlicPlayer *>(current) != nullptr ||
+                                     dynamic_cast<SCAnimationPlayer *>(current) != nullptr ||
+                                     dynamic_cast<SCCredit *>(current) != nullptr;
+            const bool escapeOpens = input.escape && !escapeSkips;
+            if (!textInput && (escapeOpens || input.altO || input.menuButton) && this->menu.available()) {
                 // keep the last picture on screen (no swap); the activity runs once more in the next frame
                 this->openPage = input.altO ? GameMenu::Page::Graphics : GameMenu::Page::Main;
                 this->state = State::Opening;
