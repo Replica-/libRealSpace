@@ -505,8 +505,12 @@ void SCStrike::autopilotCompute() {
            exit_heading);
     this->autopilot_reached = reached;
     if (exit_heading >= 0.0f) {
-        // a compass heading: remake azimuth = 180 - compass (z points south)
-        this->autopilot_target_azimuth = 180.0f - exit_heading;
+        // The scene's heading turns the north vector (0, 100h, 0) by -heading with sub_556D4 (x' = x cos + y sin,
+        // y' = y cos - x sin; sub_580A7 cos, sub_58063 sin, quarter degrees): 0 north, 90 west, 180 south,
+        // counter-clockwise. The remake nose is (-sin, -cos) of the azimuth in x/z (z south), so the azimuth is the
+        // heading itself. Seen live: MISN-8C (90) leaves its NAV scene flying west and TO MISN-A2 (180) south.
+        // Before, 180 - heading turned 0 and 180 around (A2 flew north) and made 1C's 135 a 45.
+        this->autopilot_target_azimuth = exit_heading;
         this->player_plane->frame_nose_scale = 1.0f;
     } else {
         // sub_49242 turns the aircraft to the jump direction: z cleared, then normalized with the approximate length
