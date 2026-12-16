@@ -2428,7 +2428,14 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
             return;
         }
         owner->pilot->SetPitchCommand(5.0f, 5.0f);
-        this->speedThrottle((float) owner->object->entity->jdyn->ai_speed_cruise);
+        // GOG state 4 (85A9:00B9): 4E89 = 5 (pitch) and 4E85 = the flight block's cruise speed (+A5h), flown by the
+        // speed hold 13fc:0740 with its speed brake; TO MISN-B1's A-10s fire a Maverick at once and slow from 244
+        // to 114 m/s in 8 s in the original, 40 s to 140 with the listing's notch (no brake)
+        if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+            owner->pilot->CmdGogSpeed((float) owner->object->entity->jdyn->ai_speed_cruise);
+        } else {
+            this->speedThrottle((float) owner->object->entity->jdyn->ai_speed_cruise);
+        }
         ground_attack_active = true;
         return;
     }
@@ -2500,8 +2507,14 @@ void SCAIBrain::updateGroundAttack(SCMissionActors *target) {
         float wanted = (float) owner->object->entity->jdyn->ai_speed_cruise;
         if (gog_attack && ground.phase <= 1) {
             wanted = horizontal_distance > 4000.0f || ground.phase == 0 ? 300.0f : 100.0f;
+            // 85A9:0343 writes the behaviour's wanted speed 4E85, which the controller's speed hold 13fc:0740 flies
+            // as for every GOG manoeuvre, speed brake included (error under -70). The listing's throttle notch
+            // (speedThrottle) has no brake: TO MISN-B1's A-10s took 40 s to slow from 244 to 140 m/s, the
+            // original's 8 s to 114.
+            owner->pilot->CmdGogSpeed(wanted);
+        } else {
+            this->speedThrottle(wanted);
         }
-        this->speedThrottle(wanted);
     }
     ground_attack_active = true;
 
