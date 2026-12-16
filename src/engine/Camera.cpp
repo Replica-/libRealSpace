@@ -183,6 +183,20 @@ void Camera::clearCustomMatrices() {
     this->m_useCustomMatrices = false;
 }
 
+bool Camera::inView(const Vector3D &point) {
+    Vector3D d = {point.x - this->position.x, point.y - this->position.y, point.z - this->position.z};
+    Vector3D f = this->getForward(), r = this->getRight(), u = this->getUp();
+    float depth = d.x * f.x + d.y * f.y + d.z * f.z;
+    if (depth <= 0.0f) {
+        return false;
+    }
+    float half_v = tanf(this->fovy * 0.5f * (float) M_PI / 180.0f);
+    float half_h = half_v * (this->aspect > 0.0f ? this->aspect : 1.0f);
+    float x = d.x * r.x + d.y * r.y + d.z * r.z;
+    float y = d.x * u.x + d.y * u.y + d.z * u.z;
+    return fabsf(x) <= depth * half_h && fabsf(y) <= depth * half_v;
+}
+
 Vector3D Camera::getForward(void) { 
     Matrix m = orientation.ToMatrix();
     Vector3D forward;

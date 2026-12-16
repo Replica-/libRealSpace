@@ -69,6 +69,9 @@ public:
     Vector3D getForward(void);
     Vector3D getUp(void);
     Vector3D getRight(void);
+    // the point lies in the view (in front of the camera, inside the vertical fovy and the horizontal angle the
+    // aspect gives it): what the renderer would draw, terrain aside
+    bool inView(const Vector3D &point);
     
     
     //Moves

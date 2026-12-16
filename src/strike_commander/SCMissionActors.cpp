@@ -1041,7 +1041,11 @@ void SCMissionActors::onGettingHit(const MissionEventActorHit &event) {
         }
         if (event.target->object->alive == true) {
             if (event.weapon->obj->entity_type == EntityType::tracer) {
-                this->mission->playEffect(this == this->mission->player ? SoundEffectIds::PLAYER_HIT : SoundEffectIds::GUN_IMPACT_1, this->object->position);
+                // GOG 58d5:0904: the player's hit sound (slot 9) only in the F1 view (DS:572E == 4); other aircraft
+                // slot 10 at their distance
+                if (this != this->mission->player || this->mission->cockpit_view) {
+                    this->mission->playEffect(this == this->mission->player ? SoundEffectIds::PLAYER_HIT : SoundEffectIds::GUN_IMPACT_1, this->object->position);
+                }
             } else {
                 if (event.weapon->obj->explos != nullptr && event.weapon->obj->explos->objct != nullptr) {
                     this->mission->explosions.push_back(new SCExplosion(event.weapon->obj->explos->objct, event.weapon->obj->position));

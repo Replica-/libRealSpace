@@ -656,20 +656,62 @@ void SCMission::startMusic() {
     this->Mixer.switchBank(2);
     this->musicRequest(this->mission->mission_data.tune, "TUNE de la mission");
 }
-// SoundFX_PlayOrUpdate : son numérisé de l'effet avec digital_fx, ou quand l'effet n'a pas de séquence XMIDI ; sinon sa
-// séquence XMIDI.
+// SoundFX_PlayOrUpdate (GOG 67d1:003d): with DIGITAL FX (DS:511F) a digitized take of the effect's slot, at full
+// volume; when none plays, with SOUND FX (DS:511D) its SOUNDFX sequence, its volume by the distance. SOUND FX off
+// therefore silences only the sequences (GOG's Alt+S flips 511D; the digitized effects play on).
 void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, float distance) {
-    // SOUND FX off (byte_7236C = 0): sub_5A906 starts nothing
-    if (!this->sound_applied) {
+    int slot = gogSlot(id);
+    if (slot == 255 && !this->sound.gog_take_slot.empty()) {
         return;
     }
     int fx = this->sound.fxEffect(id);
-    MemSound *sound = this->sound.effect(id);
-    if (sound != nullptr && (this->digital_fx || fx < 0)) {
-        this->Mixer.playOrUpdateSoundVoc(sound->data, sound->size, emitter, distance);
+    MemSound *sound = slot >= 0 && !this->sound.gog_take_slot.empty() ? this->sound.gogTake(slot, distance)
+                                                                    : this->sound.effect(id);
+    bool digital = sound != nullptr && (this->digital_fx || fx < 0);
+    if (!digital && (!this->sound_applied || fx < 0)) {
+        return;
+    }
+    if (!this->Mixer.isEmitterPlaying(emitter)) {
+        printf("SFX start %d %s distance %.0f (emitter %p)\n", (int) id, digital ? "digital" : "fm", distance, emitter);
+    }
+    if (digital) {
+        this->Mixer.playOrUpdateSoundVoc(sound->data, sound->size, emitter, 0.0f);
         return;
     }
     this->Mixer.playOrUpdateSoundFx(fx, emitter, distance);
+}
+
+int SCMission::gogSlot(SoundEffectIds id) {
+    switch (id) {
+    case SoundEffectIds::MK82_DROP:
+    case SoundEffectIds::MK20_DROP:
+        return 8; // bomb release, sub_9E289 (4be1:071d)
+    case SoundEffectIds::EXPLOSION_1:
+    case SoundEffectIds::EXPLOSION_2:
+    case SoundEffectIds::EXPLOSION_3:
+        return 3; // explosion (4310:047c)
+    case SoundEffectIds::GUN_IMPACT_1:
+    case SoundEffectIds::GUN_IMPACT_2:
+    case SoundEffectIds::GUN_IMPACT_3:
+        return 10; // a gun round hits an aircraft (58d5:09cd)
+    case SoundEffectIds::GUN_IMPACT_4:
+    case SoundEffectIds::GUN_IMPACT_5:
+    case SoundEffectIds::GUN_IMPACT_6:
+    case SoundEffectIds::PLAYER_HIT:
+        return 9; // the player's jet hit, F1 view only (58d5:0918)
+    case SoundEffectIds::GEARS_UP:
+        return 4;
+    case SoundEffectIds::GEARS_DOWN:
+        return 5;
+    case SoundEffectIds::EXPLOSION_4:
+    case SoundEffectIds::AIM9_SHOOT:
+    case SoundEffectIds::AIM120_SHOOT:
+    case SoundEffectIds::POD_SHOOT:
+    case SoundEffectIds::MAVERICK_SHOOT:
+        return 255; // clips 5-9: slot 255 in the take table, and no caller plays a launch sound
+    default:
+        return -1;
+    }
 }
 
 // sub_59B10 -> slot 0Bh: nothing new starts while the slot is still sounding (sub_59AD7); one digitized take is
@@ -679,34 +721,54 @@ void SCMission::playOrUpdateEffect(SoundEffectIds id, const void *emitter, float
 // volume (table read from the running game, DS:D4F2). The sequenced player (sub_59902) turns it into a volume:
 // 100 - 750 / 10 = 25, or 5.
 void SCMission::playPassBy(bool close_pass) {
-    if (!this->sound_applied) {
-        return;
-    }
     float code_distance = close_pass ? 750.0f : 1500.0f;
     int fx = this->sound.fxEffect(SoundEffectIds::PLANE_PASS_BY_1);
     SoundEffectIds take = close_pass ? SoundEffectIds::PLANE_PASS_BY_3
                                : (std::rand() % 2 == 0 ? SoundEffectIds::PLANE_PASS_BY_1 : SoundEffectIds::PLANE_PASS_BY_2);
     MemSound *sound = this->sound.clip(take);
     if (sound != nullptr && (this->digital_fx || fx < 0)) {
+        // 67d1:06b9 plays the digitized take with DIGITAL FX alone (511F), the sequence only with SOUND FX (511D)
         if (this->Mixer.isEmitterPlaying(&this->pass_by_emitter)) {
             return;
         }
+        printf("SFX start %d digital pass-by %s\n", (int) take, close_pass ? "close" : "far");
         this->Mixer.playOrUpdateSoundVoc(sound->data, sound->size, &this->pass_by_emitter, 0.0f);
         return;
     }
-    if (fx >= 0) {
+    if (fx >= 0 && this->sound_applied) {
         this->Mixer.playOrUpdateSoundFx(fx, &this->pass_by_emitter, code_distance);
     }
 }
 
 // Effet ponctuel à une position : volume selon la distance à la caméra, même choix que playOrUpdateEffect.
 void SCMission::playEffect(SoundEffectIds id, Vector3D position) {
+    float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
+    int slot = gogSlot(id);
+    if (slot >= 0 && !this->sound.gog_take_slot.empty()) {
+        // GOG 67d1:003d / 00d6 for its slots: a digitized take (DIGITAL FX), at full volume whatever the distance
+        // (6865:0139 uses it only to choose a far or a near take), else the slot's SOUNDFX sequence (SOUND FX)
+        if (slot == 255) {
+            return;
+        }
+        MemSound *take = this->digital_fx ? this->sound.gogTake(slot, distance) : nullptr;
+        if (take != nullptr) {
+            printf("SFX start %d digital slot %d distance %.0f (one-shot)\n", (int) id, slot, distance);
+            this->Mixer.playSoundVocAtDistance(take->data, take->size, 0.0f);
+            return;
+        }
+        if (this->sound_applied) {
+            printf("SFX start %d fm slot %d distance %.0f (one-shot)\n", (int) id, slot, distance);
+            this->Mixer.playSoundFxAtDistance(slot, distance);
+        }
+        return;
+    }
     if (!this->sound_applied) {
         return;
     }
-    float distance = (position - this->Renderer.getCamera()->getPosition()).Length();
     int fx = this->sound.fxEffect(id);
     MemSound *sound = this->sound.effect(id);
+    printf("SFX start %d %s distance %.0f (one-shot)\n", (int) id,
+           sound != nullptr && (this->digital_fx || fx < 0) ? "digital" : "fm", distance);
     if (sound != nullptr && (this->digital_fx || fx < 0)) {
         this->Mixer.playSoundVocAtDistance(sound->data, sound->size, distance);
         return;

@@ -3245,6 +3245,13 @@ void SCStrike::updatePassBySound() {
         if (distance >= 200.0f) {
             continue;
         }
+        // GOG skips an aircraft whose drawn-object handle (object +0Eh, read through the first virtual call,
+        // 67d1:0455) is null: only aircraft on screen count. Live in GAUNTLET the enemy that gunned the player from
+        // behind (552 m down to 85 m) never got past it and the whoosh played once in 150 s, for one crossing in
+        // front at 28 m; the remake played it every ~3 s while that enemy sat 170-199 m on the player's six
+        if (!this->camera->inView(pos)) {
+            continue;
+        }
         Vector3D later = pos + plane->worldVelocity() - cam;
         float later_length = later.Length();
         if (distance < 1e-3f || later_length < 1e-3f) {
@@ -3326,6 +3333,9 @@ void SCStrike::runFrame(void) {
         }
     }
     this->updatePassBySound();
+    if (this->current_mission != nullptr) {
+        this->current_mission->cockpit_view = this->camera_mode == View::FRONT;
+    }
     this->updateTouchdownSound();
     this->checkKeyboard();
     this->afterInput();

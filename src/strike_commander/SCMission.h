@@ -166,6 +166,12 @@ public:
     void onWeaponSpawned(SCSimulatedObject *weapon);
     void playOrUpdateEffect(SoundEffectIds id, const void *emitter, float distance);
     void playEffect(SoundEffectIds id, Vector3D position);
+    // GOG's slot for an effect (its callers of 67d1:003d / 00d6), 255 for one GOG never plays, -1 for one it plays
+    // another way (kept as the remake had it)
+    static int gogSlot(SoundEffectIds id);
+    // the view is the F1 cockpit (GOG byte DS:572E == 4), set by SCStrike every frame: the player-hit sound plays
+    // only there
+    bool cockpit_view{true};
     void stopEffect(SoundEffectIds id, const void *emitter);
     // sub_59B10: another aircraft passes the camera (one fly-by sound at a time)
     // close_pass: the line of sight turned more than 80 deg (GOG code 1, "distance" 750), else 30..80 deg (code 2, 1500)

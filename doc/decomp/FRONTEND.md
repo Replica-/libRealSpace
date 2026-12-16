@@ -48,6 +48,8 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 | GAUNTLET start (airborne) | flies off at the PART's 250 along the nose, throttle MIL 4 (HUD, 10 s to 150 s): Mach 0.78 at 19,500 ft, 1.21 at 23,800 ft after 150 s | the cast-PLAYER spawn left the jet at rest (stalled, shot down within a minute, music ended on tune 11), and the airborne start set throttle 100 (AFT 5): once moving, 1170 kt at 9.7 km after 150 s, out of the fight. Now 250 along the nose at notch 4: 274 -> 381 m/s, 7.9 km |
 | In-flight / combat music (GAUNTLET, music-only recordings, tunes named by matching each 4 s against reference renderings of every flight tune) | 6 at 1 s, 9 at 15 s, 4 at 24 s, 9 from 28 s held to the end | 6, then 4 held (never 9: the jet had outrun the enemies, see the row above). Now 6 at 1.5 s, 4 at 17 s, 9 from 26 s held. Tune content and tempo match (correlation 0.9+); levels of the same passages within 2 dB, either way by tune (an instrument balance, not the overall gain) |
 | Engine sound with SOUND FX off (Alt+S) | plays on (GAUNTLET, music off: -24 dBFS before and after Alt+S, silent only after Alt+E). GOG's Alt keys (32B4:01B5 table): E flips DS:5120, S 511D, M 511C; the engine routine 683C:0097 tests only 5120 and the digital driver 511F | stopped with the effects (`updateEngineSound` tested SOUND FX). Now plays on, -26 dBFS |
+| Fly-by whoosh (GAUNTLET fight, GOG's players logged with DOSBox-X breakpoints) | once in 150 s: GOG's test (67d1:0429) skips an aircraft whose drawn-object handle (object +0Eh) is null, so only aircraft on screen count; the enemy gunning the player from behind never did | every ~3 s while that enemy sat 170-199 m on the player's six (13 plays). Now only aircraft in the view (`Camera::inView`) |
+| Digitized effects (GOG's take table DS:D4F2, read live; its players 6865:0139, 67d1:003d / 00d6 and their seven callers) | a slot per event with random takes, a far take over 1000 m, always at full volume: explosion 3 (clip 2 far, 3 / 4 near), bomb release 8 (0 far, 1 near), aircraft gun hit 10 (10-12; FM when far), the player hit 9 (13-15, F1 view only), gear 4 / 5; clips 5-9 (the remake's EXPLOSION_4 and missile-launch clips) are never played and no missile launch has a sound; digitized effects need DIGITAL FX only, the SOUNDFX sequences SOUND FX | one clip per effect (explosions clip 2, the far take, even close; bombs clip 0; hits clip 10; launch clips played), volume by distance and nothing beyond 5 km, all gated by SOUND FX. Now as GOG (`RSSound::gogTake`, `SCMission::gogSlot`) |
 
 ## Differences found (not fixed)
 
@@ -80,9 +82,14 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
   the name's glyphs differ (see above).
 
 ### In-flight sound
+* Matching, from GOG's play calls logged with DOSBox-X breakpoints against the remake's `SFX start` log: the enemy
+  gun (slot 2, FM, every burst, louder as it closes: GOG's distances 1322, 1174, 1060, 971 ... = the remake's 1334,
+  1173, 1056, 956 ...), the periodic tone, the engine.
 * How recorded: `run_original.ps1 -Sound` with `key alt+e` / `key alt+s` once in flight (12 s; at 2.5 s the flight
   has not loaded and the keys are lost); the remake with `SC_WAV=FILE SC_REALTIME=1 debugger.exe --headless
-  --autotest` and the script commands `sfx 0`, `music 0`, `tune N` (reference renderings: tune N every 20 s).
+  --autotest` and the script commands `sfx 0`, `music 0`, `engine 0`, `digital 0`, `tune N`, `fx N`. GOG's calls:
+  `scripts/dosbox_x/start.py GAUNTLET`, `bplog.py` (`DBX_BPLOG` for a second instance's own log) on 5B33:0139
+  (digitized, load 02CE) and 584A:0066 (FM), stack dumped: return, handle, slot, distance (m), emitter.
 
 ## Not compared
 

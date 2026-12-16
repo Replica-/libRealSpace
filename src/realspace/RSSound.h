@@ -71,6 +71,13 @@ public:
     virtual ~RSSound() = default;
     void init();
     MemSound *effect(SoundEffectIds id);
+    // GOG's digitized take table (DS:D4F2, its handle DS:3A37; read from the running game): clip i of DSOUNDFX plays
+    // for slot gog_take_slot[i] (255: never), as a take for distances over 1000 m when gog_take_far[i]. Empty for a
+    // game without one (Tactical Operations keeps the per-effect clips).
+    std::vector<uint8_t> gog_take_slot;
+    std::vector<bool> gog_take_far;
+    // 6865:0139: a random take of the slot among those of the distance's kind (far over 1000 m), nul if none
+    MemSound *gogTake(int slot, float distance);
     // the n-th digitized clip itself (nul if the game has none)
     MemSound *clip(SoundEffectIds id) { return (size_t) id < this->sounds.size() ? this->sounds[(size_t) id] : nullptr; }
     int fxEffect(SoundEffectIds id);

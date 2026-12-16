@@ -98,6 +98,16 @@ void RSSound::initEffects() {
         this->effects[SoundEffectIds::WATER_SPLASH].push_back(this->sounds[SoundEffectIds::EXPLOSION_1]);
     }
     this->fx_effects[SoundEffectIds::GUN_FIRE] = 2;
+    // GOG's take table, as the running game holds it (GAUNTLET, DS:D4F2, 24 entries of slot / flags; flag 4 = far
+    // take): bomb release 8 (clip 0 far, 1 near), explosion 3 (2 far, 3 and 4 near), clips 5-9 never (the remake's
+    // EXPLOSION_4 and missile launch clips), aircraft gun hits 10 (10-12), the player hit 9 (13-15), fly-by 11 (16
+    // and 17 far, 18 near), gear up 4 (19), down 5 (20), touchdown 12 (21), 22 never, 23 slot 13 (flags 3)
+    static const uint8_t take_slot[24] = {8, 8, 3, 3, 3, 255, 255, 255, 255, 255, 10, 10,
+                                          10, 9, 9, 9, 11, 11, 11, 4, 5, 12, 255, 13};
+    static const bool take_far[24] = {true, false, true, false, false, false, true, false, true, false, false, false,
+                                      false, false, false, false, true, true, false, false, false, false, false, false};
+    this->gog_take_slot.assign(take_slot, take_slot + 24);
+    this->gog_take_far.assign(take_far, take_far + 24);
     // fly-by of another aircraft near the camera (sub_59B10 plays slot 0Bh): the digitized set has three takes,
     // clips 16..18, one picked at random for each pass
     if (this->sounds.size() > SoundEffectIds::PLANE_PASS_BY_3) {
@@ -124,6 +134,20 @@ int RSSound::fxEffect(SoundEffectIds id) {
 }
 
 // Un des sons de l'effet, tiré au hasard quand il y en a plusieurs ; nul si le jeu n'en a pas.
+MemSound *RSSound::gogTake(int slot, float distance) {
+    bool want_far = distance > 1000.0f;
+    std::vector<size_t> found;
+    for (size_t i = 0; i < this->gog_take_slot.size() && i < this->sounds.size(); i++) {
+        if (this->gog_take_slot[i] == slot && this->gog_take_far[i] == want_far) {
+            found.push_back(i);
+        }
+    }
+    if (found.empty()) {
+        return nullptr;
+    }
+    return this->sounds[found[(size_t) std::rand() % found.size()]];
+}
+
 MemSound *RSSound::effect(SoundEffectIds id) {
     auto found = this->effects.find(id);
     if (found == this->effects.end() || found->second.empty()) {
