@@ -1215,6 +1215,14 @@ bool SCStrike::setMissionFlag(int n, int v) {
     return true;
 }
 
+bool SCStrike::endMissionWithCode(uint8_t code) {
+    if (this->current_mission == nullptr || this->current_mission->exit_code != 0) {
+        return false;
+    }
+    this->current_mission->setExitCode(code, "script de test");
+    return true;
+}
+
 bool SCStrike::canSkipLanding() const {
     SCMission *m = this->current_mission;
     return m != nullptr && m->player_autoland != nullptr && m->player != nullptr && m->player->plane != nullptr &&

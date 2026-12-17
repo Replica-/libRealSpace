@@ -268,12 +268,23 @@ public:
             std::printf("  SCENE %d\n", scene->info.ID);
             for (auto sprite : scene->sprt) {
                 std::string label = "(not in scene art)";
+                char where[96] = "";
                 if (optIt != this->optionParser.opts.end() && optIt->second && optIt->second->foreground) {
                     auto sp = optIt->second->foreground->sprites.find(sprite->info.ID);
                     if (sp != optIt->second->foreground->sprites.end()) {
                         label = sp->second->label ? *sp->second->label : "";
+                        // the hot spot (scene art's zone rectangle or quad), for driving the original's menus
+                        if (sp->second->zone != nullptr) {
+                            std::snprintf(where, sizeof(where), " at (%d,%d)-(%d,%d)", sp->second->zone->X1,
+                                          sp->second->zone->Y1, sp->second->zone->X2, sp->second->zone->Y2);
+                        } else if (sp->second->quad != nullptr) {
+                            QUAD *q = sp->second->quad;
+                            std::snprintf(where, sizeof(where), " quad (%d,%d) (%d,%d) (%d,%d) (%d,%d)", q->xa1, q->ya1,
+                                          q->xa2, q->ya2, q->xb1, q->yb1, q->xb2, q->yb2);
+                        }
                     }
                 }
+                label += where;
                 std::string requ;
                 if (sprite->requ) {
                     for (auto r : *sprite->requ) requ += std::to_string(r->op) + ":" + std::to_string(r->value) + " ";

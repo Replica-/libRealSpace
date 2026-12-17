@@ -418,6 +418,8 @@ protected:
 public:
     /** Test scripts: mission flag N = V, as the original's flag words are written under the debugger. */
     bool setMissionFlag(int n, int v);
+    // end the flight with that exit code (tests: 3 = the player killed, as the original's byte DS:3701)
+    bool endMissionWithCode(uint8_t code);
     /** QUIT MISSION of the ESC menu: ends the flight like the original ESC key. */
     void quitMission() { this->keyEndMission(); }
     // true while the player's automatic landing is flying the aircraft

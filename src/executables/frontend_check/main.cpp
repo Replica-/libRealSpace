@@ -2,10 +2,11 @@
 // cutscenes, file requester...) in a hidden window, and saves screenshots, the sound and optionally a video, to
 // compare with the original DOS game run by scripts/run_original.ps1 (same script commands).
 //
-//   frontend_check.exe SCRIPT OUTDIR [--realtime] [--video] [--sc]
+//   frontend_check.exe SCRIPT OUTDIR [--realtime] [--video] [--sc] [--midgame N]
 //
 // --sc starts the Strike Commander front end (its intro, then the main menu) as the original's SCCD.EXE -g does;
 // without it the start is neosc's: the CD movie and the game choice menu, as the original's plain SCCD.EXE.
+// --midgame N plays campaign cutscene N (MID_N.IFF; 34 = MID_4.IFF) as the game flow does, then the main menu.
 //
 // Script lines "<ms> <command> [args]", times in milliseconds from the end of loading (wall clock with --realtime,
 // else frames x 1/60 s; it runs on while the ESC options menu freezes the game):
@@ -17,6 +18,7 @@
 //   <ms> shot NAME           OUTDIR/NAME.bmp, the 320x200 picture (window 1280x960 read back and scaled down)
 //   <ms> skip                end the current cutscene (the original: ESC; the remake: what SKIP SCENE does)
 //   <ms> flag N V            mission flag N = V in the flight in progress
+//   <ms> exit N              end the flight in progress with exit code N (3 = the player killed)
 //   <ms> quit
 // Lines starting with # are ignored.
 //
@@ -39,6 +41,7 @@
 #include "../../engine/EventManager.h"
 #include "../../strike_commander/SCGameEngine.h"
 #include "../../tactical_operation/TOGameSelectMenu.h"
+#include "../../realspace/SCAnimationArchive.h"
 #include <SDL2/SDL_mixer_ext.h>
 
 namespace {
@@ -256,6 +259,12 @@ private:
             if (std::sscanf(c.arg.c_str(), "%d %d", &n, &v) != 2 || strike == nullptr || !strike->setMissionFlag(n, v)) {
                 printf("flag %s: no flight or no such flag\n", c.arg.c_str());
             }
+        } else if (c.cmd == "exit") {
+            // exit N: the flight ends with exit code N (3 = killed: midgame 33; the original: set_flag.py exit 3)
+            SCStrike *strike = this->hasActivity() ? dynamic_cast<SCStrike *>(this->getCurrentActivity()) : nullptr;
+            if (strike == nullptr || !strike->endMissionWithCode((uint8_t) std::atoi(c.arg.c_str()))) {
+                printf("exit %s: no flight\n", c.arg.c_str());
+            }
         } else if (c.cmd == "quit") {
             this->quitting = true;
         } else if (c.cmd == "video" || c.cmd == "mem" || c.cmd == "wav") {
@@ -334,10 +343,12 @@ int main(int argc, char *argv[]) {
     bool realtime = false;
     bool video = false;
     bool scStart = false;  // --sc: the Strike Commander front end at once (intro, main menu), as SCCD.EXE -g
+    int midgameId = -1;    // --midgame N: that campaign cutscene, then the main menu
     for (int i = 3; i < argc; i++) {
         realtime |= std::string(argv[i]) == "--realtime";
         video |= std::string(argv[i]) == "--video";
         scStart |= std::string(argv[i]) == "--sc";
+        if (std::string(argv[i]) == "--midgame" && i + 1 < argc) midgameId = std::atoi(argv[++i]);
     }
     SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
 #ifdef _WIN32
@@ -440,7 +451,24 @@ int main(int argc, char *argv[]) {
     game->let_mouse_escape = true;  // never grab or move the real mouse pointer
     game->init();
     // the same start as neosc (sc/main.cpp)
-    if (SCFlicPlayer::IsAvailable() && !scStart) {
+    if (midgameId >= 0) {
+        SCMainMenu *mainMenu = new SCMainMenu();
+        mainMenu->init();
+        game->addActivity(mainMenu);
+        // as SCGameFlow::playMidGame
+        std::string file = "./assets/MID_" + std::to_string(midgameId == 34 ? 4 : midgameId) + ".IFF";
+        SCAnimationArchive archive;
+        std::vector<MIDGAME_SHOT *> shots;
+        if (!archive.LoadFromFile(file.c_str(), shots)) {
+            printf("frontend_check: cannot load %s\n", file.c_str());
+            return 2;
+        }
+        SCAnimationPlayer *midgame = new SCAnimationPlayer();
+        midgame->init();
+        midgame->midgames_shots[1] = shots;
+        for (auto shot : shots) midgame->resetShot(shot);
+        game->addActivity(midgame);
+    } else if (SCFlicPlayer::IsAvailable() && !scStart) {
         TOGameSelectMenu *select = new TOGameSelectMenu();
         select->init();
         game->addActivity(select);
