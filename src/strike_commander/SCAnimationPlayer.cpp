@@ -649,7 +649,12 @@ void SCAnimationPlayer::runFrame(void){
     checkKeyboard();
     VGA.activate();
     MIDGAME_SHOT *shot = this->midgames_shots[1][shot_counter];
-    if (!shot->full_screen) {
+    // A fade shot with no layers changes only the palette, over the picture already on screen: MID 33 draws its
+    // sunset with a black palette (plan 0), fades it in (plan 1) and at the end fades the last picture out (plan 11),
+    // as the original does (DOSBox-X, the death after MISN-4A, 2026-12-17). Clearing the screen faded a blank one.
+    bool palette_only = shot->fade_in > 0 && shot->background.empty() && shot->sprites.empty() &&
+                        shot->foreground.empty() && shot->characters.empty() && shot->textes.empty();
+    if (!shot->full_screen && !palette_only) {
         VGA.getFrameBuffer()->clear();
     }
     if (shot->clear_palette || (shot->version >= 2 && !shot->keep_palette)) {
@@ -669,7 +674,7 @@ void SCAnimationPlayer::runFrame(void){
     }
     VGA.setPalette(&this->palette);
     FrameBuffer *fb = VGA.getFrameBuffer();
-    if (!shot->full_screen) {
+    if (!shot->full_screen && !palette_only) {
         fb->fillWithColor(0);
     }
     int fpsupdate = 0;
@@ -809,25 +814,31 @@ void SCAnimationPlayer::runFrame(void){
     }
     if (shot->fade_in > 0 && !this->fade_done) {
         uint32_t now = SDL_GetTicks();
+        // from the palette on screen to the shot's, one VGA step (of 64) every fade_in vblanks at 70 Hz: the original
+        // fades MID 33's sunset in and its last picture out in 1.8 s (63 steps x 2)
         if (this->fade_start == 0) {
             this->fade_start = now;
-            printf("MIDGAME: plan %d, fondu d'apparition, pas %d\n", shot_counter, shot->fade_in);
+            this->fade_from.CopyFromOtherPalette(&this->previous_palette, false);
         }
         int steps = 0;
         for (int i = 0; i < 256; i++) {
-            steps = (std::max)(steps, (int)this->palette.colors[i].r >> 2);
-            steps = (std::max)(steps, (int)this->palette.colors[i].g >> 2);
-            steps = (std::max)(steps, (int)this->palette.colors[i].b >> 2);
+            steps = (std::max)(steps, std::abs(((int)this->palette.colors[i].r >> 2) - (this->fade_from.colors[i].r >> 2)));
+            steps = (std::max)(steps, std::abs(((int)this->palette.colors[i].g >> 2) - (this->fade_from.colors[i].g >> 2)));
+            steps = (std::max)(steps, std::abs(((int)this->palette.colors[i].b >> 2) - (this->fade_from.colors[i].b >> 2)));
         }
         uint32_t duration = (uint32_t)steps * shot->fade_in * 1000 / 70;
+        if (now == this->fade_start) {
+            printf("MIDGAME: plan %d, fondu, pas %d, %d niveaux, %u ms\n", shot_counter, shot->fade_in, steps, duration);
+        }
         float f = duration > 0 ? (float)(now - this->fade_start) / (float)duration : 1.0f;
         if (f >= 1.0f) {
             this->fade_done = true;
         } else {
+            auto mix = [f](uint8_t from, uint8_t to) { return (uint8_t)(from + ((int)to - (int)from) * f); };
             for (int i = 0; i < 256; i++) {
-                this->palette.colors[i].r = (uint8_t)(this->palette.colors[i].r * f);
-                this->palette.colors[i].g = (uint8_t)(this->palette.colors[i].g * f);
-                this->palette.colors[i].b = (uint8_t)(this->palette.colors[i].b * f);
+                this->palette.colors[i].r = mix(this->fade_from.colors[i].r, this->palette.colors[i].r);
+                this->palette.colors[i].g = mix(this->fade_from.colors[i].g, this->palette.colors[i].g);
+                this->palette.colors[i].b = mix(this->fade_from.colors[i].b, this->palette.colors[i].b);
             }
             fpsupdate = 0;
         }
@@ -931,8 +942,11 @@ void SCAnimationPlayer::runFrame(void){
             }
             shot = this->midgames_shots[1][shot_counter];
             resetShot(shot);
-            printf("MIDGAME: plan %d, %d images, cadence %d, attendre le son %d, garder la palette %d\n", shot_counter,
-                   shot->nbframe, shot->fps, shot->wait_sound, shot->keep_palette);
+            printf("MIDGAME: plan %d, %d images, cadence %d, attendre le son %d, garder la palette %d, fondu %d, "
+                   "palette noire %d, plein ecran %d, calques %zu, palettes %zu\n", shot_counter, shot->nbframe,
+                   shot->fps, shot->wait_sound, shot->keep_palette, shot->fade_in, shot->clear_palette,
+                   shot->full_screen, shot->background.size() + shot->sprites.size() + shot->foreground.size() +
+                   shot->characters.size(), shot->palettes.size());
         }
     }
     VGA.vSync();

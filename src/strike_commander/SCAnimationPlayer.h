@@ -72,6 +72,7 @@ protected:
     void advanceSprite(MIDGAME_SHOT_SPRITE *sprt);
     int spriteLast(MIDGAME_SHOT_SPRITE *sprt);
     uint32_t fade_start{0};
+    VGAPalette fade_from;  // the palette on screen when a fade shot starts
     bool fade_done{false};
 public:
 
