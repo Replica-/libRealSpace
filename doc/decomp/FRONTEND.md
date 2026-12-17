@@ -3,8 +3,8 @@
 Every screen reached from the start of the game up to the first take-off was compared with the original running
 (GOG CD edition, DOSBox 0.74 as GOG ships it, 25000 cycles, Sound Blaster 16 + OPL music), at 1:1 pixels and with
 the sound. Also compared: the training, object-viewer and load screens, and the Tactical Operations entry.
-Not reached yet: the campaign cutscenes that play between missions, the death cutscene, credits, the
-mission-report and newspaper screens (see "Not compared").
+Since 2026-12-17 the campaign runs in both games (see "Campaign runs"): ledger, kill board, the cutscenes MID 2, 3,
+33 and 34 and the death are compared too.
 
 ## How it is run
 
@@ -108,8 +108,8 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 
 * Campaign cutscenes MID 5, 12, 14-17, 20, 36 (MID 2, 3, 33, 34 done): reachable with the campaign runs below;
   they now get the fade-out, their shot rates are the hand-set ones.
-* Newspaper, in-game options, save dialog, credits, the TO screens beyond its menu, the training missions
-  themselves. (No separate mission-report screen shows after MISN-1A..1C in the original: the front end goes straight
+* In-game options, save dialog, credits, the TO screens beyond its menu, the training missions themselves. (No
+  newspaper screen: none of the campaign cutscenes or game-flow scenes shows one; the item was a guess.) (No separate mission-report screen shows after MISN-1A..1C in the original: the front end goes straight
   back to the hub.)
 
 ## Campaign runs (both games, 2026-12-17)
