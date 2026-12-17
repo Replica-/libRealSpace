@@ -235,7 +235,10 @@ void RSOption::parseOPTS_SCEN_FORE_SPRT_INFO(uint8_t *data, size_t size) {
     }
     if (size > 3) {
         info->UNKOWN_3 = data[3];
+        info->idle_last = (uint16_t) (data[0] | (data[1] << 8));
+        info->hover_last = (uint16_t) (data[2] | (data[3] << 8));
     }
+    this->tmpsprt->info = info;
 }
 
 void RSOption::parseOPTS_SCEN_FORE_SEQU(uint8_t *data, size_t size) {

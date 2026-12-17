@@ -60,6 +60,11 @@ struct animatedSprites {
     uint8_t shapid{0};
     uint8_t unkown{0};
     bool active{false};
+    // hover animation (SPRT INFO): frames idle_last .. hover_last play while the zone is pointed at; hover_frame is
+    // the frame shown, -1 while the idle loop (frames) runs
+    int idle_last{-1};
+    int hover_last{-1};
+    int hover_frame{-1};
 };
 
 class SCZone{

@@ -59,6 +59,11 @@ struct SPRT_INFO {
     uint8_t UNKOWN_1;
     uint8_t UNKOWN_2;
     uint8_t UNKOWN_3;
+    // the chunk as two words: the last frame of the idle loop (SEQU) and the last frame of the hover animation.
+    // Measured in the original's tent (the sleeping woman, INFO 3, 8): pointing at her shows frame 3 then counts up
+    // to 8 and holds it; leaving counts down to 5, then the idle loop restarts. One frame a 0.1 s, as the loop.
+    uint16_t idle_last{0};
+    uint16_t hover_last{0};
 };
 struct SPRT {
     SPRT_SHAP sprite;

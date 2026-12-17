@@ -167,11 +167,16 @@ void SCGameFlow::checkKeyboard(void) {
 SCZone *SCGameFlow::CheckZones(void) {
     static uint8_t color = 0;
     RSFont *fnt = FontManager.GetFont("..\\..\\DATA\\FONTS\\OPTFONT.SHP");
+    // the zone under the cursor is marked hovered (a sprite with a hover animation plays it, SCZone::draw)
+    for (auto zone : *this->zones) {
+        zone->hovered = false;
+    }
     for (auto zone : *this->zones) {
         if (zone->active) {
             if (zone->quad != nullptr) {
                 if (isPointInQuad(Mouse.getPosition(), zone->quad)) {
                     Mouse.setMode(SCMouse::VISOR);
+                    zone->hovered = true;
 
                     // If the mouse button has just been released: trigger action.
                     if (Mouse.buttons[MouseButton::LEFT].event == MouseButton::RELEASED) {
@@ -192,6 +197,7 @@ SCZone *SCGameFlow::CheckZones(void) {
                 Mouse.getPosition().y < zone->position.y + zone->dimension.y) {
                 // HIT !
                 Mouse.setMode(SCMouse::VISOR);
+                zone->hovered = true;
 
                 if (Mouse.buttons[MouseButton::LEFT].event == MouseButton::RELEASED) {
                     Mouse.buttons[MouseButton::LEFT].event = MouseButton::NONE;

@@ -6,6 +6,20 @@
 #include "SCScene.h"
 #include "../engine/gametimer.h"
 
+// SPRT INFO's words (SPRT_INFO): last idle frame, last hover frame. A sprite with an idle loop (SEQU) and frames of its
+// own after it plays them while its zone is pointed at (SCZone::draw), as the sleeping woman in the tent does
+static void setSpriteHover(animatedSprites *sprt, SPRT *source) {
+    SPRT_INFO *info = source != nullptr ? source->info : nullptr;
+    if (sprt->frames == nullptr || info == nullptr || sprt->img == nullptr) {
+        return;
+    }
+    if (info->hover_last > info->idle_last && info->hover_last < sprt->img->GetNumImages()) {
+        sprt->idle_last  = info->idle_last;
+        sprt->hover_last = info->hover_last;
+    }
+}
+
+
 #pragma warning(disable : 4996)
 template <typename... Args> std::string string_format(const std::string &format, Args... args) {
     int size_s = std::snprintf(nullptr, 0, format.c_str(), args...) + 1; // Extra space for '\0'
@@ -134,6 +148,7 @@ std::vector<SCZone *> * SCScene::init(GAMEFLOW_SCEN *gf, SCEN *sc_opts, std::fun
                 sprt->frames       = this->sceneOpts->foreground->sprites[sprtId]->SEQU;
                 sprt->frameCounter = 0;
             }
+            setSpriteHover(sprt, this->sceneOpts->foreground->sprites[sprtId]);
             sprt->requ = sprite->requ;
             z->sprite  = sprt;
             z->id      = zone_id;
@@ -284,6 +299,7 @@ SCZone *SCScene::createZone(SPRT *sprts, uint8_t sprtId) {
         sprt->frames       = this->sceneOpts->foreground->sprites[sprtId]->SEQU;
         sprt->frameCounter = 0;
     }
+    setSpriteHover(sprt, this->sceneOpts->foreground->sprites[sprtId]);
     z->sprite = sprt;
     return (z);
 }
@@ -994,6 +1010,7 @@ void LedgerScene::CreateZones() {
                 sprt->frames       = this->sceneOpts->foreground->sprites[sprtId]->SEQU;
                 sprt->frameCounter = 0;
             }
+            setSpriteHover(sprt, this->sceneOpts->foreground->sprites[sprtId]);
             z->sprite = sprt;
             z->id     = zone_id;
             zone_id++;

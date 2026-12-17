@@ -108,11 +108,32 @@ void SCZone::draw(void) {
         spr_shape->SetPosition(&spr_pos);
         VGA.getFrameBuffer()->drawShape(spr_shape);
         if (this->sprite->img->GetNumImages() > 1 && this->sprite->frames != nullptr) {
-            RLEShape *spr_frame = this->sprite->img->GetShape(this->sprite->frames->at(this->sprite->frameCounter));
+            animatedSprites *s = this->sprite;
+            // hover animation (SPRT INFO), as measured in the original's tent: pointed at, the sprite shows
+            // idle_last, then counts up a frame a tick to hover_last and holds it; left, it counts down and the idle
+            // loop restarts from its start once the frame would reach idle_last + 1 (8 7 6 5, then the loop)
+            if (s->hover_last > s->idle_last && fpsupdate) {
+                if (this->hovered) {
+                    if (s->hover_frame < 0) {
+                        s->hover_frame = s->idle_last;
+                    } else if (s->hover_frame < s->hover_last) {
+                        s->hover_frame++;
+                    }
+                } else if (s->hover_frame >= 0) {
+                    s->hover_frame--;
+                    if (s->hover_frame <= s->idle_last + 1) {
+                        s->hover_frame = -1;
+                        s->frameCounter = 0;
+                    }
+                }
+            }
+            int shown = s->hover_frame >= 0 ? s->hover_frame : s->frames->at(s->frameCounter);
+            RLEShape *spr_frame = s->img->GetShape(shown);
             spr_frame->SetPosition(&spr_pos);
             VGA.getFrameBuffer()->drawShape(spr_frame);
-            this->sprite->frameCounter =
-                (this->sprite->frameCounter + fpsupdate) % static_cast<uint8_t>(this->sprite->frames->size());
+            if (s->hover_frame < 0) {
+                s->frameCounter = (s->frameCounter + fpsupdate) % static_cast<uint8_t>(s->frames->size());
+            }
 
         } else if (this->sprite->img->sequence.size() > 1 && this->sprite->frames == nullptr &&
                     this->sprite->cliked == false) {
