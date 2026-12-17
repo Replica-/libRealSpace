@@ -1077,3 +1077,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     (5.2 km at the end); the nearest, unassigned MiG took it 10 s and closed 1550 -> 360 m before turning to STERN.
     Same rules and the same chase, so the ram is what GOG's code does; no ram seen live (the runs ended or the MiG
     turned on STERN). Tools: `behind` / `dist` debugger commands, SC_PICKLOG=NAME#ID (the target choice's scores).
+71. **MISN-1A: a MiG-21 dives into the ground after a split-S (2026-12-17)** `done` (no change). With the AI flying
+    the player (`out/aifull/ai.txt`, seed 4) MIG-21R#7 starts a split-S (6) at h 2111 (GOG allows it from
+    2 x floor = 2000), pitch -10, d 1148; after the 8 s it is still at pitch -78, h 1500; zoom (4), pursuit and the
+    climb-out (14, at h 713) come too late. Compared with the original: GOG's split-S 167c:10c2 (disassembled: state
+    0 speed 300 bank 180; 1 bank target 180, speed 150, pitch stick 4E55 written into the controls until pitch < -35;
+    2 the same stick until pitch > -35; 3 speed 300, pitch 0) is the remake's, and the bank hold 13fc:0674 writes
+    only the roll stick (+34h). Pitch response, MiGs at pitch <= -40 pulling: body pitch rate 19 deg/s mean at half
+    stick in the remake (149 m/s), 15 in the original (`orig_ctl1a*.txt`, force-sum rates); nose turned per asked
+    angle, bank within 20 of 0 / 180, pitch -70..-20: original 0.70 (sum of whole-degree changes over sum of rate x
+    frame, frame 0.047 s from the MiG's roll-rate step / JDYN 460), remake 0.74 over 931 ticks of four fights. The
+    crash run's 0.48 is GOG's fixed-point turn (gogRotate, GOG_BUILD.md: 51% average in MISN-5B), whose floors lose
+    more at some attitudes; a half-stick half loop of ~1500 m from 2111 then does not fit in the split-S's 8 s. So
+    the remake follows GOG's code; not seen live in the original. SC_PILOTLOG now prints NAME#ID and the pitch rate.
