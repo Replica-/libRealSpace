@@ -1107,4 +1107,16 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     AI's height above ground 4E91 (13fc:01b0..020a, z less the terrain test 422c:038d, whose code the listing does
     not hold) read 3920 as the ground under every aircraft sampled near the fight (`ground_samples.py`, one 4375),
     where the remake's terrain is 3350-3460 and its AI measures from it (`gogHeight`); with GOG's figure the
-    seed-4 MiG (absolute 5627) would have been 1707 up and not allowed the split-S.
+    seed-4 MiG (absolute 5627) would have been 1707 up and not allowed the split-S. Resolved in 72.
+72. **The combat AI measures its height from the block's AVG height, not the terrain (2026-12-18)** `done`. GOG's
+    4E91 (13fc:018e..020a, read by the manoeuvre scores 1797, the ticks 167c:01b4 / 098d and the missile evasion's
+    "low" 1521:0bdd) is z less 422c:038d. That routine takes the height of 3d32:02df, one word per 20 km block from
+    the table at world +8Ah (no interpolation), and looks for a surface among the block's objects only when the
+    point is below it (or flag set): while the aircraft flies above the block's highest ground, that height is the
+    ground. The table is the terrain's AVG table (PAK entry 6, `RSArea::elevation`): MISN-1A's MiG fight block
+    (row 12, column 8) holds 3920, the figure `ground_samples.py` read for every aircraft there (the one 4375 is a
+    neighbouring block's). The remake already had this rule as `SCMission::aiGroundHeight` (navigation floors), but
+    `gogHeight()` and the missile "low" test used `plane->groundlevel`, the mesh (3350-3460 there), so its MiGs
+    thought themselves 450-550 m higher than GOG's do and could start a split-S (needs 2 x floor = 2000) where GOG's
+    could not. Both now use `aiGroundHeight`. Seed-4 AI run (`out/aifull/ai.txt`): the fight goes another way, no
+    MiG hits the ground, the two MiG split-S start at 2938 and 4443 above the AVG. Sweep 208 SAME as 207.

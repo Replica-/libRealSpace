@@ -19,8 +19,12 @@ int wholeDegrees(float degrees) {
 }
 } // namespace
 
+// GOG 4E91 (13fc:018e): the pilot's z less the ground from 422c:038d, which is the block's AVG height (3d32:02df, PAK
+// entry 6, the block's highest ground) while the aircraft is above it, and the surface under it only below that: the
+// AI's ground of SCMission::aiGroundHeight. Read live: 3920 for every aircraft of MISN-1A's MiG fight, the AVG of its
+// block, where the terrain is 3350-3460.
 float SCAIBrain::gogHeight() {
-    return owner->plane->y - owner->plane->groundlevel;
+    return owner->plane->y - owner->mission->aiGroundHeight(owner->plane->position);
 }
 
 // 13fc:0803

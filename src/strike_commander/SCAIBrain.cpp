@@ -2676,7 +2676,7 @@ bool SCAIBrain::reactToMissile() {
     Vector3D own_position = owner->plane->position;
     Vector3D missile_position = {missile_threat->x, missile_threat->y, missile_threat->z};
     Vector3D to_missile = missile_position - own_position;
-    bool low = own_position.y - owner->plane->groundlevel < 3.0f * this->levelFloor();
+    bool low = this->gogHeight() < 3.0f * this->levelFloor(); // 4E91, the AI's height
     if (band == 1 && !low && this->pilotLevel() == 2) {
         // 1521:0ccd: a level-2 pilot dives from a close missile: pitch demand -45 deg, speed demand 0, throttle cut
         this->missileCountermeasures();
