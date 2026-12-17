@@ -191,6 +191,7 @@ void SCCameraDirector::activateCamera(SCProceduralCamera *cam, SCMissionActors *
         // previous camera's last position (after the start sequence, one frame from beside the runway, 2 km away,
         // at the autopilot fly-by's first frame)
         cam->tick(0.0f, this->out_pos, this->out_aim, this->out_up);
+        this->has_prev = false;
     }
     this->active_camera = cam;
     this->active_subject = subject;
@@ -263,6 +264,44 @@ const Vector3D &SCCameraDirector::aimPoint() const {
 
 const Vector3D &SCCameraDirector::up() const {
     return this->out_up;
+}
+
+void SCCameraDirector::beginTick() {
+    this->prev_pos = this->out_pos;
+    this->prev_aim = this->out_aim;
+    this->has_prev = true;
+}
+
+namespace {
+// a cut (a new camera, a scripted shot change, a jump) is not blended
+bool blendable(const Vector3D &from, const Vector3D &to) {
+    Vector3D d = to - from;
+    return d.Length() < 500.0f;
+}
+} // namespace
+
+Vector3D SCCameraDirector::drawPosition(float alpha) const {
+    if (!this->has_prev || !blendable(this->prev_pos, this->out_pos)) {
+        return this->out_pos;
+    }
+    return this->prev_pos + (this->out_pos - this->prev_pos) * alpha;
+}
+
+Vector3D SCCameraDirector::drawAimPoint(float alpha) const {
+    if (!this->has_prev || !blendable(this->prev_pos, this->out_pos)) {
+        return this->out_aim;
+    }
+    // the aim point is far out along the view: blend the directions, from the blended position
+    Vector3D d0 = this->prev_aim - this->prev_pos;
+    Vector3D d1 = this->out_aim - this->out_pos;
+    d0.Normalize();
+    d1.Normalize();
+    Vector3D dir = d0 + (d1 - d0) * alpha;
+    if (dir.Length() < 0.001f) {
+        return this->out_aim;
+    }
+    dir.Normalize();
+    return this->drawPosition(alpha) + dir * 10000.0f;
 }
 
 

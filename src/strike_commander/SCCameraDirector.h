@@ -69,6 +69,13 @@ public:
     const Vector3D       &aimPoint() const;
     const Vector3D       &up() const;
 
+    // The camera steps once a simulation tick from the exact positions, but the aircraft are drawn blended between
+    // the last two ticks (SCRenderInterp): beginTick keeps where the camera was before the tick, and the draw
+    // position / aim point blend it with alpha as the aircraft are (else the chase view pulses a tick's travel).
+    void beginTick();
+    Vector3D drawPosition(float alpha) const;
+    Vector3D drawAimPoint(float alpha) const;
+
     // FOV vertical (degrés) de la caméra active, tel que lu dans le fichier
     // (RSCameraDef::fov) — SCStrike l'applique à Renderer.camera.fovy quand
     // currentView() == View::CAM_DIRECTOR, à la place de son toggle
@@ -128,6 +135,10 @@ private:
     Vector3D        out_pos;
     Vector3D        out_aim;
     Vector3D        out_up;
+    // the camera at the start of the drawn frame's last tick (beginTick), blended with out_* as the aircraft are
+    Vector3D        prev_pos;
+    Vector3D        prev_aim;
+    bool            has_prev{false};
 
     // Une instance par entrée de registre réellement chargée depuis le
     // monde (une par RSCameraDef, une par RSCameraSequence — cf. init()),

@@ -3402,6 +3402,7 @@ void SCStrike::runFrame(void) {
     for (int tick = 0; tick < sim_ticks; tick++) {
         GameTimer::SimScope sim_scope;
         this->render_interp.beginTick(this->player_plane, this->current_mission, this->simulated_objects);
+        this->current_mission->camera_director->beginTick();
         this->mfd_timeout--;
         this->updateTimeBurstKeys();
         // loc_4FFAE: a hit on the player (byte_6E4CF) drops time compression back to 1x and ends a Time Burst,
@@ -3655,8 +3656,10 @@ void SCStrike::runFrame(void) {
     }
     switch (this->camera_mode) {
     case View::CAM_DIRECTOR: {
-        Vector3D scripted_pos = this->current_mission->camera_director->position();
-        Vector3D scripted_aim = this->current_mission->camera_director->aimPoint();
+        // blended between the last two ticks as the aircraft are drawn (exact while paused, as they are)
+        float alpha = this->pause_simu ? 1.0f : GameTimer::getInstance().simAlpha();
+        Vector3D scripted_pos = this->current_mission->camera_director->drawPosition(alpha);
+        Vector3D scripted_aim = this->current_mission->camera_director->drawAimPoint(alpha);
         Vector3D scripted_up = this->current_mission->camera_director->up();
         this->camera->SetPosition(&scripted_pos);
         this->camera->lookAt(&scripted_aim, &scripted_up);
