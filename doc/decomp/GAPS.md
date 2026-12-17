@@ -1089,4 +1089,22 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     frame, frame 0.047 s from the MiG's roll-rate step / JDYN 460), remake 0.74 over 931 ticks of four fights. The
     crash run's 0.48 is GOG's fixed-point turn (gogRotate, GOG_BUILD.md: 51% average in MISN-5B), whose floors lose
     more at some attitudes; a half-stick half loop of ~1500 m from 2111 then does not fit in the split-S's 8 s. So
-    the remake follows GOG's code; not seen live in the original. SC_PILOTLOG now prints NAME#ID and the pitch rate.
+    the remake follows GOG's code. SC_PILOTLOG now prints NAME#ID and the pitch rate.
+    **Tested live (2026-12-18).** `scripts/dosbox_x/splits_force.py` starts a MiG-21R's split-S in the original as
+    167c:1086 does (the type-6 entry of the pilot's list +1B8, 5-byte entries, becomes pilot +0Dh; state +11h 0,
+    timer +12h 8.0) at x -12000, y -60000, z 5600 (about 2130 above the ground), 100 m/s, wings about level, on four
+    headings; the remake's `SC_SPLITS_TEST=MIG-21R#7:CALL:-12000:60000:5600:HEADING:100` does the same (logs
+    out/splits/f3, f5, fy140/230/320.txt; rh0/90/180/270.log). Both: inverted in about 1.5 s (roll 115 deg/s), the
+    nose down at 12-16 deg/s, 530-620 m lost in the 8 s. On two headings in each game the split-S ends before the
+    nose passes the vertical (original yaw 230 / 320: pitch -85 / -83 still inverted; remake heading 180: -87);
+    the zoom climb that follows (4, scored 9 after a split-S) then rolls at the vertical with the pitch stick at 0
+    before it pulls, and the climb-out comes late: the original's MiGs bottomed out at z 2726 and 3402, under the
+    terrain there (3435-3500, the remake's ground at the same points), the remake's heading-180 MiG hit the ground.
+    The other headings recover in both (original lowest z 4518 and 4613, remake 600-1085 above the ground). The
+    original's MiGs did not crash only because the test sent the player 30 km away: outside the terrain patch
+    around the view an aircraft with its crew aboard never touches the ground (`SCJetpPlane::terrainContact`);
+    one started at z 2200 flew on too. So GOG's MiG flies into the ground from this start as well. Left open: the
+    AI's height above ground 4E91 (13fc:01b0..020a, z less the terrain test 422c:038d, whose code the listing does
+    not hold) read 3920 as the ground under every aircraft sampled near the fight (`ground_samples.py`, one 4375),
+    where the remake's terrain is 3350-3460 and its AI measures from it (`gogHeight`); with GOG's figure the
+    seed-4 MiG (absolute 5627) would have been 1707 up and not allowed the split-S.

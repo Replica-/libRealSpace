@@ -575,6 +575,43 @@ bool SCAIBrain::gogCombat() {
     if (!gogEnabled()) {
         return false;
     }
+    // SC_SPLITS_TEST=NAME#ID:CALL:X:Z:Y:HEADING:SPEED (GAPS 71, scripts/dosbox_x/splits_force.py in the original): at
+    // its CALL-th selector call the named aircraft is put at X, Z, absolute height Y, wings level on HEADING (deg),
+    // and on the next call given SPEED m/s along its nose and started on the split-S, as after a pursuit
+    static const char *splits_spec = std::getenv("SC_SPLITS_TEST");
+    if (splits_spec != nullptr) {
+        static int splits_calls = 0;
+        char who[64] = {0};
+        int at = 0;
+        float sx = 0.0f, sz = 0.0f, sy = 0.0f, heading = 0.0f, speed = 0.0f;
+        char me[80];
+        snprintf(me, sizeof(me), "%s#%d", owner->actor_name.c_str(), owner->actor_id);
+        if (sscanf(splits_spec, "%63[^:]:%d:%f:%f:%f:%f:%f", who, &at, &sx, &sz, &sy, &heading, &speed) == 7 &&
+            strcmp(who, me) == 0) {
+            splits_calls++;
+            if (splits_calls == at) {
+                owner->plane->x = owner->plane->last_px = sx;
+                owner->plane->y = owner->plane->last_py = sy;
+                owner->plane->z = owner->plane->last_pz = sz;
+                owner->plane->pitch = 0;
+                owner->plane->roll = 0;
+                owner->plane->yaw = (int) (heading * 10.0f);
+                printf("SPLITS_TEST %s placed at %.0f %.0f %.0f heading %.0f\n", me, sx, sy, sz, heading);
+            } else if (splits_calls == at + 1) {
+                owner->plane->velocity = owner->plane->forward * speed;
+                if (this->behaviorRunning()) {
+                    this->abandonBehavior();
+                }
+                gog.last_type = 7;
+                this->gogStart(6, this->gogGeometry(air_target));
+                owner->pilot->BeginManual();
+                owner->pilot->CmdGogSpeed(speed);
+                printf("SPLITS_TEST %s split-S started: h %.0f (ground %.0f) speed %.0f pitch %.1f\n", me,
+                       this->gogHeight(), owner->plane->groundlevel, speed, owner->pilot->NosePitch());
+                return true;
+            }
+        }
+    }
     // 1521:0d92: a running maneuver (pilot+0D, any type: the navigate 15h of the wander or of an order included) is
     // ticked and the selector returns 1. Only the engage reaction (1b55:0341) cancels a nav maneuver before it calls
     // 0d8a (gogEngageReaction does). Cancelling it here on every call left a plane with no air target and no order
