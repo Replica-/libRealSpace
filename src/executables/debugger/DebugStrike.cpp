@@ -96,6 +96,8 @@ void DebugStrike::runFrame(void) {
                 this->benchTick();
             } else if (this->maneuver_test) {
                 this->maneuverTestTick();
+            } else if (this->bot_strike_run) {
+                // the bot flies its own attack run: the AI waits (it would fire its stores out of their seeker cone)
             } else {
                 this->restoreDebugOrder();
                 player->brain->tick();
@@ -2121,10 +2123,6 @@ SCMissionActors *DebugStrike::botGroundTarget() {
             !a->object->alive || a->object->entity == nullptr || a->object->entity->indestructible) {
             continue;
         }
-        // NULL parts are the mission's invisible markers, not targets
-        if (a->actor_name.rfind("NULL", 0) == 0) {
-            continue;
-        }
         Vector3D d = a->object->position - pos;
         float len = d.Length();
         if (len < best_d) {
@@ -2135,13 +2133,150 @@ SCMissionActors *DebugStrike::botGroundTarget() {
     return best;
 }
 
+// the station of the air-to-ground store the bot uses next: Mavericks first, then rockets, then bombs
+int DebugStrike::botGroundStation() {
+    static const int order[] = {ID_AGM65D, ID_GBU15, ID_LAU3, ID_MK82, ID_MK20, ID_DURANDAL};
+    auto &load = this->player_plane->weaps_load;
+    for (int id : order) {
+        for (int i = 0; i < (int) load.size(); i++) {
+            if (load[i] != nullptr && load[i]->nb_weap > 0 && load[i]->objct != nullptr &&
+                load[i]->objct->wdat != nullptr && load[i]->objct->wdat->weapon_id == id) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+// the stick to turn the nose onto a direction: the error in the jet's own axes, rolled over the head when far off,
+// both sticks in proportion near it (the air attack's aimer)
+void DebugStrike::botSteer(Vector3D want, float throttle) {
+    SCPlane *pl = this->player_plane;
+    want.Normalize();
+    Vector3D err = want - pl->forward;
+    Vector3D up = pl->upAxis();
+    Vector3D right = {pl->ptw.v[0][0], pl->ptw.v[0][1], pl->ptw.v[0][2]};
+    float eu = radToDegree(err.x * up.x + err.y * up.y + err.z * up.z);
+    float er = radToDegree(err.x * right.x + err.y * right.y + err.z * right.z);
+    float total = sqrtf(eu * eu + er * er);
+    PlaneControlEvent c;
+    c.plane = pl;
+    c.normalized_stick = true;
+    // the bank, right wing down positive (positive roll stick rolls right)
+    float bank = radToDegree(atan2f(-right.y, up.y));
+    float behind = want.x * pl->forward.x + want.y * pl->forward.y + want.z * pl->forward.z;
+    if (total > 60.0f || behind < 0.0f) {
+        // a big turn: a banked turn toward its side, the nose kept off the ground (rolling the error over the head
+        // there would be a split-S, half a loop down)
+        float side = er >= 0.0f ? 1.0f : -1.0f;
+        float bank_cmd = side * (pl->forward.y < -0.15f ? 30.0f : 70.0f);
+        c.control_stick_x = (std::clamp)((bank_cmd - bank) / 30.0f, -1.0f, 1.0f);
+        c.control_stick_y = std::abs(bank_cmd - bank) < 20.0f ? 0.8f : 0.2f;
+    } else if (total > 8.0f) {
+        c.control_stick_x = (std::clamp)(radToDegree(atan2f(er, eu)) / 30.0f, -1.0f, 1.0f);
+        c.control_stick_y = eu > 0.0f ? (std::clamp)(eu / 10.0f, 0.0f, 1.0f) : 0.0f;
+    } else {
+        c.control_stick_x = (std::clamp)(er / 4.0f, -1.0f, 1.0f);
+        c.control_stick_y = (std::clamp)(eu / 4.0f, -1.0f, 1.0f);
+    }
+    c.throttle = throttle;
+    c.flaps = pl->GetFlaps();
+    c.spoilers = 0;
+    c.wheel = pl->GetWheel();
+    MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(c));
+}
+
+// The bot's own attack run on the strike target, inside 9 km (the AI brings the jet there and waits meanwhile):
+//  - over 6 km: level at the present height toward the target;
+//  - in the run: the nose on the target for a Maverick (fired once its seeker locks, inside 3.5 km and 5 deg) or for
+//    rockets (inside 2.5 km and 1.5 deg); for bombs the nose on the target plus the predicted impact's miss
+//    (the bomb's own trajectory, as SCAIBrain::predictBombImpact), released when the impact is within 25 m;
+//  - after a release, or overshooting (more than 30 deg off inside 5 km): extend away climbing, back in from 7 km.
+void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
+    SCPlane *pl = this->player_plane;
+    Vector3D pos = {pl->x, pl->y, pl->z};
+    Vector3D tp = target->object->position;
+    Vector3D to_tgt = tp - pos;
+    to_tgt.Normalize();
+    Vector3D nose = pl->forward;
+    float off = radToDegree(acosf((std::clamp)(to_tgt.x * nose.x + to_tgt.y * nose.y + to_tgt.z * nose.z, -1.0f, 1.0f)));
+    this->target = target;
+    if (this->bot_extend) {
+        if (d > 7000.0f && agl > 1200.0f) {
+            this->bot_extend = false;
+            printf("BOT frame %d: back in on %s#%d from %.0f m\n", this->bot_frame, target->actor_name.c_str(),
+                   target->actor_id, d);
+        } else {
+            Vector3D away = {pos.x - tp.x, 0.0f, pos.z - tp.z};
+            away.Normalize();
+            away.y = agl < 2500.0f ? 0.25f : 0.0f;
+            this->botSteer(away, 100.0f);
+            return;
+        }
+    } else if (this->bot_frame - this->bot_last_release < 120 || (d < 5000.0f && off > 30.0f)) {
+        this->bot_extend = true;
+        printf("BOT frame %d: extend (%.0f m, %.0f deg off)\n", this->bot_frame, d, off);
+        return;
+    }
+    int station = this->botGroundStation();
+    RSEntity *store = pl->weaps_load[station]->objct;
+    int id = store->wdat->weapon_id;
+    if (d > 6000.0f) {
+        Vector3D level = {tp.x - pos.x, 0.0f, tp.z - pos.z};
+        this->botSteer(level, 100.0f);
+        return;
+    }
+    bool fire = false;
+    float miss = -1.0f;
+    if (id == ID_AGM65D || id == ID_LAU3) {
+        this->botSteer(to_tgt, 80.0f);
+        fire = id == ID_AGM65D ? d < 3500.0f && off < 5.0f && pl->seekerLocks(store, target)
+                               : d < 2500.0f && off < 1.5f;
+    } else {
+        GunSimulatedObject sim;
+        Vector3D v0 = pl->getWeaponIntialVector(1.0f);
+        sim.obj = store;
+        sim.x = pos.x;
+        sim.y = pos.y;
+        sim.z = pos.z;
+        sim.vx = v0.x;
+        sim.vy = v0.y;
+        sim.vz = v0.z;
+        sim.weight = store->weight_in_kg;
+        sim.azimuthf = pl->yaw;
+        sim.elevationf = pl->pitch;
+        sim.target = nullptr;
+        sim.mission = this->current_mission;
+        Vector3D impact, vel;
+        std::tie(impact, vel) = sim.ComputeTrajectoryUntilGround(pl->tps);
+        Vector3D gap = {tp.x - impact.x, 0.0f, tp.z - impact.z};
+        miss = gap.Length();
+        Vector3D aim = tp + gap - pos;
+        this->botSteer(aim, 80.0f);
+        fire = miss < 25.0f && d < 5000.0f;
+    }
+    if (this->bot_frame - this->bot_last_aim_log >= 30) {
+        this->bot_last_aim_log = this->bot_frame;
+        printf("BOT run frame %d: %s#%d store %d d %.0f off %.1f height %.0f miss %.0f\n", this->bot_frame,
+               target->actor_name.c_str(), target->actor_id, id, d, off, agl, miss);
+    }
+    if (fire) {
+        printf("BOT frame %d: release store %d at %s#%d, %.0f m (miss %.0f)\n", this->bot_frame, id,
+               target->actor_name.c_str(), target->actor_id, d, miss);
+        this->bot_last_release = this->bot_frame;
+        this->fireFromStation(station);
+    }
+}
+
 // Every frame while the AI flies the jet for the bot: the bot's own help, which GOG's pilots do not have.
 //  - ground safety: low and sinking (under 1500 m above the ground at -40 m/s or 20 deg nose down, or under 700 m and
 //    descending), wings level and full pull at full throttle until climbing above 1200 m (the AI dived into the
 //    ground in MISN-1A: the bank hold seldom lets it pull at pitch errors over 30, GAPS 69 / 71);
-//  - attack: with an enemy aircraft within 4 km ahead, the bot steers the nose at its gun lead point itself (the
-//    remake's direct guidance; GOG's pursuit seldom gets in a firing position), fires the gun inside 1000 m and 3 deg,
-//    and a missile (AIM-9 / AIM-120) at 800-5000 m inside 20 deg once its seeker locks, at most every 4 s.
+//  - attack: with an enemy aircraft within 4 km ahead and 45 deg of the nose, the bot flies the stick itself to put
+//    the gun line (SCPlane::gunPredict, as the HUD's LCOS) on it: roll the error over the head when it is far off,
+//    then both sticks in proportion (GOG's AI aim stays 2-4 deg off, too coarse to hit). It fires the gun inside
+//    1200 m with the line within 1.5 deg, and an AIM-9 / AIM-120 at 800-3000 m inside 20 deg once the seeker locks
+//    and the target has no flares or chaff in the air, at most every 4 s.
 void DebugStrike::botAssist() {
     SCMission *m = this->current_mission;
     SCMissionActors *player = m->player;
@@ -2155,7 +2290,21 @@ void DebugStrike::botAssist() {
     float vy = pl->worldVelocity().y;
     float pitch = player->pilot->nosePitch();
     float bank = player->pilot->bankAngle();
-    bool danger = (agl < 1500.0f && (vy < -40.0f || pitch < -20.0f)) || (agl < 700.0f && vy < 0.0f);
+    SCMissionActors *strike = this->bot_strike_target;
+    bool strike_ok = this->bot_state == BotState::Strike && strike != nullptr && !strike->is_destroyed &&
+                     strike->object != nullptr && strike->object->alive && this->botGroundStation() >= 0;
+    float strike_d = strike_ok ? (strike->object->position - Vector3D{pl->x, pl->y, pl->z}).Length() : 1e9f;
+    // in from 9 km, out past 12 (the turns back in can swing out past 9)
+    bool run = strike_ok && strike_d < (this->bot_strike_run ? 12000.0f : 9000.0f);
+    if (run != this->bot_strike_run) {
+        this->bot_strike_run = run;
+        this->bot_extend = false;
+        printf("BOT frame %d: %s (state %d, target %s, station %d, %.0f m)\n", this->bot_frame, run ? "own attack run" : "the AI flies again", (int) this->bot_state, strike == nullptr ? "none" : (strike->is_destroyed ? "destroyed" : "live"), this->botGroundStation(), strike_d);
+    }
+    // in a fight: under 1500 m and sinking or nose down, or under 700 m and descending. In an attack run, which dives
+    // on purpose: under 6 s from the ground at the present sink rate, or under 250 m and descending
+    bool danger = run ? (agl < 250.0f && vy < 0.0f) || (vy < 0.0f && agl / -vy < 6.0f)
+                      : (agl < 1500.0f && (vy < -40.0f || pitch < -20.0f)) || (agl < 700.0f && vy < 0.0f);
     if (danger && !this->bot_recovering) {
         this->bot_recovering = true;
         printf("BOT frame %d: pull up (height %.0f, vy %.0f, pitch %.0f, bank %.0f)\n", this->bot_frame, agl, vy,
@@ -2175,6 +2324,10 @@ void DebugStrike::botAssist() {
         pull.spoilers = 0;
         pull.wheel = pl->GetWheel();
         MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(pull));
+        return;
+    }
+    if (run) {
+        this->botStrikeRun(strike, strike_d, agl);
         return;
     }
     Vector3D pos = {pl->x, pl->y, pl->z};
@@ -2199,27 +2352,76 @@ void DebugStrike::botAssist() {
     }
     Vector3D tp = {best->plane->x, best->plane->y, best->plane->z};
     float d = best_d;
-    // lead point for the gun (rounds about 1000 m/s); steer the nose at it with the remake's direct guidance
-    Vector3D lead = tp + best->plane->worldVelocity() * (d / 1000.0f) - pos;
-    lead.Normalize();
-    player->pilot->guidance_mode = SCPilot::GUIDANCE_DIRECTION;
-    player->pilot->guidance_direction = lead;
-    player->pilot->throttle = 100.0f;
-    player->pilot->runGuidance(GameTimer::getInstance().getDeltaTime());
-    float cosang = lead.x * nose.x + lead.y * nose.y + lead.z * nose.z;
+    // the gun line: SCPlane::gunPredict, where a round fired now along the nose is seen against the target (the AI aim
+    // sub_6469 and the HUD LCOS use it: muzzle speed, both velocities, gravity). Aimed when it meets the target's
+    // direction. Without a gun line (no gun), the target itself
+    Vector3D to_tgt = tp - pos;
+    to_tgt.Normalize();
+    Vector3D line = nose;
+    bool has_line = pl->gunPredict(tp, best->plane->worldVelocity(), line);
+    float cos_line = has_line ? line.x * to_tgt.x + line.y * to_tgt.y + line.z * to_tgt.z
+                              : nose.x * to_tgt.x + nose.y * to_tgt.y + nose.z * to_tgt.z;
+    float cos_nose = nose.x * to_tgt.x + nose.y * to_tgt.y + nose.z * to_tgt.z;
+    if (this->bot_frame - this->bot_last_aim_log >= 30) {
+        this->bot_last_aim_log = this->bot_frame;
+        printf("BOT aim frame %d: %s#%d d %.0f off %.1f deg (gun line %.1f), speeds %.0f / %.0f\n", this->bot_frame,
+               best->actor_name.c_str(), best->actor_id, d, radToDegree(acosf((std::clamp)(cos_nose, -1.0f, 1.0f))),
+               radToDegree(acosf((std::clamp)(cos_line, -1.0f, 1.0f))), pl->worldVelocity().Length(),
+               best->plane->worldVelocity().Length());
+    }
+    // the bot takes the stick only for the final aim (within 45 deg): the AI's own maneuvers bring it there without
+    // the hard turns that bled the jet to 160-200 m/s against MiGs at 280 (MISN-5A)
+    if (cos_nose > cosf(degreeToRad(45.0f))) {
+        // the error the nose must turn by (target direction minus gun line), in the jet's own axes: roll it over
+        // the head when it is mostly sideways and far off, then pull it in, both sticks in proportion near the aim
+        Vector3D err = to_tgt - (has_line ? line : nose);
+        Vector3D up = pl->upAxis();
+        Vector3D right = {pl->ptw.v[0][0], pl->ptw.v[0][1], pl->ptw.v[0][2]};
+        float eu = radToDegree(err.x * up.x + err.y * up.y + err.z * up.z);
+        float er = radToDegree(err.x * right.x + err.y * right.y + err.z * right.z);
+        float total = sqrtf(eu * eu + er * er);
+        PlaneControlEvent aim;
+        aim.plane = pl;
+        aim.normalized_stick = true;
+        if (total > 8.0f) {
+            float roll_err = radToDegree(atan2f(er, eu));
+            aim.control_stick_x = (std::clamp)(roll_err / 30.0f, -1.0f, 1.0f);
+            aim.control_stick_y = eu > 0.0f ? (std::clamp)(eu / 10.0f, 0.0f, 1.0f) : 0.0f;
+        } else {
+            aim.control_stick_x = (std::clamp)(er / 4.0f, -1.0f, 1.0f);
+            aim.control_stick_y = (std::clamp)(eu / 4.0f, -1.0f, 1.0f);
+        }
+        aim.throttle = 100.0f;
+        aim.flaps = pl->GetFlaps();
+        aim.spoilers = 0;
+        aim.wheel = pl->GetWheel();
+        MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(aim));
+        if (this->bot_frame - this->bot_last_aim_log < 1) {
+            printf("BOT stick frame %d: err up %.1f right %.1f -> x %.2f y %.2f\n", this->bot_frame, eu, er,
+                   aim.control_stick_x, aim.control_stick_y);
+        }
+    }
     this->target = best;
-    if (d < 1000.0f && cosang > cosf(degreeToRad(3.0f))) {
+    if (d < 1200.0f && cos_line > cosf(degreeToRad(1.5f))) {
         this->keyFireGun();
         if (this->bot_frame - this->bot_last_shot_log > 60) {
             this->bot_last_shot_log = this->bot_frame;
             printf("BOT frame %d: gun at %s#%d, %.0f m\n", this->bot_frame, best->actor_name.c_str(), best->actor_id, d);
         }
     }
-    // a Sidewinder at 800-5000 m inside 20 deg of the target itself, once its seeker locks, at most every 4 s
-    Vector3D to_target = tp - pos;
-    to_target.Normalize();
-    float cos_t = to_target.x * nose.x + to_target.y * nose.y + to_target.z * nose.z;
-    if (d > 800.0f && d < 5000.0f && cos_t > cosf(degreeToRad(20.0f)) && this->bot_frame - this->bot_last_missile > 240) {
+    // a Sidewinder or AMRAAM at 800-3000 m inside 20 deg of the target itself, once its seeker locks, at most every 4 s
+    float cos_t = cos_nose;
+    // a missile at a target with its flares or chaff in the air goes for them (SeekerChoose; GOG's pilots drop them
+    // as soon as a missile is fired at them): wait until they are gone
+    int target_decoys = 0;
+    for (auto w : best->plane->weaps_object) {
+        auto *dc = dynamic_cast<AgravSimulatedObject *>(w);
+        if (dc != nullptr && dc->alive && dc->obj->target_type == 4) {
+            target_decoys++;
+        }
+    }
+    if (target_decoys == 0 && d > 800.0f && d < 3000.0f && cos_t > cosf(degreeToRad(20.0f)) &&
+        this->bot_frame - this->bot_last_missile > 240) {
         auto &load = pl->weaps_load;
         for (int i = 0; i < (int) load.size(); i++) {
             if (load[i] == nullptr || load[i]->nb_weap <= 0 || load[i]->objct == nullptr ||
@@ -2288,7 +2490,16 @@ void DebugStrike::botTick() {
         return;
     }
     if (reason == "STAY ON TARGET") {
-        SCMissionActors *target = this->botGroundTarget();
+        // keep the target until it is destroyed (the nearest one changes as the jet flies its attack run)
+        SCMissionActors *target = this->bot_strike_target;
+        if (this->bot_state != BotState::Strike || target == nullptr || target->is_destroyed || target->object == nullptr ||
+            !target->object->alive) {
+            if (target != nullptr && target->is_destroyed) {
+                printf("BOT frame %d: target %s#%d destroyed\n", this->bot_frame, target->actor_name.c_str(),
+                       target->actor_id);
+            }
+            target = this->botGroundTarget();
+        }
         if (target == nullptr) {
             // nothing left to hit nearby: drop the stores' hold by flying on with the AI's wander
             if (this->bot_state != BotState::Cruise) {
@@ -2301,7 +2512,11 @@ void DebugStrike::botTick() {
         if (this->bot_state != BotState::Strike || target != this->bot_strike_target) {
             this->bot_state = BotState::Strike;
             this->bot_strike_target = target;
+            // actors without a name in the mission are "NULL": their object's file says what they are
             std::string what = "strike " + target->actor_name + "#" + std::to_string(target->actor_id);
+            if (target->object->entity != nullptr) {
+                what += " " + target->object->entity->name;
+            }
             this->botTakeJet(OP_SET_OBJ_DESTROY_TARGET, (uint8_t) target->actor_id, what.c_str());
         }
         return;

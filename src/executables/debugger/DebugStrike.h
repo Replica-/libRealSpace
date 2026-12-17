@@ -98,6 +98,13 @@ protected:
     bool bot_recovering{false};
     int bot_last_shot_log{-1000};
     int bot_last_missile{-1000};
+    int bot_last_aim_log{-1000};
+    bool bot_strike_run{false};
+    bool bot_extend{false};
+    int bot_last_release{-1000};
+    int botGroundStation();
+    void botSteer(Vector3D want, float throttle);
+    void botStrikeRun(SCMissionActors *target, float d, float agl);
 public:
     DebugStrike();
     ~DebugStrike();
