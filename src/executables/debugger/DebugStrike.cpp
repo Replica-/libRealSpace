@@ -103,10 +103,12 @@ void DebugStrike::runFrame(void) {
             }
         }
         player->pilot->FlyTo();
+        this->botAssist();
     }
     if (this->debug_tail != nullptr && this->current_mission != nullptr) {
         this->current_mission->player_tail_seen = this->debug_tail;
     }
+    this->botTick();
     SCStrike::runFrame();
     this->decisionTracePoll();
     this->autotestTick();
@@ -304,6 +306,18 @@ void DebugStrike::autotestTick() {
         std::istringstream is(entry.second);
         std::string cmd, arg;
         is >> cmd >> arg;
+        if (cmd == "bot") {
+            // bot: fly the rest of the mission (take-off, autopilot, fights, strikes, landing); "bot off" stops it.
+            // Outside the chain below (MSVC's nesting limit)
+            if (arg == "off") {
+                this->bot_state = BotState::Off;
+                this->botReleaseJet();
+            } else {
+                this->bot_state = BotState::Cruise;
+                this->bot_next_frame = 0;
+            }
+            continue;
+        }
         if (cmd == "behind" || cmd == "dist") {
             FILE *log = fopen("autotest.log", "a");
             // behind A B DIST: put aircraft B DIST behind aircraft A along A's flight path (position only, B keeps
@@ -2056,6 +2070,246 @@ void DebugStrike::giveDebugOrder(prog_op command, uint8_t arg, uint8_t arg2) {
     this->debug_order_executed = player->current_command_executed;
     this->debug_order_target = player->target;
 }
+// ---------------------------------------------------------------------------
+//  Mission bot (autotest `bot`)
+// ---------------------------------------------------------------------------
+
+// the AI pilot takes the jet (a wingman's profile, as `ai`) with an order
+void DebugStrike::botTakeJet(prog_op order, uint8_t arg, const char *why) {
+    SCMissionActors *player = this->current_mission->player;
+    if (player->brain == nullptr) {
+        RSProf *profile = nullptr;
+        for (auto actor : this->current_mission->friendlies) {
+            if (actor != player && actor->profile != nullptr) {
+                profile = actor->profile;
+                break;
+            }
+        }
+        if (profile == nullptr) {
+            for (auto actor : this->current_mission->actors) {
+                if (actor != player && actor->profile != nullptr && actor->plane != nullptr) {
+                    profile = actor->profile;
+                    break;
+                }
+            }
+        }
+        if (profile == nullptr) {
+            printf("BOT frame %d: no AI profile in this mission, cannot %s\n", this->bot_frame, why);
+            return;
+        }
+        this->enablePlayerAI(profile);
+    }
+    this->giveDebugOrder(order, arg, 0xFF);
+    printf("BOT frame %d: AI flies the jet (%s, order %d arg %d)\n", this->bot_frame, why, (int) order, (int) arg);
+}
+
+void DebugStrike::botReleaseJet() {
+    if (this->current_mission->player->brain != nullptr) {
+        this->disablePlayerAI();
+        printf("BOT frame %d: the jet is back to the bot\n", this->bot_frame);
+    }
+}
+
+// the nearest live enemy ground object that can be destroyed, within 20 km (what STAY ON TARGET is about)
+SCMissionActors *DebugStrike::botGroundTarget() {
+    SCMission *m = this->current_mission;
+    SCMissionActors *best = nullptr;
+    float best_d = 20000.0f;
+    Vector3D pos = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    for (auto a : m->actors) {
+        if (a->team_id != 0xFF || a->plane != nullptr || a->is_destroyed || !a->is_active || a->object == nullptr ||
+            !a->object->alive || a->object->entity == nullptr || a->object->entity->indestructible) {
+            continue;
+        }
+        // NULL parts are the mission's invisible markers, not targets
+        if (a->actor_name.rfind("NULL", 0) == 0) {
+            continue;
+        }
+        Vector3D d = a->object->position - pos;
+        float len = d.Length();
+        if (len < best_d) {
+            best_d = len;
+            best = a;
+        }
+    }
+    return best;
+}
+
+// Every frame while the AI flies the jet for the bot: the bot's own help, which GOG's pilots do not have.
+//  - ground safety: low and sinking (under 1500 m above the ground at -40 m/s or 20 deg nose down, or under 700 m and
+//    descending), wings level and full pull at full throttle until climbing above 1200 m (the AI dived into the
+//    ground in MISN-1A: the bank hold seldom lets it pull at pitch errors over 30, GAPS 69 / 71);
+//  - attack: with an enemy aircraft within 4 km ahead, the bot steers the nose at its gun lead point itself (the
+//    remake's direct guidance; GOG's pursuit seldom gets in a firing position), fires the gun inside 1000 m and 3 deg,
+//    and a missile (AIM-9 / AIM-120) at 800-5000 m inside 20 deg once its seeker locks, at most every 4 s.
+void DebugStrike::botAssist() {
+    SCMission *m = this->current_mission;
+    SCMissionActors *player = m->player;
+    if (this->bot_state == BotState::Off || this->bot_state == BotState::TakeOff || player->brain == nullptr ||
+        player->pilot == nullptr || this->player_plane->on_ground || this->player_plane->crached) {
+        this->bot_recovering = false;
+        return;
+    }
+    SCPlane *pl = this->player_plane;
+    float agl = pl->y - pl->area->getY(pl->x, pl->z);
+    float vy = pl->worldVelocity().y;
+    float pitch = player->pilot->nosePitch();
+    float bank = player->pilot->bankAngle();
+    bool danger = (agl < 1500.0f && (vy < -40.0f || pitch < -20.0f)) || (agl < 700.0f && vy < 0.0f);
+    if (danger && !this->bot_recovering) {
+        this->bot_recovering = true;
+        printf("BOT frame %d: pull up (height %.0f, vy %.0f, pitch %.0f, bank %.0f)\n", this->bot_frame, agl, vy,
+               pitch, bank);
+    } else if (this->bot_recovering && agl > 1200.0f && vy > 0.0f) {
+        this->bot_recovering = false;
+        printf("BOT frame %d: recovered at height %.0f\n", this->bot_frame, agl);
+    }
+    if (this->bot_recovering) {
+        PlaneControlEvent pull;
+        pull.plane = pl;
+        pull.normalized_stick = true;
+        pull.control_stick_x = (std::clamp)(-bank / 30.0f, -1.0f, 1.0f);
+        pull.control_stick_y = std::abs(bank) < 45.0f ? 1.0f : 0.2f;
+        pull.throttle = 100.0f;
+        pull.flaps = pl->GetFlaps();
+        pull.spoilers = 0;
+        pull.wheel = pl->GetWheel();
+        MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(pull));
+        return;
+    }
+    Vector3D pos = {pl->x, pl->y, pl->z};
+    Vector3D nose = pl->forward;
+    // attack: the nearest enemy aircraft within 4 km and 90 deg of the nose
+    SCMissionActors *best = nullptr;
+    float best_d = 4000.0f;
+    for (auto a : m->actors) {
+        if (a->team_id != 0xFF || a->plane == nullptr || a->is_destroyed || !a->is_active || a->plane->ejected ||
+            a->object == nullptr || !a->object->alive) {
+            continue;
+        }
+        Vector3D rel = Vector3D{a->plane->x, a->plane->y, a->plane->z} - pos;
+        float d = rel.Length();
+        if (d < best_d && d > 50.0f && rel.x * nose.x + rel.y * nose.y + rel.z * nose.z > 0.0f) {
+            best_d = d;
+            best = a;
+        }
+    }
+    if (best == nullptr) {
+        return;
+    }
+    Vector3D tp = {best->plane->x, best->plane->y, best->plane->z};
+    float d = best_d;
+    // lead point for the gun (rounds about 1000 m/s); steer the nose at it with the remake's direct guidance
+    Vector3D lead = tp + best->plane->worldVelocity() * (d / 1000.0f) - pos;
+    lead.Normalize();
+    player->pilot->guidance_mode = SCPilot::GUIDANCE_DIRECTION;
+    player->pilot->guidance_direction = lead;
+    player->pilot->throttle = 100.0f;
+    player->pilot->runGuidance(GameTimer::getInstance().getDeltaTime());
+    float cosang = lead.x * nose.x + lead.y * nose.y + lead.z * nose.z;
+    this->target = best;
+    if (d < 1000.0f && cosang > cosf(degreeToRad(3.0f))) {
+        this->keyFireGun();
+        if (this->bot_frame - this->bot_last_shot_log > 60) {
+            this->bot_last_shot_log = this->bot_frame;
+            printf("BOT frame %d: gun at %s#%d, %.0f m\n", this->bot_frame, best->actor_name.c_str(), best->actor_id, d);
+        }
+    }
+    // a Sidewinder at 800-5000 m inside 20 deg of the target itself, once its seeker locks, at most every 4 s
+    Vector3D to_target = tp - pos;
+    to_target.Normalize();
+    float cos_t = to_target.x * nose.x + to_target.y * nose.y + to_target.z * nose.z;
+    if (d > 800.0f && d < 5000.0f && cos_t > cosf(degreeToRad(20.0f)) && this->bot_frame - this->bot_last_missile > 240) {
+        auto &load = pl->weaps_load;
+        for (int i = 0; i < (int) load.size(); i++) {
+            if (load[i] == nullptr || load[i]->nb_weap <= 0 || load[i]->objct == nullptr ||
+                load[i]->objct->wdat == nullptr) {
+                continue;
+            }
+            int id = load[i]->objct->wdat->weapon_id;
+            if ((id == ID_AIM9J || id == ID_AIM9M || id == ID_AIM120) && pl->seekerLocks(load[i]->objct, best)) {
+                this->bot_last_missile = this->bot_frame;
+                printf("BOT frame %d: missile %d at %s#%d, %.0f m\n", this->bot_frame, id, best->actor_name.c_str(),
+                       best->actor_id, d);
+                this->fireFromStation(i);
+                break;
+            }
+        }
+    }
+}
+
+// Once a second: the take-off order flies the take-off; then the autopilot is pressed whenever it would run (it jumps
+// to the next nav point, and on the landing nav point lands); ENEMIES NEAR hands the jet to the AI to fight until the
+// area is clear, STAY ON TARGET to attack the nearest enemy ground object.
+void DebugStrike::botTick() {
+    this->bot_frame++;
+    SCMission *m = this->current_mission;
+    if (this->bot_state == BotState::Off || m == nullptr || m->mission_ended || m->player_autoland != nullptr ||
+        this->autopilot_flyby_frames >= 0 || this->camera_mode == View::AUTO_PILOT || this->player_plane->crached ||
+        this->player_plane->ejected) {
+        return;
+    }
+    if (this->bot_frame < this->bot_next_frame) {
+        return;
+    }
+    this->bot_next_frame = this->bot_frame + 30;
+    SCMissionWaypoint *wp = this->nav_point_id < m->waypoints.size() ? m->waypoints[this->nav_point_id] : nullptr;
+    bool takeoff = wp != nullptr && wp->objective != nullptr && *wp->objective == "take off";
+    if (takeoff) {
+        if (this->bot_state != BotState::TakeOff) {
+            uint8_t spot_index = 0xFF;
+            auto &spots = m->mission->mission_data.spots;
+            for (size_t i = 0; i < spots.size(); i++) {
+                if (spots[i] == wp->spot) {
+                    spot_index = (uint8_t) i;
+                }
+            }
+            this->bot_state = BotState::TakeOff;
+            this->botTakeJet(OP_SET_OBJ_TAKE_OFF, spot_index, "take off");
+        }
+        return;
+    }
+    bool landing = wp != nullptr && wp->objective != nullptr && *wp->objective == "landing" && wp->spot_id != 0xFF;
+    const char *why = this->autopilotRefusal(landing);
+    if (why == nullptr) {
+        this->botReleaseJet();
+        this->bot_state = BotState::Cruise;
+        printf("BOT frame %d: autopilot (nav %d%s)\n", this->bot_frame, (int) this->nav_point_id,
+               landing ? ", landing" : "");
+        this->keyAutopilot();
+        return;
+    }
+    std::string reason = why;
+    if (reason == "ENEMIES NEAR") {
+        if (this->bot_state != BotState::Fight) {
+            this->bot_state = BotState::Fight;
+            this->botTakeJet(OP_PACIFY_TARGET, 0, "fight: ENEMIES NEAR");
+        }
+        return;
+    }
+    if (reason == "STAY ON TARGET") {
+        SCMissionActors *target = this->botGroundTarget();
+        if (target == nullptr) {
+            // nothing left to hit nearby: drop the stores' hold by flying on with the AI's wander
+            if (this->bot_state != BotState::Cruise) {
+                this->botReleaseJet();
+                this->bot_state = BotState::Cruise;
+            }
+            printf("BOT frame %d: STAY ON TARGET with no ground target within 20 km\n", this->bot_frame);
+            return;
+        }
+        if (this->bot_state != BotState::Strike || target != this->bot_strike_target) {
+            this->bot_state = BotState::Strike;
+            this->bot_strike_target = target;
+            std::string what = "strike " + target->actor_name + "#" + std::to_string(target->actor_id);
+            this->botTakeJet(OP_SET_OBJ_DESTROY_TARGET, (uint8_t) target->actor_id, what.c_str());
+        }
+        return;
+    }
+    // ALREADY NEAR and the rest: say it once a second; the nav point moves on by itself once flown past
+    printf("BOT frame %d: autopilot refused: %s\n", this->bot_frame, why);
+}
+
 bool DebugStrike::spotCombo(const char *label, uint8_t &spot, bool allow_none) {
     std::vector<SPOT *> &spots = this->current_mission->mission->mission_data.spots;
     std::string preview = spot < spots.size() ? "Spot " + std::to_string(spots[spot]->id) : "aucun";

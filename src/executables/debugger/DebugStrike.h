@@ -83,6 +83,21 @@ protected:
     float steer_last{-1.0f};
     static std::string decisionKey(const std::string &path);
     std::vector<std::string> decision_lines;
+    // mission bot (autotest `bot`): flies a whole mission for the player. The game's autopilot does the travel and the
+    // landing; when it refuses (ENEMIES NEAR, STAY ON TARGET) or for the take-off, the AI pilot takes the jet
+    enum class BotState { Off, Cruise, TakeOff, Fight, Strike };
+    BotState bot_state{BotState::Off};
+    int bot_next_frame{0};
+    int bot_frame{0};
+    SCMissionActors *bot_strike_target{nullptr};
+    void botTick();
+    void botTakeJet(prog_op order, uint8_t arg, const char *why);
+    void botReleaseJet();
+    SCMissionActors *botGroundTarget();
+    void botAssist();
+    bool bot_recovering{false};
+    int bot_last_shot_log{-1000};
+    int bot_last_missile{-1000};
 public:
     DebugStrike();
     ~DebugStrike();
