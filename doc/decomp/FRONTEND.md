@@ -55,6 +55,9 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 | Ledger (Wildcat office after MISN-1A..1C) | text 6 px higher, amounts as "4850 000" with the last digit at x 241, GBU-15 before LAU-3 | lower, "4 850 000" wider. Both pages now pixel-identical |
 | Kill board (same office) | header y 46, rows every 15 px from y 61, names x 83, counts right-aligned on x 249 / 289, letters touching, "ACE" in capitals; only the strip from y 151 down leaves it ("Return to office") | rows every 12 px from y 73, counts left-aligned, "ace", the whole screen a "Return to base" zone. Now pixel-identical |
 | ESC on the ledger or the kill board | back to the office | opened the options menu |
+| Campaign cutscenes, ends (MID 2, 3, 33, 34 recorded) | the last picture fades to black in 1.8 s (63 palette steps, one every 2 vblanks), then ~0.5 s black | cut straight to the next screen. Now every campaign cutscene ends with a palette-only fade shot (`SCAnimationPlayer::appendFadeOut`) |
+| MID 33 / MID 34 openings | the sunset fades in from black in 1.8 s | the palette-only fade shot cleared the screen, so the sunset popped in after 1.8 s of black. A fade shot with no layers now keeps the picture, and fades run from the palette on screen |
+| Cutscene shot lengths (MID 2, 3, 33, 34) | measured per shot at GOG's 25000 cycles; the hand-set 15 and 20 fps shots run slower (about 12 and 15-19 fps) | MID 3 1-3 s short per shot, MID 33 / 34 last shots 1.7 s short, MID 33 5 s of black before THE END. Rates set from the measurements (resources/MID_2, 3, 4, 33): every shot within 0.3 s |
 
 ## Differences found (not fixed)
 
@@ -86,6 +89,11 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 * The remake draws the model larger (closer), smooth-shaded (the original is flat-shaded) and turning another way;
   the name's glyphs differ (see above).
 
+### Campaign cutscenes and the death
+* "THE END" after the death cutscene: 14.9 s in the original, 17.6 s in the remake. Both start it 56 s after the
+  cutscene starts; the remake holds it until its music ends (SCCredit `wait_music_end`), 2.2 s later.
+* The original shows 2-3.5 s of black (loading) before a cutscene, the remake ~1 s.
+
 ### In-flight sound
 * Matching, from GOG's play calls logged with DOSBox-X breakpoints against the remake's `SFX start` log: the enemy
   gun (slot 2, FM, every burst, louder as it closes: GOG's distances 1322, 1174, 1060, 971 ... = the remake's 1334,
@@ -98,8 +106,8 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
 
 ## Not compared
 
-* Campaign cutscenes (MID 2, 3, 5, 12, 14-17, 20, 34, 36; node entry scripts 8, 45, 46, 47, 48 and the mission
-  scripts) and the death cutscene (MID 33). They are now reachable: see "Campaign runs" below.
+* Campaign cutscenes MID 5, 12, 14-17, 20, 36 (MID 2, 3, 33, 34 done): reachable with the campaign runs below;
+  they now get the fade-out, their shot rates are the hand-set ones.
 * Newspaper, in-game options, save dialog, credits, the TO screens beyond its menu, the training missions
   themselves. (No separate mission-report screen shows after MISN-1A..1C in the original: the front end goes straight
   back to the hub.)
@@ -116,4 +124,10 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
   remake5.txt flies 1A-1C, takes the truck to Wildcat and opens the ledger and kill board). Use `--realtime` for any
   timing: SCShot and the scenes run on the wall clock.
 * Wildcat after 1C: truck, road, Hercules, conversation 30, barracks; "Return to hangar" (80,80), "Enter Office"
-  (50,90), ledger (70,110), kill board (310,70).
+  (50,90), ledger (70,110), kill board (310,70). On to MID 2: `go:160,40 go:75,105 go:105,28 go:300,95 go:54,115
+  go:160,180 go:12,120 fly:1@160,80 go:75,105 go:105,28 go:150,140 go:12,120 go:160,65 fly:0@170,45 fly:0@170,45`
+  (Selim's bar, the mission pool, 2A, 3A, 3B); then `fly:0@170,45` (3C) and the truck at (170,45) for MID 3,
+  conversation 54 and MID 34. Winning flags: 2A 1, 3A 0, 3B 0, 3C 0 (each mission's PROG mapping of STAT[0],
+  `campaign_check --mission M --dump-progs`); hot spots: `campaign_check --dump-node N`.
+* Death: `fly:exit=3` writes GOG's exit byte DS:3701 in flight (listing byte_706AF; the main loop runs while it is
+  0); the remake's script command is `exit 3`. `frontend_check --midgame N` plays one cutscene alone.
