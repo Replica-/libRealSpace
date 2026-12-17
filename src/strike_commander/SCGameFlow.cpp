@@ -1107,6 +1107,7 @@ void SCGameFlow::playMidGame(uint8_t midGameId) {
             for (auto shot : shots) {
                 midgame->resetShot(shot);
             }
+            midgame->appendFadeOut();
             this->pending_activities.push(midgame);
             printf("Animation loaded from %s\n", filepath.c_str());
         } else {

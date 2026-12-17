@@ -952,6 +952,18 @@ void SCAnimationPlayer::runFrame(void){
     VGA.vSync();
 }
 
+void SCAnimationPlayer::appendFadeOut() {
+    // The original fades the last picture of each campaign cutscene to black in 1.8 s (63 palette steps, one every 2
+    // vblanks), then shows black ~0.5 s before the next scene: MID 2, 3, 33 and 34 under DOSBox-X, 2026-12-17. A
+    // cutscene that already ends black (MID 33's own fade shot) fades nothing more.
+    MIDGAME_SHOT *fade = new MIDGAME_SHOT();
+    fade->nbframe = 1;
+    fade->fps = 60;
+    fade->fade_in = 2;
+    fade->clear_palette = true;
+    this->midgames_shots[1].push_back(fade);
+}
+
 void SCAnimationPlayer::loadShot(std::string filename) {
     SCAnimationArchive archive;
     this->midgames_shots[1].clear();

@@ -467,6 +467,7 @@ int main(int argc, char *argv[]) {
         midgame->init();
         midgame->midgames_shots[1] = shots;
         for (auto shot : shots) midgame->resetShot(shot);
+        midgame->appendFadeOut();
         game->addActivity(midgame);
     } else if (SCFlicPlayer::IsAvailable() && !scStart) {
         TOGameSelectMenu *select = new TOGameSelectMenu();

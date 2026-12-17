@@ -87,5 +87,7 @@ public:
     virtual void renderUI(void) {};
     void loadShot(std::string filename);
     void resetShot(MIDGAME_SHOT *shot);
+    // a last, palette-only shot fading the picture to black: the original ends every campaign cutscene so
+    void appendFadeOut();
 
 };
