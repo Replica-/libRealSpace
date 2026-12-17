@@ -150,6 +150,8 @@ protected:
     void onPlaneWreck(const PlaneWreckEvent &event) override;
 
 public:
+    // the roll (deg) flown since the attitude last turned (gogRotate, once an original frame); 0 off GOG's rotation
+    float pendingGogRoll() const { return this->usesGogRotation() ? this->gog_acc_roll : 0.0f; }
     // Take the entity's dynamics again (GOG be7e:1474: the REALISTIC option changed in flight); fuel is kept
     void reloadDynamics();
     // STALLS option (byte_72354)

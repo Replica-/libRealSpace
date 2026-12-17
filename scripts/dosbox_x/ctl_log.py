@@ -30,6 +30,7 @@ def main():
     t0 = time.time()
     pending = list(KEYS)
     armed = False
+    exit_ids = []
     while pending or not armed:
         time.sleep(0.2)
         while pending and time.time() - t0 >= pending[0][0]:
@@ -44,6 +45,11 @@ def main():
             ctl_id = bplog.add("%X:0323" % (load + 0x03FC), "M=SS:BP+6,4", "M=DS:4E87,0A", resume=False)
             # the force sum's return (force_all.py): flight block SI, +04h pitch rate, +08h roll rate (24.8 deg/s)
             bplog.add("%X:0712" % (load + 0x4401), "M=DS:SI,0C", resume=False)
+            # after the steering, at the returns of the turn 0373 (0333), the pitch hold 055e (0347) and the bank hold
+            # 0674 (035b): the targets it worked out (bank target 4E8D). This core stops only at block starts, and
+            # 0371 / the jumps' targets are reached inside blocks
+            exit_ids = [bplog.add("%X:%s" % (load + 0x03FC, off), "M=SS:BP+6,4", "M=DS:4E87,0A", resume=False)
+                        for off in ("0333", "0347", "035B")]
             sc.ex("RUN")
             armed = True
             print("%6.1f s armed" % (time.time() - t0), flush=True)
@@ -71,7 +77,8 @@ def main():
         mems = re.findall(r"M\d=\S+?:\S+?:([0-9A-Fa-f]+)", line)
         if not t or not mems:
             continue
-        if "id=%d " % ctl_id not in line:
+        is_exit = any("id=%d " % i in line for i in exit_ids)
+        if "id=%d " % ctl_id not in line and not is_exit:
             si = int(re.search(r"ESI=([0-9A-F]+)", line).group(1), 16) & 0xFFFF
             blk = bytes.fromhex(mems[0])
             out.write("t %s %-10s rates pitch %6.1f roll %6.1f\n" % (
@@ -82,8 +89,8 @@ def main():
             continue
         pil = struct.unpack("<HH", bytes.fromhex(mems[0]))
         cp, pt, cb, bt, ta = struct.unpack("<hhhhh", bytes.fromhex(mems[1]))
-        out.write("t %s %-10s pitch %4d -> %4d bank %4d -> %4d turn %4d\n" % (
-            t.group(1), names.get(pil, "%04X:%04X" % (pil[1], pil[0])), cp, pt, cb, bt, ta))
+        out.write("t %s %-10s %s %4d -> %4d bank %4d -> %4d turn %4d\n" % (
+            t.group(1), "exit " if is_exit else "pitch", names.get(pil, "%04X:%04X" % (pil[1], pil[0])), cp, pt, cb, bt, ta))
     out.close()
     print("wrote", out_path)
 

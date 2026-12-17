@@ -1045,17 +1045,23 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     earlier. Now the approximate length for ENEMIES NEAR (18520) and ALREADY NEAR (500, 5c6a:3e7c). F2 stays on the
     edge: at frame 5100 the CAP is 18402 by GOG's measure (refused), at 5040 the press is taken and jumps to Patrol
     3 at (60000, -50000), the original's (60739, -50025). Sweep 206 = 205.
-69. **MISN-1A: an AI flies into the ground while turning back after a target (2026-12-17)** `in progress`.
+69. **MISN-1A: an AI flies into the ground while turning back after a target (2026-12-17)** `done`.
     The user saw a MiG fly itself into the ground while they fought it in the remake. Reproduced with the debugger
     handing the player to the AI (`ai` at frame 4300 after the second autopilot, out/vid1a/aifight_4300*.log): STERN
     chases a MiG above and behind him (elevation +25..+45, turn 150-170) and dives at pitch -37, vy -155 m/s from
-    h 2000 into the ground. GOG's steering asks bank 50 (pitch error > 30) and pulls only within 15 deg of it, but
-    the remake's bank hold swings -15 <-> 126 deg with full roll stick, so it hardly pulls; the climb-out (14) is
-    weighed only at a new choice and only under the ace floor (400): picked at h 124, too late. The original,
-    MISN-1A fight logged with ctl_log.py (out/vid1a/orig_ctl1a.txt): its F-16 in the same kind of turn (pitch -30,
-    target behind) rolls 4 -> 82 and settles at 64-67 in 12 frames, then the nose comes up to +2 in 3 s. Bank
-    within 15 deg of GOG's bank target (rebuilt from pitch, pitch target, turn): original F-16 90 % at 70 and 61 % at
-    140, MiGs 84 % at 50; remake STERN 72 % at 70, 25 % at 140, 13 % at 50. Roll physics checked equal: GOG steps
-    the roll rate by JDYN +47h (540 F-16, 460 MiG-21) x the frame step (11-16/256 s in the fight), the remake by the
-    same x 10/256. Not yet found: why the remake's hold overshoots more. The "gog maneuver" log now also prints
-    pitch, floor and vy.
+    h 2000 into the ground. GOG's steering asks bank 50 (pitch error > 30) and pulls only within 15 deg of it; the
+    remake's bank swung -10 <-> 126 deg with full roll stick for seconds and hardly pulled, and the climb-out (14),
+    weighed only at a new choice and under the ace floor (400), came at h 124. Logged in the original
+    (ctl_log.py, now also at the steering's returns 13fc:0333 / 0347 / 035b for the bank target it worked out; this
+    DOSBox-X core stops only at block starts, so 0371 never fired): its F-16 rolls 0 -> 113 past a target of 70,
+    back to 51, then creeps to 70 and holds; the stick comes off at 63 (band 6). The remake read the bank 22, 30, 38,
+    38, 58: its controller runs every 10/256 s tick but the attitude turns once an original frame (22.5 a second,
+    gogRotate, the ticks' roll summed), so one tick in eight it read the bank a tick old, missed 48 and took the stick
+    off at 58 at the 270 deg/s cap; each swing then overshot as far as the last. `SCPilot::gogBank` now reads the
+    bank with the roll already flown this frame (`SCJetpPlane::pendingGogRoll`): the same fight reads 52, 62 and the
+    stick comes off at 62. Roll physics checked equal (JDYN +47h: 540 F-16, 460 MiG-21 deg/s per s in both). The
+    `ai` runs at 4000 / 4300 / 4600 lose nobody to the ground (4600: STERN shot, ejects). What remains is GOG's own
+    logic: level with the target and banked past 90 the target flips 70 <-> 140 and the hold swings with it. The
+    "gog maneuver" log prints pitch, floor and vy; SC_CTLLOG names one AI. Sweep 207 = 206 but MISN-8A / 8B / 12B
+    "ended by mission script" for "landed": commit 867b875 (the decided mission ends once stopped on the ground),
+    the same with this change switched off.

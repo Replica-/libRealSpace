@@ -10,6 +10,7 @@
 #include "../engine/gametimer.h"
 #include "SCMissionEvent.h"
 #include "SCAIBrain.h"
+#include "SCJetpPlane.h"
 
 SCPilot::SCPilot() {
     target_speed = 0;
@@ -570,7 +571,17 @@ int SCPilot::gogBank() {
         }
         built = true;
     }
-    const Matrix &m = this->plane->ptw;
+    Matrix m = this->plane->ptw;
+    // GOG turns the attitude and runs the controller once a frame; the remake runs the controller every 10/256 s tick
+    // and turns the attitude once an original frame (22.5 a second, SCJetpPlane::gogRotate) with the roll of the ticks
+    // in between summed up. One tick in eight the controller read the bank one tick old: rolling at 270 deg/s it saw
+    // 38, 38, 58 and took the stick off 10 deg late, so the bank hold swung -10 <-> 126 for seconds around a bank
+    // target of 50 and hardly pulled (MISN-1A's STERN dived into the ground, GAPS item 69). The bank is read with the
+    // roll already flown in this frame.
+    SCJetpPlane *jet = dynamic_cast<SCJetpPlane *>(this->plane);
+    if (jet != nullptr && jet->pendingGogRoll() != 0.0f) {
+        m.rotateM(degreeToRad(jet->pendingGogRoll()), 0, 0, 1);
+    }
     // the remake's rows in GOG's world (x, -z, y): nose = -row 2, up = row 1
     int32_t nose_x = (int32_t) lroundf(-m.v[2][0] * 256.0f);
     int32_t nose_y = (int32_t) lroundf(m.v[2][2] * 256.0f);
