@@ -345,6 +345,11 @@ void RSCockpit::parseMONI_INST_RAWS_INFO(uint8_t* data, size_t size) {
     r.norm_cy = reader->ReadShort();
     r.norm_r_outer = reader->ReadShort();
     r.norm_r_inner = reader->ReadShort();
+    if (size >= 38) {
+        r.fade_first = reader->ReadByte();
+        r.fade_row = reader->ReadByte();
+        r.has_fade = true;
+    }
 }
 void RSCockpit::parseMONI_INST_RAWS_SHAP(uint8_t* data, size_t size) {
 

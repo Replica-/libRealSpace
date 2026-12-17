@@ -13,6 +13,7 @@
 #include <climits>
 #include "../engine/gametimer.h"
 #include "../realspace/RSAirdens.h"
+#include "../realspace/RSSmokeSet.h"
 
 // sub_8D2C9: the background colour of every MFD screen object (byte +45h, set to D9h)
 static const uint8_t MFD_SCREEN_COLOUR = 0xD9;
@@ -146,6 +147,11 @@ void SCCockpit::init() {
         if (f != nullptr) {
             palette.initFromFileData(f);
         }
+    }
+    // PALFADE.IFF FTBL / FADE (sub_98670 / sub_989B8 load it; GOG keeps it at DS:51D8): the cockpit's see-through
+    // colours, as the smoke uses it (RSSmokeSet)
+    if (TreEntry *fade = (TreEntry *)Assets.GetEntryByName("..\\..\\DATA\\PALETTE\\PALFADE.IFF")) {
+        this->fade_tables = loadFadeTables(fade->data, fade->size);
     }
     PakArchive *pak_crash{nullptr};
     TreEntry *crashed_animation_entry = (TreEntry *)Assets.GetEntryByName("..\\..\\DATA\\OBJECTS\\EJECT.PAK");
@@ -1512,7 +1518,12 @@ void SCCockpit::RenderRAWSBig(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = n
     for (auto contact : this->current_mission->actors) {
         this->IdentifyRAWSContact(contact, fb, headingRad, pmfd_left, raws_size, true, rsize);
     }
-    fb->drawShape(&this->cockpit->MONI.INST.RAWS.ZOOM);
+    // drawn through the FADE table as GOG's RAWS draw method (2859:0729): the INFO pair's colour is see-through
+    {
+        const RAWSShape &rw = this->cockpit->MONI.INST.RAWS;
+        this->drawShapeFaded(fb, &this->cockpit->MONI.INST.RAWS.ZOOM, rw.has_fade ? rw.fade_first : 0,
+                             rw.has_fade ? 1 : 0, rw.fade_row);
+    }
     if (this->raws_debug) {
         const RAWSShape &raws = this->cockpit->MONI.INST.RAWS;
         this->RenderRAWSDebug(fb, {pmfd_left.x + (raws.zoom_cx - raws.zoom_x), pmfd_left.y + (raws.zoom_cy - raws.zoom_y)},
@@ -1647,6 +1658,31 @@ void SCCockpit::IdentifyRAWSContact(SCMissionActors *contact, FrameBuffer *fb = 
     }
     
 }
+void SCCockpit::drawShapeFaded(FrameBuffer *fb, RLEShape *shape, int first, int count, int row) {
+    if (fb->width != 320 || fb->height != 200 || this->fade_tables.empty() || count <= 0) {
+        fb->drawShape(shape);
+        return;
+    }
+    // expand twice over different fills: a pixel the shape writes has the same value in both
+    static std::vector<uint8_t> a, b;
+    a.assign(320 * 200, 0);
+    b.assign(320 * 200, 1);
+    size_t used = 0;
+    shape->Expand(a.data(), &used);
+    shape->Expand(b.data(), &used);
+    const size_t rows = this->fade_tables.size() / 256;
+    for (int i = 0; i < 320 * 200; i++) {
+        if (a[i] != b[i]) {
+            continue;
+        }
+        int c = a[i];
+        if (c >= first && c < first + count && (size_t) (row + c - first) < rows) {
+            fb->framebuffer[i] = this->fade_tables[(size_t) (row + c - first) * 256 + fb->framebuffer[i]];
+        } else {
+            fb->framebuffer[i] = (uint8_t) c;
+        }
+    }
+}
 void SCCockpit::RenderRAWSDebug(FrameBuffer *fb, Point2D centre, int r_outer, int r_inner) {
     // debug overlay: the scope's outer (10 NM) and inner rings, a tick at half range, each contact's range in km
     fb->circle_slow(centre.x, centre.y, r_outer, 223);
@@ -1716,7 +1752,12 @@ void SCCockpit::RenderRAWS(Point2D pmfd_left = {84, 112}, FrameBuffer *fb = null
     for (auto contact : this->current_mission->actors) {
         this->IdentifyRAWSContact(contact, fb, headingRad, pmfd_left, raws_size, false, rsize);
     }
-    fb->drawShape(&this->cockpit->MONI.INST.RAWS.NORM);
+    // drawn through the FADE table as GOG's RAWS draw method (2859:0729): the INFO pair's colour is see-through
+    {
+        const RAWSShape &rw = this->cockpit->MONI.INST.RAWS;
+        this->drawShapeFaded(fb, &this->cockpit->MONI.INST.RAWS.NORM, rw.has_fade ? rw.fade_first : 0,
+                             rw.has_fade ? 1 : 0, rw.fade_row);
+    }
     if (this->raws_debug) {
         const RAWSShape &raws = this->cockpit->MONI.INST.RAWS;
         this->RenderRAWSDebug(fb, {pmfd_left.x + (raws.norm_cx - raws.x), pmfd_left.y + (raws.norm_cy - raws.y)},
@@ -3355,6 +3396,16 @@ Point2D SCCockpit::flightPathMarker(Point2D centre) {
         int mx = 0, my = 0;
         if (this->project_to_screen(ahead, mx, my)) {
             marker = {mx, my};
+            // project_to_screen gives 320x200 screen pixels, but the HUD is drawn into its own buffer whose
+            // centre (centre) lands on the HUD's HINF centre on screen: move the marker into that buffer.
+            // Parked (no velocity) the marker stays at the centre, which hid this; in flight the marker and the
+            // pitch ladder that slides with it were drawn outside the HUD box and clipped away.
+            CHUD *h = this->hud == nullptr ? nullptr
+                      : (this->face == CockpitFace::CP_BIG ? this->hud->large_hud : this->hud->small_hud);
+            if (!this->is_3d_cockpit && h != nullptr && h->HINF != nullptr) {
+                marker.x += centre.x - h->HINF->center_x;
+                marker.y += centre.y - h->HINF->center_y;
+            }
         }
     }
     return marker;

@@ -92,6 +92,13 @@ struct RAWSShape {
     int16_t norm_cy{0};
     int16_t norm_r_outer{0};
     int16_t norm_r_inner{0};
+    // the two bytes after the 18 words (sub_8E450 -> RAWS +36h/+37h): the scope image's see-through colour and the
+    // PALFADE.IFF FADE row it is drawn with. The draw method (GOG 2859:0729) passes them to the blitter 7117:0002,
+    // which writes a texel c in [fade_first, fade_first + 1) as FADE[fade_row][pixel underneath] (7117:0323). F-16
+    // cockpit: 47, 35 (ring and cross over the black scope = 106, a dim brown)
+    uint8_t fade_first{0};
+    uint8_t fade_row{0};
+    bool has_fade{false};
     RSImageSet SYMB;
     RLEShape ZOOM;
     RLEShape NORM;

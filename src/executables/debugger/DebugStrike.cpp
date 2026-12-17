@@ -304,6 +304,42 @@ void DebugStrike::autotestTick() {
         std::istringstream is(entry.second);
         std::string cmd, arg;
         is >> cmd >> arg;
+        if (cmd == "fbdump") {
+            // fbdump NAME: the last 320x200 indexed picture (cockpit, HUD) as NAME.idx and the palette in use as
+            // NAME.pal (256 x RGB, 8 bits a component), to read which palette index a pixel has. Outside the chain
+            // below, which is at MSVC's nesting limit.
+            FrameBuffer *vfb = VGA.getFrameBuffer();
+            VGAPalette *pal = VGA.getPalette();
+            if (FILE *f = fopen((arg + ".idx").c_str(), "wb")) {
+                fwrite(vfb->framebuffer, 1, (size_t) vfb->width * vfb->height, f);
+                fclose(f);
+            }
+            if (FILE *f = fopen((arg + ".pal").c_str(), "wb")) {
+                for (int k = 0; k < 256; k++) {
+                    uint8_t rgb[3] = {pal->colors[k].r, pal->colors[k].g, pal->colors[k].b};
+                    fwrite(rgb, 1, 3, f);
+                }
+                fclose(f);
+            }
+            if (this->cockpit != nullptr && this->cockpit->cockpit != nullptr) {
+                RLEShape &norm = this->cockpit->cockpit->MONI.INST.RAWS.NORM;
+                // the RAWS NORM shape's bytes as decoded (RLE, after any LZ), as far as Expand reads them
+                if (FILE *f = fopen((arg + ".norm").c_str(), "wb")) {
+                    if (norm.data != nullptr) {
+                        std::vector<uint8_t> scratch(320 * 200 * 4, 0);
+                        size_t used = 0;
+                        Point2D keep = norm.position;
+                        Point2D mid = {160, 100};
+                        norm.SetPosition(&mid);
+                        norm.Expand(scratch.data(), &used);
+                        norm.SetPosition(&keep);
+                        fwrite(norm.data, 1, used, f);
+                    }
+                    fclose(f);
+                }
+            }
+            continue;
+        }
         if (cmd == "setflag") {
             // setflag N,V: mission flag N = V (as scripts/dosbox_x/m3c_watch.py writes it in the original). Outside
             // the chain below, which is at MSVC's nesting limit (C1061).

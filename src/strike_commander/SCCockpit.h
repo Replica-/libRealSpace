@@ -30,6 +30,11 @@ protected:
     std::unordered_map<uint32_t, uint8_t> palette_lut;
     std::unordered_map<std::string, std::string> hud_text_tags;
     bool palette_lut_dirty = true;
+    // PALFADE.IFF FTBL/FADE, rows of 256 (GOG keeps it at DS:51D8): see-through colours of cockpit shapes
+    std::vector<uint8_t> fade_tables;
+    // GOG's blitter 7117:0002 with a fade range: texels in [first, first + count) become
+    // fade_tables[(row + texel - first) * 256 + pixel underneath], the others are written as they are
+    void drawShapeFaded(FrameBuffer *fb, RLEShape *shape, int first, int count, int row);
     int current_weapon_id{-1};
     Camera cockpit_camera;
     MISN_PART *current_target{nullptr};
