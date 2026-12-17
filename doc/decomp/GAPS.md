@@ -1065,3 +1065,15 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     "gog maneuver" log prints pitch, floor and vy; SC_CTLLOG names one AI. Sweep 207 = 206 but MISN-8A / 8B / 12B
     "ended by mission script" for "landed": commit 867b875 (the decided mission ends once stopped on the ground),
     the same with this change switched off.
+70. **MISN-1A: a MiG runs into the C-130 (2026-12-17)** `done` (no change). Seen in 2 of 4 remake runs with the AI
+    flying the player (`ai` 4300, seeds 1-4); none in 4 passive remake runs or 3 passive original runs (no MiG there
+    ever took the C-130 as its air target, `c130_watch.py`, m3c_watch.py on MISN-1A). The remake's MIG-21R#5 makes
+    a head-on pass with the player; behind it (|bearing| > 140, level 0, so not seen) the player drops out of
+    1632:011e and the C-130 scores 2 + 2 + 15 (current) + 25 (pilot +124h, its DESTROY_TARGET order), above the
+    player's 29 when seen again; it closes at 160-199 m/s on the C-130's 150 (pursuit = target + 100) and rams it.
+    The original gives one MiG the same order: read live, MIG28CBA order A7, +124h = the C-130 (+161h = 0 on the
+    level-0 MiGs, so the 140 deg rule holds). With the player held 500 m behind it (`c130_pass.py`, the remake's
+    `behind MIG PLAYER 500`) it took the C-130 as its target for the whole minute and was closing at ~85 m/s
+    (5.2 km at the end); the nearest, unassigned MiG took it 10 s and closed 1550 -> 360 m before turning to STERN.
+    Same rules and the same chase, so the ram is what GOG's code does; no ram seen live (the runs ended or the MiG
+    turned on STERN). Tools: `behind` / `dist` debugger commands, SC_PICKLOG=NAME#ID (the target choice's scores).

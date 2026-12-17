@@ -48,6 +48,9 @@ SCMissionActors *SCAIBrain::gogPickTarget() {
     RSIntel &intel = owner->mission->intel;
     SCMissionActors *best = nullptr;
     int best_score = -100;
+    // debug: SC_PICKLOG=NAME#ID prints every aircraft this pilot weighs, with its bearing, distance and score
+    static const char *pick_log = std::getenv("SC_PICKLOG");
+    bool logging = pick_log != nullptr && owner->actor_name + "#" + std::to_string(owner->actor_id) == pick_log;
     for (auto actor : owner->mission->actors) {
         if (actor == owner || actor->is_destroyed || actor->plane == nullptr || actor->plane->ejected) {
             continue;
@@ -62,6 +65,10 @@ SCMissionActors *SCAIBrain::gogPickTarget() {
         GogGeometry g = this->gogGeometry(actor);
         // 1632:035e: below level 2 an aircraft more than 140 deg off the heading is not seen (+161h not modelled)
         if (this->pilotLevel() != 2 && std::abs(g.bearing) > 140) {
+            if (logging) {
+                printf("PICK %s: %s#%d bearing %d d %.0f not seen\n", pick_log, actor->actor_name.c_str(),
+                       actor->actor_id, g.bearing, g.distance);
+            }
             continue;
         }
         int score = 0;
@@ -88,6 +95,10 @@ SCMissionActors *SCAIBrain::gogPickTarget() {
         }
         if (actor == owner->target) {
             score += 25;
+        }
+        if (logging) {
+            printf("PICK %s: %s#%d class %d bearing %d d %.0f score %d\n", pick_log, actor->actor_name.c_str(),
+                   actor->actor_id, actor->object->entity->combat_class, g.bearing, g.distance, score);
         }
         if (score > best_score) {
             best_score = score;

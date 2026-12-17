@@ -304,6 +304,59 @@ void DebugStrike::autotestTick() {
         std::istringstream is(entry.second);
         std::string cmd, arg;
         is >> cmd >> arg;
+        if (cmd == "behind" || cmd == "dist") {
+            FILE *log = fopen("autotest.log", "a");
+            // behind A B DIST: put aircraft B DIST behind aircraft A along A's flight path (position only, B keeps
+            // its heading and speed); dist A B: log their distance. Names as NAME or NAME#ID (MISN-1A: does a MiG
+            // run into the C-130, compared with scripts/dosbox_x/c130_watch.py)
+            std::string other;
+            float behind_dist = 0.0f;
+            is >> other >> behind_dist;
+            auto named = [](SCMissionActors *actor, const std::string &n) {
+                return actor->actor_name == n || actor->actor_name + "#" + std::to_string(actor->actor_id) == n;
+            };
+            SCMissionActors *a = nullptr;
+            SCMissionActors *b = nullptr;
+            for (auto actor : this->current_mission->actors) {
+                if (actor->plane != nullptr && actor->object != nullptr && actor->object->alive) {
+                    if (named(actor, arg) && a == nullptr) {
+                        a = actor;
+                    } else if (named(actor, other) && b == nullptr) {
+                        b = actor;
+                    }
+                }
+            }
+            if (a != nullptr && b != nullptr) {
+                Vector3D pa = {a->plane->x, a->plane->y, a->plane->z};
+                if (cmd == "behind") {
+                    Vector3D v = a->plane->worldVelocity();
+                    if (v.Length() > 1.0f) {
+                        v.Normalize();
+                    } else {
+                        v = a->plane->forward;
+                    }
+                    Vector3D p = pa - v * behind_dist;
+                    b->plane->x = p.x;
+                    b->plane->y = p.y;
+                    b->plane->z = p.z;
+                    b->object->position = p;
+                }
+                Vector3D pb = {b->plane->x, b->plane->y, b->plane->z};
+                Vector3D d = pb - pa;
+                if (log != nullptr) {
+                    fprintf(log, "frame %d: %s %s %s distance %.0f speeds %.0f %.0f\n", this->autotest_frame,
+                            cmd.c_str(), arg.c_str(), other.c_str(), d.Length(), a->plane->worldVelocity().Length(),
+                            b->plane->worldVelocity().Length());
+                }
+            } else if (log != nullptr) {
+                fprintf(log, "frame %d: %s %s %s: not both alive\n", this->autotest_frame, cmd.c_str(), arg.c_str(),
+                        other.c_str());
+            }
+            if (log != nullptr) {
+                fclose(log);
+            }
+            continue;
+        }
         if (cmd == "fbdump") {
             // fbdump NAME: the last 320x200 indexed picture (cockpit, HUD) as NAME.idx and the palette in use as
             // NAME.pal (256 x RGB, 8 bits a component), to read which palette index a pixel has. Outside the chain
