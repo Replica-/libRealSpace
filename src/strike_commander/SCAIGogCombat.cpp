@@ -291,9 +291,10 @@ void SCAIBrain::gogStart(int type, const GogGeometry &g) {
         gog.timer = 2.0f;
         break;
     }
-    printf("AI %s#%d gog maneuver %d starts on %s (%s) weapon=0x%X quality=%d d=%.0f bearing=%d elev=%.0f hdiff=%d aspect=%d h=%.0f\n",owner->actor_name.c_str(),
+    printf("AI %s#%d gog maneuver %d starts on %s (%s) weapon=0x%X quality=%d d=%.0f bearing=%d elev=%.0f hdiff=%d aspect=%d h=%.0f pitch=%.0f floor=%.0f vy=%.0f\n",owner->actor_name.c_str(),
            owner->actor_id, type, g.target != nullptr ? g.target->actor_name.c_str() : "none", gog.scores, gog.weapon,
-           gog.quality, g.distance, g.bearing, g.rel.Elevation(), g.heading_diff, g.aspect, this->gogHeight());
+           gog.quality, g.distance, g.bearing, g.rel.Elevation(), g.heading_diff, g.aspect, this->gogHeight(),
+           owner->pilot->NosePitch(), this->levelFloor(), owner->plane->worldVelocity().y);
 }
 
 // 167c:0061: pop, the type is remembered as the last one

@@ -1045,3 +1045,17 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     earlier. Now the approximate length for ENEMIES NEAR (18520) and ALREADY NEAR (500, 5c6a:3e7c). F2 stays on the
     edge: at frame 5100 the CAP is 18402 by GOG's measure (refused), at 5040 the press is taken and jumps to Patrol
     3 at (60000, -50000), the original's (60739, -50025). Sweep 206 = 205.
+69. **MISN-1A: an AI flies into the ground while turning back after a target (2026-12-17)** `in progress`.
+    The user saw a MiG fly itself into the ground while they fought it in the remake. Reproduced with the debugger
+    handing the player to the AI (`ai` at frame 4300 after the second autopilot, out/vid1a/aifight_4300*.log): STERN
+    chases a MiG above and behind him (elevation +25..+45, turn 150-170) and dives at pitch -37, vy -155 m/s from
+    h 2000 into the ground. GOG's steering asks bank 50 (pitch error > 30) and pulls only within 15 deg of it, but
+    the remake's bank hold swings -15 <-> 126 deg with full roll stick, so it hardly pulls; the climb-out (14) is
+    weighed only at a new choice and only under the ace floor (400): picked at h 124, too late. The original,
+    MISN-1A fight logged with ctl_log.py (out/vid1a/orig_ctl1a.txt): its F-16 in the same kind of turn (pitch -30,
+    target behind) rolls 4 -> 82 and settles at 64-67 in 12 frames, then the nose comes up to +2 in 3 s. Bank
+    within 15 deg of GOG's bank target (rebuilt from pitch, pitch target, turn): original F-16 90 % at 70 and 61 % at
+    140, MiGs 84 % at 50; remake STERN 72 % at 70, 25 % at 140, 13 % at 50. Roll physics checked equal: GOG steps
+    the roll rate by JDYN +47h (540 F-16, 460 MiG-21) x the frame step (11-16/256 s in the fight), the remake by the
+    same x 10/256. Not yet found: why the remake's hold overshoots more. The "gog maneuver" log now also prints
+    pitch, floor and vy.
