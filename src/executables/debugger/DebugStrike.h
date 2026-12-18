@@ -100,6 +100,9 @@ protected:
     int bot_strike_since{0};
     int bot_busy_frame{-1000};
     int bot_down_frame{-1};
+    // the missile the bot is beaming and its last chaff and flare
+    SCSimulatedObject *bot_evading{nullptr};
+    int bot_last_decoy{-1000};
     // where the jet was at the last autopilot press and for which nav point; the end of a flight over the nav area
     int bot_ap_nav{-1};
     Vector3D bot_ap_pos{0.0f, 0.0f, 0.0f};

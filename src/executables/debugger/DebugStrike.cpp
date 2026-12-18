@@ -2204,6 +2204,12 @@ void DebugStrike::botSteer(Vector3D want, float throttle) {
         float bank_cmd = side * (pl->forward.y < -0.15f ? 30.0f : 70.0f);
         c.control_stick_x = (std::clamp)((bank_cmd - bank) / 30.0f, -1.0f, 1.0f);
         c.control_stick_y = std::abs(bank_cmd - bank) < 20.0f ? 0.8f : 0.2f;
+    } else if (total > 8.0f && eu < 0.0f) {
+        // the nose has to come down: push, rolling only toward the side error, no more than 60 deg of bank (rolling
+        // the error over the head turned the jet inverted in a low dive: MISN-8B's attack run flew into the ground)
+        float bank_cmd = (std::clamp)(radToDegree(atan2f(er, -eu)), -60.0f, 60.0f);
+        c.control_stick_x = (std::clamp)((bank_cmd - bank) / 30.0f, -1.0f, 1.0f);
+        c.control_stick_y = (std::clamp)(eu / 10.0f, -0.5f, 0.0f);
     } else if (total > 8.0f) {
         c.control_stick_x = (std::clamp)(radToDegree(atan2f(er, eu)) / 30.0f, -1.0f, 1.0f);
         c.control_stick_y = eu > 0.0f ? (std::clamp)(eu / 10.0f, 0.0f, 1.0f) : 0.0f;
@@ -2384,6 +2390,35 @@ void DebugStrike::botAssist() {
         pull.wheel = pl->GetWheel();
         MessageBus::getInstance().publish(std::make_unique<PlaneControlEvent>(pull));
         return;
+    }
+    // a missile coming for the jet (a SAM, mostly: MISN-3A's SA-6s shot the bot down in every attack run): the
+    // attack run and the gun aim give way. Put it on the beam (90 deg off, where it has to turn hardest), level or
+    // a little down while high, and drop chaff and a flare every 0.75 s inside 5 km
+    SCSimulatedObject *inbound = player->weapon_shooted_at_me;
+    if (inbound != nullptr && inbound->alive && inbound->target == player && inbound->obj != nullptr &&
+        inbound->obj->entity_type == EntityType::missiles) {
+        Vector3D los = {inbound->x - pl->x, 0.0f, inbound->z - pl->z};
+        float md = (Vector3D{inbound->x, inbound->y, inbound->z} - Vector3D{pl->x, pl->y, pl->z}).Length();
+        if (md < 8000.0f) {
+            if (inbound != this->bot_evading) {
+                this->bot_evading = inbound;
+                printf("BOT frame %d: missile %s at %.0f m: beam it\n", this->bot_frame, inbound->obj->name.c_str(),
+                       md);
+            }
+            los.Normalize();
+            Vector3D beam = {-los.z, 0.0f, los.x};
+            if (beam.x * pl->forward.x + beam.z * pl->forward.z < 0.0f) {
+                beam = -beam;
+            }
+            beam.y = agl < 1500.0f ? 0.1f : -0.1f;
+            this->botSteer(beam, 100.0f);
+            if (md < 5000.0f && this->bot_frame - this->bot_last_decoy >= 45) {
+                this->bot_last_decoy = this->bot_frame;
+                pl->DeployCountermeasure(true);
+                pl->DeployCountermeasure(false);
+            }
+            return;
+        }
     }
     if (run) {
         this->botStrikeRun(strike, strike_d, agl);
