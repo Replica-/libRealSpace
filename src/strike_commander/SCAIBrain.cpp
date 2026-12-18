@@ -2902,7 +2902,7 @@ bool SCAIBrain::landingOrder(uint8_t approach_spot, uint8_t touchdown_spot) {
         pilot->CmdGroundControls(0.0f, plane->GetThrottle() / 10, plane->GetFlaps(), 1, 0);
         pilot->CmdPlaceAt(ground_ops.origin, ground_ops.axis, 0.0f);
         pilot->target_waypoint = ground_ops.landing_target;
-        printf("AI %s#%d landing approach=%d touchdown=%d speed=%d aim=%d steps=%d\n", owner->actor_name.c_str(), owner->actor_id, approach_spot, touchdown_spot, entity->landing_speed, entity->landing_aim_height, entity->landing_pitch_steps);
+        printf("AI %s#%d landing approach=%d touchdown=%d speed=%d aim=%d steps=%d glide %.0f m in %.0f s, from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)\n", owner->actor_name.c_str(), owner->actor_id, approach_spot, touchdown_spot, entity->landing_speed, entity->landing_aim_height, entity->landing_pitch_steps, delta.Length(), ground_ops.landing_duration, approach.x, approach.y, approach.z, touchdown.x, touchdown.y, touchdown.z);
         return false;
     }
     switch (ground_ops.phase) {

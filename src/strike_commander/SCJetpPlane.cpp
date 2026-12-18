@@ -983,7 +983,10 @@ void SCJetpPlane::checkStatus() {
         // touchdown test loc_49050 for any aircraft. Only the player's landing also needs the runway byte
         // (byte_6E4D0, set by an RNWY contact); an AI aircraft whose gear holds is landed wherever it touches.
         bool ai_touchdown = !is_player && this->object->entity->jdyn != nullptr;
-        if (this->isOnRunWay() || ai_touchdown) {
+        // the player's wreck never lands, gear down on a runway or not: its ground contact is the crash below
+        // (MISN-12B: the player shot down on the automatic landing's glide path, gear down, came to rest on the
+        // runway as "landed" and never crashed). An AI wreck keeps the touchdown test, which fails it as a crash.
+        if ((this->isOnRunWay() || ai_touchdown) && (this->object->alive != 0 || !is_player)) {
             bool held_ai = true;
             if (!this->on_ground && !is_player && this->object->entity->jdyn != nullptr) {
                 // AI aircraft: the same test as the player's (the original applies it to every aircraft); the AI's

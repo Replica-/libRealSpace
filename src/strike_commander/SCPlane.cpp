@@ -2160,6 +2160,13 @@ void SCPlane::onPlaneKinematic(const PlaneKinematicEvent &event) {
 }
 
 void SCPlane::simulateKinematic(float dt) {
+    // a take-off or landing flies the aircraft on rails, ticked by its pilot's ground op; once the aircraft is killed
+    // its brain stops ticking and the last command would hold for ever (MISN-12B: the player shot down on the
+    // automatic landing's glide path stayed there and the flight never ended). The wreck keeps the rails' velocity
+    // (syncKinematicVelocity has kept vx / vy / vz in step) and falls from the next step as any other
+    if (this->object != nullptr && !this->object->alive) {
+        this->kinematic_mode = false;
+    }
     this->velocity = this->kinematic_velocity;
     this->last_px = this->x;
     this->last_py = this->y;

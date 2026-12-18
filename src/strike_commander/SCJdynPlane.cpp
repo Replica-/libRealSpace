@@ -527,7 +527,8 @@ void SCJdynPlane::checkStatus() {
             this->status = MEXPLODE;
         }
         
-        if (this->isOnRunWay()) {
+        // a killed aircraft's wreck never lands on a runway: its ground contact is the crash below (as SCJetpPlane)
+        if (this->isOnRunWay() && this->object->alive != 0) {
             /* and not on ground before */
             if (!this->on_ground) {
                 int rating;

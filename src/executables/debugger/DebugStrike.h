@@ -99,6 +99,7 @@ protected:
     SCMissionActors *bot_air_target{nullptr};
     int bot_strike_since{0};
     int bot_busy_frame{-1000};
+    int bot_down_frame{-1};
     // where the jet was at the last autopilot press and for which nav point; the end of a flight over the nav area
     int bot_ap_nav{-1};
     Vector3D bot_ap_pos{0.0f, 0.0f, 0.0f};

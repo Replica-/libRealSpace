@@ -46,14 +46,26 @@ Bot scores (20 game min), before -> after: 1A 588 -> 588 won; 2A 0 -> 637 **won*
 script now runs before the bot leaves); 3A 63 -> 287; 3B 0 -> 212; 4A 538 -> 662 won; 3C 14 -> 14;
 8B 212 -> 237 (30 min); 5A won in 5 of 7 runs (fight outcome varies run to run).
 
-Left: MISN-12B's automatic landing never finishes (the run hits its frame limit); 3A / 3C / 3B are
-not won (Mavericks miss, GAPS 73; 3C needs the depot); 7A / 8A fights can outlast 20 min.
+Left: 3A / 3C / 3B are not won (Mavericks miss, GAPS 73; 3C needs the depot); 7A / 8A / 12B fights can
+outlast 20-30 min (12B's enemies respawn).
+
+## MISN-12B landing hang (fixed 2026-12-18)
+
+The bot's 12B "hang" was the player shot down on the automatic landing's glide path. Three things:
+- The landing flies the jet on rails (kinematic mode), commanded only while the player lives, so the
+  wreck stayed on the glide path for ever. `SCPlane::simulateKinematic` now drops the rails once the
+  aircraft is killed; the wreck keeps their velocity and falls.
+- With the landing's gear down it then came to rest on the runway as "landed". The player's wreck now
+  always crashes on ground contact (SCJetpPlane, and SCJdynPlane on a runway). AI wrecks keep their own
+  touchdown test (it already fails them; routing them through the crash branch changed MISN-4A's fight).
+- A crash ends the flight only on Esc (exit 3); the bot now presses Esc 5 s after a crash or ejection.
+Test: autotest `killme` (new) during the bot's MISN-1A landing -> wreck falls, crashes, exit 3
+(`out/bot/botkill1a.txt`). Sweep 209 as 208.
 
 ## Next step (user to choose)
 
 1. **Better Maverick shots:** fire only at short range, with the flight path pointing right at the
    target. The bot uses Mavericks first, then rockets, then bombs (`botGroundStation`).
-2. **MISN-12B's automatic landing** that never ends under the bot.
 
 Out of scope, by the user's choice:
 - Cutscenes and small front-end differences.

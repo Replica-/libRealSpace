@@ -325,6 +325,12 @@ void DebugStrike::autotestTick() {
             }
             continue;
         }
+        if (cmd == "killme") {
+            // killme: the player's aircraft is killed where it is (as the kill handler leaves it: not alive, the
+            // wreck falls), e.g. on the automatic landing's glide path. Outside the chain below (MSVC's nesting limit)
+            this->current_mission->player->object->alive = false;
+            continue;
+        }
         if (cmd == "behind" || cmd == "dist") {
             FILE *log = fopen("autotest.log", "a");
             // behind A B DIST: put aircraft B DIST behind aircraft A along A's flight path (position only, B keeps
@@ -2601,6 +2607,18 @@ bool DebugStrike::botObjective(bool landing) {
 void DebugStrike::botTick() {
     this->bot_frame++;
     SCMission *m = this->current_mission;
+    // shot down or bailed out: the flight ends when the player presses Esc (exit 3 killed / 2 ejected), 5 s on
+    if (this->bot_state != BotState::Off && m != nullptr && !m->mission_ended &&
+        (this->player_plane->crached || this->player_plane->ejected)) {
+        if (this->bot_down_frame < 0) {
+            this->bot_down_frame = this->bot_frame;
+            printf("BOT frame %d: %s\n", this->bot_frame, this->player_plane->ejected ? "ejected" : "crashed");
+        } else if (this->bot_frame - this->bot_down_frame == 300) {
+            printf("BOT frame %d: Esc ends the flight\n", this->bot_frame);
+            this->keyEndMission();
+        }
+        return;
+    }
     if (this->bot_state == BotState::Off || m == nullptr || m->mission_ended || m->player_autoland != nullptr ||
         this->autopilot_flyby_frames >= 0 || this->camera_mode == View::AUTO_PILOT || this->player_plane->crached ||
         this->player_plane->ejected) {
