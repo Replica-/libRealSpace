@@ -62,10 +62,25 @@ The bot's 12B "hang" was the player shot down on the automatic landing's glide p
 Test: autotest `killme` (new) during the bot's MISN-1A landing -> wreck falls, crashes, exit 3
 (`out/bot/botkill1a.txt`). Sweep 209 as 208.
 
+## Bot Mavericks and missile defence (2026-12-18, acb69fc, 4ff931e)
+
+- **Mavericks:** the unsteered Maverick flies along its launch velocity, which is the jet's flight path
+  (not its nose), and falls about 1.7 deg/s. The bot steers its flight path onto a point above the
+  target by the drop (1/2 g T^2, T at 310 m/s) and fires between 2.5 and 1.2 km with the path within
+  2 deg. Hits: 1 in 3 (3C) and 1 in 5 over 3A/3C/8B; misses 90-320 m to the side (the path holds only
+  1-3 deg; a tighter window never fires). The impact log now gives the distance from the target.
+- **Missiles fired at the bot** (SAMs) inside 8 km: it beams them and drops chaff and flares inside
+  5 km. MISN-3A / 8B no longer end with the bot shot down.
+- **botSteer** pushes to bring the nose down (no more rolling inverted in a low dive).
+
+Bot now (20 game min): 1A 588 won, 2A 637 won, 4A 786 won, 3A / 8B alive at the limit, 3B 212,
+3C 53, 5A 0 this run (won in 5 of 7 earlier).
+
 ## Next step (user to choose)
 
-1. **Better Maverick shots:** fire only at short range, with the flight path pointing right at the
-   target. The bot uses Mavericks first, then rockets, then bombs (`botGroundStation`).
+1. **Tighter flight-path control** for the Mavericks (the path wanders 1-3 deg), or bombs / rockets
+   first for ground targets.
+2. **Missions that run past 20 minutes** (3A, 7A, 8A, 8B, 12B): what keeps them going.
 
 Out of scope, by the user's choice:
 - Cutscenes and small front-end differences.
