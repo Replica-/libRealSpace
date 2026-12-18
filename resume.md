@@ -76,11 +76,30 @@ Test: autotest `killme` (new) during the bot's MISN-1A landing -> wreck falls, c
 Bot now (20 game min): 1A 588 won, 2A 637 won, 4A 786 won, 3A / 8B alive at the limit, 3B 212,
 3C 53, 5A 0 this run (won in 5 of 7 earlier).
 
+## Missions past 20 minutes (2026-12-19)
+
+What keeps them going (the bot logs the enemies holding ENEMIES NEAR once a minute):
+- **8A:** the last F-16 turns at about 130 m/s; the bot circles it at 230, 80-90 deg off, for minutes.
+- **12B:** its TWPGOONs respawn; two always hold the autopilot.
+- **3A / 7A:** Maverick passes that never fire (the flight path is seldom within the 2 deg the shot
+  needs). After 3 passes without a shot the bot now goes to the next store (Mk 82s in 3A).
+- **Bombs:** the break-off test now takes the heading error alone (from 4 km up the target sits 40 deg
+  under the nose), and a bomb aims and drops from 9 km. The predicted miss still bottoms out about
+  2 km off before the pass ends: the bomb aim needs work.
+
+Tried and dropped (each changed fights that were won):
+- Sending the AI at the nearest enemy (DESTROY TARGET): 1A 588 -> 489, 2A 637 -> 513, 8A / 12B ran on.
+- The bot turning in on a target held 45-90 deg off for 30 s: 2A ran on, 4A lost (turned on a 74 m/s
+  HAMMER), 8A ran on.
+
+Bot now (v27): 1A 588, 2A 637, 4A 786 won; 3B 212; 3C 53; 5A 0; 3A runs on; 8B shot down by an F-16
+missile this run (alive at the limit in v22).
+
 ## Next step (user to choose)
 
-1. **Tighter flight-path control** for the Mavericks (the path wanders 1-3 deg), or bombs / rockets
-   first for ground targets.
-2. **Missions that run past 20 minutes** (3A, 7A, 8A, 8B, 12B): what keeps them going.
+1. **Bomb aim:** why the predicted miss stays about 2 km (the steering toward `tp + gap`).
+2. **Tighter flight-path control** for the Mavericks (the path wanders 1-3 deg).
+3. **Slow targets in a turning fight** (8A): needs a change that doesn't upset 2A / 4A.
 
 Out of scope, by the user's choice:
 - Cutscenes and small front-end differences.

@@ -2265,7 +2265,20 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
             this->botSteer(away, 100.0f);
             return;
         }
-    } else if (this->bot_frame - this->bot_last_release < 120 || (d < 5000.0f && off > 30.0f)) {
+    }
+    // a bomb run from height has the target well under the nose (40 deg at 4 km up and 5 km out): for bombs the
+    // break-off test takes the heading error alone (it ended every Mk 82 pass of MISN-3A at 5 km)
+    int run_station = this->botGroundStation();
+    int run_id = run_station >= 0 ? pl->weaps_load[run_station]->objct->wdat->weapon_id : 0;
+    float test_off = off;
+    if (run_id != ID_AGM65D && run_id != ID_LAU3) {
+        Vector3D hn = {nose.x, 0.0f, nose.z};
+        Vector3D ht = {tp.x - pos.x, 0.0f, tp.z - pos.z};
+        hn.Normalize();
+        ht.Normalize();
+        test_off = radToDegree(acosf((std::clamp)(hn.x * ht.x + hn.z * ht.z, -1.0f, 1.0f)));
+    }
+    if (this->bot_frame - this->bot_last_release < 120 || (d < 5000.0f && test_off > 30.0f)) {
         this->bot_extend = true;
         printf("BOT frame %d: extend (%.0f m, %.0f deg off)\n", this->bot_frame, d, off);
         return;
@@ -2273,7 +2286,10 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
     int station = this->botGroundStation();
     RSEntity *store = pl->weaps_load[station]->objct;
     int id = store->wdat->weapon_id;
-    if (d > 6000.0f) {
+    // guided stores and rockets close to 6 km level; a bomb aims from 9 km (from 4 km up at 230 m/s a Mk 82 carries
+    // 6.5 km, so inside 5 km it always fell long: MISN-3A's bomb passes ended 550 m long and never dropped)
+    bool bomb = id != ID_AGM65D && id != ID_LAU3;
+    if (d > (bomb ? 9000.0f : 6000.0f)) {
         Vector3D level = {tp.x - pos.x, 0.0f, tp.z - pos.z};
         this->botSteer(level, 100.0f);
         return;
@@ -2332,7 +2348,7 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
         miss = gap.Length();
         Vector3D aim = tp + gap - pos;
         this->botSteer(aim, 80.0f);
-        fire = miss < 25.0f && d < 5000.0f;
+        fire = miss < 25.0f && d < 9000.0f;
     }
     if (this->bot_frame - this->bot_last_aim_log >= 30) {
         this->bot_last_aim_log = this->bot_frame;
@@ -2782,8 +2798,8 @@ void DebugStrike::botTick() {
     std::string reason = why;
     if (reason == "ENEMIES NEAR") {
         // the enemy aircraft that hold the autopilot (autopilotRefusal: active, side FFh, within 18.5 km or destroyed
-        // and still falling): the nearest live one is attacked (DESTROY TARGET), not left to the wander order's
-        // chance encounters (7A, 8A and 12B fought on for the whole 20 minutes)
+        // and still falling), logged once a minute with the nearest live one (7A, 8A and 12B fight on for the
+        // whole 20 minutes)
         Vector3D at = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
         SCMissionActors *nearest = nullptr;
         float nearest_d = 1e9f;
@@ -2808,15 +2824,9 @@ void DebugStrike::botTick() {
                    nearest != nullptr ? nearest->actor_id : -1, nearest_d,
                    nearest != nullptr ? nearest->plane->y : 0.0f);
         }
-        if (nearest != nullptr) {
-            if (this->bot_state != BotState::Fight || nearest != this->bot_air_target) {
-                this->bot_state = BotState::Fight;
-                this->bot_air_target = nearest;
-                std::string what = "fight: ENEMIES NEAR, attack " + nearest->actor_name + "#" +
-                                   std::to_string(nearest->actor_id);
-                this->botTakeJet(OP_SET_OBJ_DESTROY_TARGET, (uint8_t) nearest->actor_id, what.c_str());
-            }
-        } else if (this->bot_state != BotState::Fight) {
+        // (sending the AI at the nearest one with DESTROY TARGET was tried: 8A and 12B fought on all the same, and
+        // 1A / 2A lost a third of their score, the kills falling to others; the wander order fights on)
+        if (this->bot_state != BotState::Fight) {
             this->bot_state = BotState::Fight;
             this->botTakeJet(OP_PACIFY_TARGET, 0, "fight: ENEMIES NEAR");
         }
