@@ -1120,3 +1120,17 @@ Name the two builds "GOG's build" and "the listing's build" (not "the old build"
     thought themselves 450-550 m higher than GOG's do and could start a split-S (needs 2 x floor = 2000) where GOG's
     could not. Both now use `aiGroundHeight`. Seed-4 AI run (`out/aifull/ai.txt`): the fight goes another way, no
     MiG hits the ground, the two MiG split-S start at 2938 and 4443 above the AVG. Sweep 208 SAME as 207.
+73. **MISN-3A: Mavericks miss their ground targets (2026-12-18)** `done` (no change). In the remake's bot runs all
+    eight AGM-65Ds fired in MISN-3A missed: the angle between the missile's nose and its target grows from about 2 to
+    26 deg and the seeker drops it. The MISS steering (`SCMissFixed::steer`, GOG sub_42738) does turn the nose in the
+    first seconds, but at the Maverick's 9 deg/s and the frame step 11 the turn limit is 99 (0.39 deg), whose sine
+    in the quarter-degree table is 1: the 8.8 matrix moves by floor(up / 256), 0 or -1 per component, and the
+    renormalise eats it, so from about 5 s on the nose stays put (body-frame aim before and after the step equal)
+    and the missile flies on parallel to the line, about 170 m off. **Tested live:** in the original (start.py
+    MISN-3A, take-off and three autopilots, `states.py save mav3a_area2`), `mav_place.py 56500 1804 -47500 5000 450`
+    puts the player 5 km short of area 2's ZSU-23 (DS:912C, found with `find_near.py`) on its course, nose lowered;
+    `mav_fire.py 912C 20 fire` presses T (HUD "R 2.48") and Space and follows the missile (vtable 2842h). The
+    Maverick, fired at 3.5 km, flew 3.6 deg off the target line at once and 44 deg off at 610 m; the ZSU lived
+    (out/bot/fire2.txt; a launch at 5.8 km drifted from 0.2 to 5 deg in 5 s, fire1.txt). So GOG's Mavericks drift
+    off the same way; the miss is the original's arithmetic. Only one difference seen: GOG's missile kept its target
+    past 25 deg off the nose, where the remake's seeker drops it; neither turns toward it any more by then.
