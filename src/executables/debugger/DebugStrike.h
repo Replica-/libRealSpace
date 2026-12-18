@@ -85,11 +85,26 @@ protected:
     std::vector<std::string> decision_lines;
     // mission bot (autotest `bot`): flies a whole mission for the player. The game's autopilot does the travel and the
     // landing; when it refuses (ENEMIES NEAR, STAY ON TARGET) or for the take-off, the AI pilot takes the jet
-    enum class BotState { Off, Cruise, TakeOff, Fight, Strike };
+    enum class BotState { Off, Cruise, TakeOff, Fight, Strike, Wait, Transit };
+    int bot_transit_nav{-1};
     BotState bot_state{BotState::Off};
     int bot_next_frame{0};
     int bot_frame{0};
     SCMissionActors *bot_strike_target{nullptr};
+    // following the objectives: the scene the jet is in and the bot frame it got there, the aircraft it was sent at
+    SCMissionScene *bot_scene{nullptr};
+    int bot_scene_frame{0};
+    bool bot_scene_known{false};
+    bool bot_scene_arrived{false};
+    SCMissionActors *bot_air_target{nullptr};
+    int bot_strike_since{0};
+    int bot_busy_frame{-1000};
+    // where the jet was at the last autopilot press and for which nav point; the end of a flight over the nav area
+    int bot_ap_nav{-1};
+    Vector3D bot_ap_pos{0.0f, 0.0f, 0.0f};
+    int bot_area_until{0};
+    std::vector<SCMissionActors *> botSceneHostiles();
+    bool botObjective(bool landing);
     void botTick();
     void botTakeJet(prog_op order, uint8_t arg, const char *why);
     void botReleaseJet();

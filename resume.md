@@ -1,0 +1,76 @@
+# Resume notes (2026-12-18)
+
+Where the work stands and what to pick up next. The full record of findings is in
+[doc/decomp/GAPS.md](doc/decomp/GAPS.md). Items 1-73 are closed and none is open.
+
+## Recent work (newest first)
+
+| Commit | What |
+|---|---|
+| 087402b | GAPS 73: Mavericks miss in the original too. Tested live in MISN-3A, so the game is unchanged. |
+| 09a3310 | Mission bot: aims its own gun and missiles, and flies its own attack runs on ground targets. |
+| 62eb08e | GAPS 72: the combat AI measures its height from the terrain block's AVG height (GOG 4E91). |
+| 8c9967f | GAPS 71 tested live: the original's MiG-21 also flies into the ground after a split-S. |
+| ac93634 | Debugger mission bot: autotest `bot` flies a whole mission for the player. |
+| 4559e81 | GAPS 71: the split-S and attitude rounding follow GOG. |
+| fd1d1f6 | GAPS 70: in MISN-1A a MiG rams the C-130 because of GOG's target choice. Adds C-130 test tools. |
+| b20ee15 | GAPS 69: the AI reads its bank with this frame's roll already applied. |
+| 328a96f | Outside views no longer wobble. |
+| 52b64c3 | Game-flow sprites play their hover animation (the sleeping woman in the tent). |
+| 2762b5d | The HUD pitch ladder and flight path marker are drawn in flight, and the RAWS rings dim. |
+
+## GAPS 73: Mavericks (just closed)
+
+- **Steering:** MISS steering uses integer maths (`SCMissFixed.h`, GOG sub_42738). For the AGM-65D the
+  turn limit is 0.39° a step. The sine table steps in quarter degrees, so that turn rounds to nothing.
+  The missile steers only in its first few seconds, then flies straight on.
+- **Original, live:** a Maverick fired at a ZSU-23 from 3.5 km started 3.6° off. It was 44° off at
+  610 m and missed. One fired from 5.8 km drifted from 0.2° to 5° in 5 s.
+- **Only difference:** the remake's missile drops its target past 25° off, but GOG's keeps it. Neither
+  missile turns toward the target by then, so it doesn't change the miss.
+- **Consequence for the bot:** a Maverick hits only if launched close in, flying straight at the
+  target. Rockets, bombs and the gun are better ground weapons.
+
+## Bot follows the objectives (done 2026-12-18)
+
+The bot (`DebugStrike.cpp`, `botObjective` / `botTick`) now stays where the mission is:
+- In a nav point's scene it stays while the scene's hostile cast lives: it fights hostile aircraft
+  (also any within 40 km, in any scene), strikes ground ones while it has a ground store, and waits
+  30 s for cast still to appear. After each jump into a new scene it looks around for 20 s.
+- It keeps at a live strike target within 15 km (an attack run leaves the target's scene, which
+  re-allowed the autopilot), and waits 1.5 s after a jump before deciding (the new scene comes late).
+- With stores left and nothing to hit, it flies the nav point's area (ATTACK AREA, not FLY TO WP:
+  with no speed spot that order put the jet at NaN through the pilot autopilot's divide).
+
+Bot scores (20 game min), before -> after: 1A 588 -> 588 won; 2A 0 -> 637 **won** (the Learjet's
+script now runs before the bot leaves); 3A 63 -> 287; 3B 0 -> 212; 4A 538 -> 662 won; 3C 14 -> 14;
+8B 212 -> 237 (30 min); 5A won in 5 of 7 runs (fight outcome varies run to run).
+
+Left: MISN-12B's automatic landing never finishes (the run hits its frame limit); 3A / 3C / 3B are
+not won (Mavericks miss, GAPS 73; 3C needs the depot); 7A / 8A fights can outlast 20 min.
+
+## Next step (user to choose)
+
+1. **Better Maverick shots:** fire only at short range, with the flight path pointing right at the
+   target. The bot uses Mavericks first, then rockets, then bombs (`botGroundStation`).
+2. **MISN-12B's automatic landing** that never ends under the bot.
+
+Out of scope, by the user's choice:
+- Cutscenes and small front-end differences.
+- The gaps on the skip list.
+
+## How to run things
+
+- **Build:**
+  `CM=$(grep -m1 "^CMAKE_COMMAND:" out/build/windows/CMakeCache.txt | cut -d= -f2); "$CM" --build out/build/windows --config Release --target debugger`
+- **Bot run:** run this headless and silent, from `out/build/windows/src/executables/debugger/Release`:
+  `SDL_AUDIODRIVER=dummy ./debugger.exe --headless --autotest 'D:\development\librealspace\out\bot\bot.txt' MISN-3A.IFF`
+  - `out/bot/bot.txt` holds `60 bot` / `72000 quit`.
+  - The `objects` and `actors` commands write to `autotest.log` in the Release folder.
+- **Original (DOSBox-X debugger):** use your own instance with its own ports and work folder, and
+  set `DBX_WORK` for the helper scripts too:
+  `DBX_PORT=5615 DBX_CMD_PORT=5616 DBX_WORK='D:\development\librealspace\out\dosbox_x5'`, then run
+  `python -I scripts/dosbox_x/bridge.py` and `python scripts/dosbox_x/start.py MISN-3A`.
+  - Take-off and autopilots: `keys.py --wait-flight 4:0B 18:50*2.0 23:26 40:1E 55:1E 70:1E`.
+  - Maverick tools: `mav_place.py`, `mav_fire.py` and `find_near.py`. The save state is `mav3a_area2`.
+- **Other sessions:** never stop DOSBox-X instances or bridges that another session started.

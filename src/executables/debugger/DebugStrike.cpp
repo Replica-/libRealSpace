@@ -317,6 +317,11 @@ void DebugStrike::autotestTick() {
             } else {
                 this->bot_state = BotState::Cruise;
                 this->bot_next_frame = 0;
+                // the objectives, as the ESC menu lists them
+                for (const MissionObjective &o : this->missionObjectives()) {
+                    printf("BOT objective %s: %s | %s\n", o.state == 2 ? "done" : (o.state == 1 ? "now " : "    "),
+                           o.order.c_str(), o.text.c_str());
+                }
             }
             continue;
         }
@@ -2130,6 +2135,27 @@ SCMissionActors *DebugStrike::botGroundTarget() {
             best = a;
         }
     }
+    if (best != nullptr) {
+        return best;
+    }
+    // none near the jet: the autopilot may have stopped short of the target (it stops in the first scene with live
+    // enemies). The one nearest the current nav point, within 10 km of it, is what the nav point is about
+    SCMissionWaypoint *wp = this->nav_point_id < m->waypoints.size() ? m->waypoints[this->nav_point_id] : nullptr;
+    if (wp == nullptr || wp->spot == nullptr) {
+        return nullptr;
+    }
+    best_d = 10000.0f;
+    for (auto a : m->actors) {
+        if (a->team_id != 0xFF || a->plane != nullptr || a->is_destroyed || !a->is_active || a->object == nullptr ||
+            !a->object->alive || a->object->entity == nullptr || a->object->entity->indestructible) {
+            continue;
+        }
+        float len = (a->object->position - wp->spot->position).Length();
+        if (len < best_d) {
+            best_d = len;
+            best = a;
+        }
+    }
     return best;
 }
 
@@ -2443,15 +2469,150 @@ void DebugStrike::botAssist() {
 // Once a second: the take-off order flies the take-off; then the autopilot is pressed whenever it would run (it jumps
 // to the next nav point, and on the landing nav point lands); ENEMIES NEAR hands the jet to the AI to fight until the
 // area is clear, STAY ON TARGET to attack the nearest enemy ground object.
+// The current scene's live hostile cast: side FFh and not destroyed, as the autopilot's sub_AA4BD counts them (cast
+// entries are positions in the PART chunk). These are what the scene is about: the Learjet to intercept, the convoy
+// to strike, the fighters sent after the player.
+std::vector<SCMissionActors *> DebugStrike::botSceneHostiles() {
+    std::vector<SCMissionActors *> found;
+    SCMission *m = this->current_mission;
+    SCMissionScene *scene = m->current_scene;
+    if (scene == nullptr || scene->scene == nullptr) {
+        return found;
+    }
+    const std::vector<MISN_PART *> &parts = m->mission->mission_data.parts;
+    for (uint16_t position : scene->scene->cast) {
+        if (position >= parts.size()) {
+            continue;
+        }
+        for (auto actor : m->actors) {
+            if (actor->actor_id == parts[position]->id && actor != m->player) {
+                if (actor->team_id == 0xFF && !actor->is_destroyed) {
+                    found.push_back(actor);
+                }
+                break;
+            }
+        }
+    }
+    return found;
+}
+
+// Following the objectives (a player does this, the autopilot does not): once the jet is in a nav point's scene, it
+// stays while the scene's hostile cast lives. It fights the hostile aircraft in play, strikes the ground ones while it
+// has an air-to-ground store, and waits a while for cast still to appear (MISN-2A: the Learjet appears after the
+// jump and dies by its script 3 s later, which wins the mission; an autopilot at once switches the scene off first).
+// True when the bot stays.
+bool DebugStrike::botObjective(bool landing) {
+    SCMission *m = this->current_mission;
+    SCMissionScene *scene = m->current_scene;
+    if (scene != this->bot_scene) {
+        // the scene of the take-off is where the flight starts, not one the jet arrived in
+        this->bot_scene_arrived = this->bot_scene_known;
+        this->bot_scene_known = true;
+        this->bot_scene = scene;
+        this->bot_scene_frame = this->bot_frame;
+        this->bot_air_target = nullptr;
+    }
+    const int here = this->bot_frame - this->bot_scene_frame;
+    const int fight_limit = 5 * 60 * 60;   // five minutes in the scene
+    const int wait_limit = 30 * 60;        // half a minute for the cast still to appear
+    Vector3D pos = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    // hostile aircraft in play within 40 km, in any scene (MISN-3B's attack force is not the nav point scene's
+    // cast): the autopilot lets the jet go beyond 18.5 km, a pilot sent to intercept them does not
+    std::vector<SCMissionActors *> hostiles = this->botSceneHostiles();
+    for (auto a : this->current_mission->actors) {
+        if (a->team_id == 0xFF && a->plane != nullptr && a->is_active && !a->is_destroyed && a->object != nullptr &&
+            a->object->alive && (a->object->position - pos).Length() < 40000.0f &&
+            std::find(hostiles.begin(), hostiles.end(), a) == hostiles.end()) {
+            hostiles.push_back(a);
+        }
+    }
+    // a new scene with a cast: stay 20 s whatever it holds, for what its arrival brings (MISN-3B's MiG-29s spawn after
+    // the jump, and the scene that brings them is not the one the jet stops in), except on the way to land
+    const int settle_limit = 20 * 60;
+    // (MISN-3B's nav point moves on to the landing once the jump is over, so "landing" alone does not say where the
+    // jet is: only the landing nav point's own scene is skipped)
+    SCMissionWaypoint *wp = this->nav_point_id < m->waypoints.size() ? m->waypoints[this->nav_point_id] : nullptr;
+    bool landing_scene = landing && wp != nullptr && wp->spot != nullptr && m->findSceneAt(wp->spot->position) == scene;
+    bool settling = !landing_scene && this->bot_scene_arrived && here < settle_limit && scene != nullptr &&
+                    scene->scene != nullptr && !scene->scene->cast.empty();
+    if (hostiles.empty()) {
+        if (settling) {
+            if (this->bot_state != BotState::Wait) {
+                this->bot_state = BotState::Wait;
+                this->botTakeJet(OP_PACIFY_TARGET, 0, "objective: look around the new scene for 20 s");
+            }
+            return true;
+        }
+        return false;
+    }
+    SCMissionActors *air = nullptr;
+    SCMissionActors *ground = nullptr;
+    float air_d = 1e9f;
+    float ground_d = 1e9f;
+    bool pending = false;
+    for (auto a : hostiles) {
+        if (!a->is_active || a->object == nullptr || !a->object->alive) {
+            pending = pending || !a->is_active;
+            continue;
+        }
+        float d = (a->object->position - pos).Length();
+        if (a->plane != nullptr) {
+            if (d < air_d) {
+                air_d = d;
+                air = a;
+            }
+        } else if (a->object->entity != nullptr && !a->object->entity->indestructible && d < ground_d) {
+            ground_d = d;
+            ground = a;
+        }
+    }
+    if (air != nullptr && here < fight_limit) {
+        if (this->bot_state != BotState::Fight || air != this->bot_air_target) {
+            this->bot_state = BotState::Fight;
+            this->bot_air_target = air;
+            std::string what = "objective: fight " + air->actor_name + "#" + std::to_string(air->actor_id);
+            this->botTakeJet(OP_SET_OBJ_DESTROY_TARGET, (uint8_t) air->actor_id, what.c_str());
+        }
+        return true;
+    }
+    if (ground != nullptr && this->botGroundStation() >= 0 && here < fight_limit) {
+        if (this->bot_state != BotState::Strike || ground != this->bot_strike_target) {
+            this->bot_state = BotState::Strike;
+            this->bot_strike_target = ground;
+            this->bot_strike_since = this->bot_frame;
+            std::string what = "objective: strike " + ground->actor_name + "#" + std::to_string(ground->actor_id);
+            if (ground->object->entity != nullptr) {
+                what += " " + ground->object->entity->name;
+            }
+            this->botTakeJet(OP_SET_OBJ_DESTROY_TARGET, (uint8_t) ground->actor_id, what.c_str());
+        }
+        return true;
+    }
+    if ((pending && here < wait_limit) || settling) {
+        if (this->bot_state != BotState::Wait) {
+            this->bot_state = BotState::Wait;
+            this->botTakeJet(OP_PACIFY_TARGET, 0, "objective: wait for the scene's cast");
+        }
+        return true;
+    }
+    return false;
+}
+
 void DebugStrike::botTick() {
     this->bot_frame++;
     SCMission *m = this->current_mission;
     if (this->bot_state == BotState::Off || m == nullptr || m->mission_ended || m->player_autoland != nullptr ||
         this->autopilot_flyby_frames >= 0 || this->camera_mode == View::AUTO_PILOT || this->player_plane->crached ||
         this->player_plane->ejected) {
+        this->bot_busy_frame = this->bot_frame;
         return;
     }
     if (this->bot_frame < this->bot_next_frame) {
+        return;
+    }
+    // after an autopilot jump the mission takes its new scene a moment later (MISN-3B: a decision on the jump's last
+    // frame still saw the home scene and sent the jet straight back): let 1.5 s pass first
+    if (this->bot_frame - this->bot_busy_frame < 90) {
         return;
     }
     this->bot_next_frame = this->bot_frame + 30;
@@ -2473,7 +2634,47 @@ void DebugStrike::botTick() {
     }
     bool landing = wp != nullptr && wp->objective != nullptr && *wp->objective == "landing" && wp->spot_id != 0xFF;
     const char *why = this->autopilotRefusal(landing);
+    // an attack run takes the jet out of its target's scene, which switches the scene off and lets the autopilot go
+    // again (MISN-3A's column): keep at a live target within 15 km for up to four minutes
+    SCMissionActors *strike = this->bot_strike_target;
+    if (why == nullptr && this->bot_state == BotState::Strike && strike != nullptr && !strike->is_destroyed &&
+        strike->object != nullptr && strike->object->alive && this->botGroundStation() >= 0 &&
+        this->bot_frame - this->bot_strike_since < 4 * 60 * 60 &&
+        (strike->object->position - Vector3D(this->player_plane->x, this->player_plane->y, this->player_plane->z))
+                .Length() < 15000.0f) {
+        return;
+    }
+    if (why == nullptr && this->botObjective(landing)) {
+        return;
+    }
+    Vector3D here = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+    if (why == nullptr && this->bot_frame < this->bot_area_until) {
+        return;
+    }
+    // the last jump to this nav point did not move the jet (it stops at once in a scene whose enemies are not out
+    // yet, MISN-5A's): fly the nav point's area for a minute instead, as a player would
+    if (why == nullptr && !landing && this->bot_ap_nav == this->nav_point_id && (here - this->bot_ap_pos).Length() < 1000.0f &&
+        wp != nullptr && wp->spot != nullptr) {
+        uint8_t spot_index = 0xFF;
+        auto &spots = m->mission->mission_data.spots;
+        for (size_t i = 0; i < spots.size(); i++) {
+            if (spots[i] == wp->spot) {
+                spot_index = (uint8_t) i;
+            }
+        }
+        if (spot_index != 0xFF) {
+            this->bot_state = BotState::Transit;
+            this->bot_transit_nav = this->nav_point_id;
+            this->bot_area_until = this->bot_frame + 60 * 60;
+            this->bot_ap_nav = -1;
+            std::string what = "the jump did not move the jet: attack the area of nav " + std::to_string(this->nav_point_id);
+            this->botTakeJet(OP_SET_OBJ_ATTACK_AREA, spot_index, what.c_str());
+            return;
+        }
+    }
     if (why == nullptr) {
+        this->bot_ap_nav = this->nav_point_id;
+        this->bot_ap_pos = here;
         this->botReleaseJet();
         this->bot_state = BotState::Cruise;
         printf("BOT frame %d: autopilot (nav %d%s)\n", this->bot_frame, (int) this->nav_point_id,
@@ -2501,17 +2702,35 @@ void DebugStrike::botTick() {
             target = this->botGroundTarget();
         }
         if (target == nullptr) {
-            // nothing left to hit nearby: drop the stores' hold by flying on with the AI's wander
-            if (this->bot_state != BotState::Cruise) {
-                this->botReleaseJet();
-                this->bot_state = BotState::Cruise;
+            // nothing to hit near the jet or the nav point (its area not reached yet, or all destroyed): the stores
+            // keep the autopilot off, so the AI flies the route itself, nav point after nav point (each one moves on
+            // once flown past)
+            if (this->bot_state != BotState::Transit || this->bot_transit_nav != this->nav_point_id) {
+                uint8_t spot_index = 0xFF;
+                auto &spots = m->mission->mission_data.spots;
+                for (size_t i = 0; wp != nullptr && i < spots.size(); i++) {
+                    if (spots[i] == wp->spot) {
+                        spot_index = (uint8_t) i;
+                    }
+                }
+                this->bot_state = BotState::Transit;
+                this->bot_transit_nav = this->nav_point_id;
+                std::string what = "STAY ON TARGET, nothing to hit: attack the area of nav " + std::to_string(this->nav_point_id);
+                if (spot_index != 0xFF) {
+                    // ATTACK AREA (ACh): to the nav point, patrolling around it and fighting what comes up there.
+                    // Not FLY TO WP (A5h): with no speed spot its course vector is (0, 0, 0) and the pilot's
+                    // autopilot (sub_49C2E) divides by its length, which put the jet at NaN
+                    this->botTakeJet(OP_SET_OBJ_ATTACK_AREA, spot_index, what.c_str());
+                } else {
+                    this->botTakeJet(OP_PACIFY_TARGET, 0, what.c_str());
+                }
             }
-            printf("BOT frame %d: STAY ON TARGET with no ground target within 20 km\n", this->bot_frame);
             return;
         }
         if (this->bot_state != BotState::Strike || target != this->bot_strike_target) {
             this->bot_state = BotState::Strike;
             this->bot_strike_target = target;
+            this->bot_strike_since = this->bot_frame;
             // actors without a name in the mission are "NULL": their object's file says what they are
             std::string what = "strike " + target->actor_name + "#" + std::to_string(target->actor_id);
             if (target->object->entity != nullptr) {
