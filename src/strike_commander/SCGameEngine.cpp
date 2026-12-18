@@ -238,6 +238,19 @@ void SCGameEngine::openMenu() {
     SCStrike *mission = this->findMission(onTop);
     context.inMission = mission != nullptr;
     context.autoLanding = mission != nullptr && onTop && mission->canSkipLanding();
+    if (mission != nullptr) {
+        for (const SCStrike::MissionObjective &o : mission->missionObjectives()) {
+            context.objectives.push_back({o.order, o.text, o.state});
+        }
+        context.progress = mission->missionProgress();
+        printf("[menu] objectives:\n");
+        for (const auto &o : context.objectives) {
+            printf("  %s %s | %s\n", o.state == 2 ? "[X]" : (o.state == 1 ? ">>" : "[ ]"), o.order.c_str(), o.text.c_str());
+        }
+        for (const auto &line : context.progress) {
+            printf("  %s\n", line.c_str());
+        }
+    }
     IActivity *top = this->activities.empty() ? nullptr : this->activities.top();
     if (dynamic_cast<SCConvPlayer *>(top) != nullptr) {
         context.escapeLabel = "SKIP CONVERSATION";

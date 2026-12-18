@@ -261,17 +261,25 @@ GameMenu::Result GameMenu::mainPage() {
     items.push_back({"QUIT GAME", 8});
     const int buttonH = 22;
     const int buttonStep = 27;
-    const int panelW = 300;
+    // in a mission the objectives take the right side and the options move left
+    const bool objectives = this->context.inMission && (!this->context.objectives.empty() || !this->context.progress.empty());
+    const int panelW = objectives ? 228 : 300;
+    const int margin = objectives ? 14 : 28;
     const int panelH = 56 + (int)items.size() * buttonStep + 6;
-    const int panelX = (GameUI::UI_W - panelW) / 2;
+    const int panelX = objectives ? 8 : (GameUI::UI_W - panelW) / 2;
     const int panelY = (GameUI::UI_H - panelH) / 2;
     this->ui.panel(panelX, panelY, panelW, panelH);
-    this->ui.label("OPTIONS", GameUI::UI_W / 2, panelY + 14, 2);
+    this->ui.label("OPTIONS", panelX + panelW / 2, panelY + 14, 2);
+    if (objectives) {
+        const int x = panelX + panelW + 8;
+        const int h = (std::max)(panelH, 200);
+        this->objectivesPanel(x, (GameUI::UI_H - h) / 2, GameUI::UI_W - 8 - x, h);
+    }
     int y = panelY + 46;
     Result result = Result::None;
     this->ui.setButtonTextScale(2);
     for (const Item &item : items) {
-        if (this->ui.button(panelX + 28, y, panelW - 56, buttonH, item.text)) {
+        if (this->ui.button(panelX + margin, y, panelW - 2 * margin, buttonH, item.text)) {
             switch (item.id) {
             case 0:
                 result = Result::Close;
@@ -306,6 +314,86 @@ GameMenu::Result GameMenu::mainPage() {
     }
     this->ui.setButtonTextScale(1);
     return result;
+}
+
+// The mission's nav points in order, flown ones ticked and the current one marked, each with the text the nav map
+// shows for it, then the progress lines. Words wrap to the panel; what does not fit is left out.
+void GameMenu::objectivesPanel(int x, int y, int w, int h) {
+    this->ui.panel(x, y, w, h);
+    this->ui.label("OBJECTIVES", x + w / 2, y + 14, 2);
+    const int lineH = 10;
+    const int left = x + 12;
+    const int right = x + w - 12;
+    const int bottom = y + h - 10;
+    int ty = y + 42;
+    // word wrap from column `from`; false once the panel is full
+    auto put = [&](const std::string &text, int from) -> bool {
+        std::string line;
+        size_t pos = 0;
+        while (pos <= text.size()) {
+            size_t end = text.find(' ', pos);
+            if (end == std::string::npos) {
+                end = text.size();
+            }
+            std::string word = text.substr(pos, end - pos);
+            pos = end + 1;
+            if (word.empty()) {
+                continue;
+            }
+            std::string attempt = line.empty() ? word : line + " " + word;
+            if (!line.empty() && from + this->ui.measure(attempt.c_str()) > right) {
+                if (ty + lineH > bottom) {
+                    return false;
+                }
+                this->ui.text(line.c_str(), from, ty);
+                ty += lineH;
+                line = word;
+            } else {
+                line = attempt;
+            }
+        }
+        if (!line.empty()) {
+            if (ty + lineH > bottom) {
+                return false;
+            }
+            this->ui.text(line.c_str(), from, ty);
+            ty += lineH;
+        }
+        return true;
+    };
+    // the menu font has no brackets or arrows: a small box marks each nav point, lit green once flown, raised for
+    // the current one, sunken and empty for those still to fly
+    const int box = 8;
+    const int indent = box + 6;
+    bool room = true;
+    for (size_t i = 0; i < this->context.objectives.size() && room; i++) {
+        const Context::Objective &o = this->context.objectives[i];
+        if (ty + lineH > bottom) {
+            room = false;
+            break;
+        }
+        if (o.state == 2) {
+            this->ui.toggle(left, ty - 1, box, box, "", true);
+        } else if (o.state == 1) {
+            this->ui.toggle(left, ty - 1, box, box, "", false);
+        } else {
+            this->ui.well(left, ty - 1, box, box);
+        }
+        // the nav point's own text ("RENDEZVOUS WITH CARGO") says more than its order ("FLY TO WAY POINT")
+        const std::string &what = !o.text.empty() ? o.text : (!o.order.empty() ? o.order : std::string("NAV POINT"));
+        room = put(std::to_string(i + 1) + ". " + what, left + indent);
+        ty += 1;
+    }
+    if (!this->context.progress.empty() && ty + lineH * 2 <= bottom) {
+        ty += 4;
+        this->ui.label("PROGRESS", x + w / 2, ty, 1);
+        ty += lineH + 2;
+        for (const std::string &line : this->context.progress) {
+            if (!put(line, left)) {
+                break;
+            }
+        }
+    }
 }
 
 GameMenu::Result GameMenu::confirmPage(const char *question, Result yes, const MenuInput &input) {

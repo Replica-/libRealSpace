@@ -42,6 +42,15 @@ public:
         bool autoLanding{false};
         // text of a button that does what ESC did on that screen before (skip a scene, leave the nav map, ...); null = none
         const char *escapeLabel{nullptr};
+        // in a mission: the player's nav points (state 0 to fly, 1 current, 2 flown) and the progress lines, shown
+        // beside the main page
+        struct Objective {
+            std::string order;
+            std::string text;
+            int state{0};
+        };
+        std::vector<Objective> objectives;
+        std::vector<std::string> progress;
     };
 
     /** False if the game menu assets are missing. */
@@ -83,6 +92,8 @@ private:
     };
 
     Result mainPage();
+    // the OBJECTIVES panel beside the main page in a mission
+    void objectivesPanel(int x, int y, int w, int h);
     void controlsPage();
     void graphicsPage();
     void soundPage();

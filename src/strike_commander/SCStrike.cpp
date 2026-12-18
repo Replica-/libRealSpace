@@ -1223,6 +1223,93 @@ bool SCStrike::endMissionWithCode(uint8_t code) {
     return true;
 }
 
+// a mission text for the ESC menu: one line, capitals (the menu font)
+static std::string menuText(const std::string *s) {
+    if (s == nullptr) {
+        return "";
+    }
+    std::string out = *s;
+    for (char &c : out) {
+        if (c == '\n' || c == '\r') {
+            c = ' ';
+        }
+        c = (char) toupper((unsigned char) c);
+    }
+    return out;
+}
+
+std::vector<SCStrike::MissionObjective> SCStrike::missionObjectives() const {
+    std::vector<MissionObjective> list;
+    SCMission *m = this->current_mission;
+    if (m == nullptr) {
+        return list;
+    }
+    for (size_t i = 0; i < m->waypoints.size(); i++) {
+        SCMissionWaypoint *wp = m->waypoints[i];
+        MissionObjective o;
+        o.order = menuText(wp->objective);
+        o.text = menuText(wp->message);
+        o.state = i < this->nav_point_id ? 2 : (i == this->nav_point_id ? 1 : 0);
+        if (m->mission_won) {
+            o.state = 2;
+        }
+        list.push_back(o);
+    }
+    return list;
+}
+
+std::vector<std::string> SCStrike::missionProgress() const {
+    std::vector<std::string> lines;
+    SCMission *m = this->current_mission;
+    if (m == nullptr || m->player == nullptr) {
+        return lines;
+    }
+    size_t navs = m->waypoints.size();
+    if (navs > 0) {
+        if (this->nav_point_id < navs) {
+            lines.push_back("NAV POINT " + std::to_string(this->nav_point_id + 1) + " OF " + std::to_string(navs));
+        } else {
+            lines.push_back("ALL NAV POINTS FLOWN");
+        }
+    }
+    // hostiles (camp FFh) that can be destroyed and have been in play: those of areas not reached yet are not counted.
+    // Ground objects get no total: a base area's buildings are all hostile, which says nothing of the goal. The
+    // menu font has no slash, hence "OF".
+    int air_total = 0, air_down = 0, ground_total = 0, ground_down = 0, friends_lost = 0;
+    for (auto a : m->actors) {
+        if (a == m->player || a->object == nullptr || a->object->entity == nullptr) {
+            continue;
+        }
+        if (a->team_id == m->player->team_id) {
+            if (a->plane != nullptr && a->is_destroyed) {
+                friends_lost++;
+            }
+            continue;
+        }
+        if (a->team_id != 0xFF || a->object->entity->indestructible || !(a->is_active || a->is_destroyed)) {
+            continue;
+        }
+        if (a->plane != nullptr) {
+            air_total++;
+            air_down += a->is_destroyed ? 1 : 0;
+        } else {
+            ground_total++;
+            ground_down += a->is_destroyed ? 1 : 0;
+        }
+    }
+    if (air_total > 0) {
+        lines.push_back("ENEMY PLANES DOWN " + std::to_string(air_down) + " OF " + std::to_string(air_total));
+    }
+    if (ground_total > 0) {
+        lines.push_back("GROUND TARGETS KILLED " + std::to_string(ground_down));
+    }
+    lines.push_back("FRIENDLY PLANES LOST " + std::to_string(friends_lost));
+    if (m->mission_won) {
+        lines.push_back("MISSION ACCOMPLISHED");
+    }
+    return lines;
+}
+
 bool SCStrike::canSkipLanding() const {
     SCMission *m = this->current_mission;
     return m != nullptr && m->player_autoland != nullptr && m->player != nullptr && m->player->plane != nullptr &&

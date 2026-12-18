@@ -425,6 +425,16 @@ public:
     // true while the player's automatic landing is flying the aircraft
     bool canSkipLanding() const;
     void skipLanding();
+    /** ESC menu (a remake addition): the player's nav points with their orders and texts, as the nav map shows them
+     *  one at a time; state 0 still to fly, 1 the current one, 2 flown. */
+    struct MissionObjective {
+        std::string order;
+        std::string text;
+        int state{0};
+    };
+    std::vector<MissionObjective> missionObjectives() const;
+    /** ESC menu: the mission's progress (nav point, kills, losses), one line each. */
+    std::vector<std::string> missionProgress() const;
     /** GAMEPLAY / SOUND pages of the ESC menu: the flight in progress takes over the changed flight options. */
     void applyOptions() { this->applyGameOptions(); }
     float verticalOffset{0.45f};

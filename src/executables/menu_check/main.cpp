@@ -358,14 +358,15 @@ void MenuTestEngine::buildScript() {
         return this->getState() == State::Open && this->getMenu().currentPage() == GameMenu::Page::Main;
     });
     shot("10_options_in_flight");
-    // flight layout: 7 buttons (RESUME .. GAMEPLAY, QUIT MISSION, QUIT GAME), panel top 24, first center y 81, step 27
-    click("click RESUME in flight", 240, 81);
+    // flight layout: 7 buttons (RESUME .. GAMEPLAY, QUIT MISSION, QUIT GAME) in a panel on the left (x 8..208, the
+    // objectives on the right), panel top 24, first center y 81, step 27
+    click("click RESUME in flight", 108, 81);
     check("RESUME returns to the flight", 3, [this]() { return this->getState() == State::Running && this->topIs<SCStrike>(); });
     check("still flying 60 frames later", 60, [this]() { return this->topIs<SCStrike>(); });
     shot("11_flight_after_resume");
     key("ESC in flight", SDL_SCANCODE_ESCAPE);
     check("menu open again in flight", 3, [this]() { return this->getState() == State::Open; });
-    click("click QUIT MISSION", 240, 216);
+    click("click QUIT MISSION", 108, 216);
     check("QUIT MISSION asks first", 2, [this]() { return this->getMenu().currentPage() == GameMenu::Page::ConfirmQuitMission; });
     shot("12_quit_mission_question");
     click("click YES", 177, 147);
@@ -385,7 +386,7 @@ void MenuTestEngine::buildScript() {
     check("menu open during the landing", 3, [this]() { return this->getState() == State::Open; });
     shot("14_options_during_landing");
     // 8 buttons (SKIP LANDING added after GAMEPLAY): panel top 11, first center y 68, step 27
-    click("click SKIP LANDING", 240, 203);
+    click("click SKIP LANDING", 108, 203);
     check("SKIP LANDING ends the flight landed, main menu back", 120,
           [this]() { return this->topIs<SCMainMenu>() && this->getState() == State::Running; });
 
