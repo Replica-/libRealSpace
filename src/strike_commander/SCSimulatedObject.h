@@ -56,6 +56,8 @@ public:
     std::string hit_part;
     RSEntity *obj;
     SCMissionActors *target{nullptr};
+    // log only: the target at launch, kept after the seeker drops it (the Maverick's impact line)
+    SCMissionActors *launch_target{nullptr};
     SCSimulatedObject *decoy_target{nullptr};
     SCMissionActors *shooter{nullptr};
     SCMission *mission{nullptr};

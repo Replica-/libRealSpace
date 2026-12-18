@@ -299,6 +299,7 @@ std::tuple<Vector3D, Vector3D> SCSimulatedObject::ComputeTrajectory(float tps) {
     float phi = 0.0f;
     float theta = 0.0f;
     if (this->run_iterations == 0) {
+        this->launch_target = this->target;
         cartesianToPolar(velocity, &phi, &theta);
         this->azimuthf = phi - (float)M_PI_2;
         this->elevationf = (float)M_PI_2 - theta;
@@ -1973,6 +1974,7 @@ std::tuple<Vector3D, Vector3D> AgmSimulatedObject::ComputeTrajectory(float tps) 
     float phi = 0.0f;
     float theta = 0.0f;
     if (this->run_iterations == 0) {
+        this->launch_target = this->target;
         cartesianToPolar(velocity, &phi, &theta);
         this->azimuthf = phi - (float)M_PI_2;
         this->elevationf = (float)M_PI_2 - theta;
@@ -2218,7 +2220,15 @@ void AgmSimulatedObject::Simulate(float tps) {
     };
     this->distance += length_vect.Length();
     if (this->y < this->mission->area->getY(this->x, this->z)) {
-        printf("AGM %s t=%.2fs impact au sol\n", this->obj->name.c_str(), (float)this->run_iterations / (float)tps);
+        SCMissionActors *aimed = this->launch_target;
+        if (aimed != nullptr && aimed->object != nullptr) {
+            Vector3D off = position - aimed->object->position;
+            printf("AGM %s t=%.2fs impact au sol, %.0f m from %s#%d (dx %.0f dy %.0f dz %.0f)\n",
+                   this->obj->name.c_str(), (float)this->run_iterations / (float)tps, off.Length(),
+                   aimed->actor_name.c_str(), aimed->actor_id, off.x, off.y, off.z);
+        } else {
+            printf("AGM %s t=%.2fs impact au sol\n", this->obj->name.c_str(), (float)this->run_iterations / (float)tps);
+        }
         if (!this->is_simulated) {
             // the terrain pair kills the missile; only its explosion object's blast reaches what is around
             this->explode(position);

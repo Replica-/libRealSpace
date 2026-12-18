@@ -2260,10 +2260,37 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
     }
     bool fire = false;
     float miss = -1.0f;
-    if (id == ID_AGM65D || id == ID_LAU3) {
+    if (id == ID_AGM65D) {
+        // GAPS 73: the Maverick's turn limit rounds to nothing after its first seconds, so it flies on along its
+        // launch heading: the direction of its launch velocity (AgmSimulatedObject's first step), which is the jet's
+        // velocity plus 1 m/s along the nose (getWeaponIntialVector(1)), so in effect the jet's flight path, not its
+        // nose (that leads by the angle of attack: a shot with the nose 1 deg off left 2.9 deg off). Steer the
+        // flight path onto the target and fire between 2.5 and 1.2 km with it within 2 deg (its path holds 1-3 deg
+        // off; 1.2 or 0.7 deg never came; 2 deg: 1 direct hit in 3 shots, the others 105 and 135 m to the side);
+        // break off a pass that gets inside 1.2 km without the shot (the dive would go under the run's 6 s floor)
+        // Unsteered it also falls: launched 0.9 deg off, its nose went 4.5, 7.1, 9.8 deg off at 1, 2, 3 s. So aim
+        // above the target by the drop over the flight, 1/2 g T^2, T the time at about 310 m/s (boost to 330)
+        float flight_time = d / 310.0f;
+        Vector3D aim_point = tp + Vector3D(0.0f, 0.5f * 9.81f * flight_time * flight_time, 0.0f);
+        Vector3D to_aim = aim_point - pos;
+        to_aim.Normalize();
+        Vector3D vel = pl->worldVelocity();
+        vel.Normalize();
+        float fpv_off =
+            radToDegree(acosf((std::clamp)(to_aim.x * vel.x + to_aim.y * vel.y + to_aim.z * vel.z, -1.0f, 1.0f)));
+        // the nose on the aim point plus half the flight path's error (the full error doubled made it swing 6-22 deg)
+        this->botSteer(to_aim + (to_aim - vel) * 0.5f, 80.0f);
+        miss = fpv_off;
+        if (d < 1200.0f) {
+            this->bot_extend = true;
+            printf("BOT frame %d: Maverick pass too close (%.0f m, path %.1f deg off): extend\n", this->bot_frame, d,
+                   fpv_off);
+            return;
+        }
+        fire = d < 2500.0f && fpv_off < 2.0f && pl->seekerLocks(store, target);
+    } else if (id == ID_LAU3) {
         this->botSteer(to_tgt, 80.0f);
-        fire = id == ID_AGM65D ? d < 3500.0f && off < 5.0f && pl->seekerLocks(store, target)
-                               : d < 2500.0f && off < 1.5f;
+        fire = d < 2500.0f && off < 1.5f;
     } else {
         GunSimulatedObject sim;
         Vector3D v0 = pl->getWeaponIntialVector(1.0f);
