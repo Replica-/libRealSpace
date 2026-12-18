@@ -2170,6 +2170,12 @@ int DebugStrike::botGroundStation() {
     static const int order[] = {ID_AGM65D, ID_GBU15, ID_LAU3, ID_MK82, ID_MK20, ID_DURANDAL};
     auto &load = this->player_plane->weaps_load;
     for (int id : order) {
+        // three Maverick passes at this target without a shot: the next store type (MISN-3A ran Maverick passes on
+        // one ZSU-23 for 13 minutes, its flight path seldom inside the 2 deg the shot needs)
+        if (id == ID_AGM65D && this->bot_strike_target != nullptr && this->bot_strike_target == this->bot_pass_target &&
+            this->bot_dry_passes >= 3) {
+            continue;
+        }
         for (int i = 0; i < (int) load.size(); i++) {
             if (load[i] != nullptr && load[i]->nb_weap > 0 && load[i]->objct != nullptr &&
                 load[i]->objct->wdat != nullptr && load[i]->objct->wdat->weapon_id == id) {
@@ -2242,8 +2248,16 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
     if (this->bot_extend) {
         if (d > 7000.0f && agl > 1200.0f) {
             this->bot_extend = false;
-            printf("BOT frame %d: back in on %s#%d from %.0f m\n", this->bot_frame, target->actor_name.c_str(),
-                   target->actor_id, d);
+            // a pass that ended without a release counts toward giving up the Mavericks on this target
+            if (target != this->bot_pass_target) {
+                this->bot_pass_target = target;
+                this->bot_dry_passes = 0;
+            } else if (!this->bot_pass_fired) {
+                this->bot_dry_passes++;
+            }
+            this->bot_pass_fired = false;
+            printf("BOT frame %d: back in on %s#%d from %.0f m (%d passes without a shot)\n", this->bot_frame,
+                   target->actor_name.c_str(), target->actor_id, d, this->bot_dry_passes);
         } else {
             Vector3D away = {pos.x - tp.x, 0.0f, pos.z - tp.z};
             away.Normalize();
@@ -2329,6 +2343,9 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
         printf("BOT frame %d: release store %d at %s#%d, %.0f m (miss %.0f)\n", this->bot_frame, id,
                target->actor_name.c_str(), target->actor_id, d, miss);
         this->bot_last_release = this->bot_frame;
+        this->bot_pass_fired = true;
+        this->bot_pass_target = target;
+        this->bot_dry_passes = 0;
         this->fireFromStation(station);
     }
 }
@@ -2764,7 +2781,42 @@ void DebugStrike::botTick() {
     }
     std::string reason = why;
     if (reason == "ENEMIES NEAR") {
-        if (this->bot_state != BotState::Fight) {
+        // the enemy aircraft that hold the autopilot (autopilotRefusal: active, side FFh, within 18.5 km or destroyed
+        // and still falling): the nearest live one is attacked (DESTROY TARGET), not left to the wander order's
+        // chance encounters (7A, 8A and 12B fought on for the whole 20 minutes)
+        Vector3D at = {this->player_plane->x, this->player_plane->y, this->player_plane->z};
+        SCMissionActors *nearest = nullptr;
+        float nearest_d = 1e9f;
+        int holding = 0;
+        for (auto a : m->actors) {
+            if (a->team_id != 0xFF || !a->is_active || a->plane == nullptr) {
+                continue;
+            }
+            float ad = (a->plane->position - at).Length();
+            if (a->is_destroyed || ad < 18520.0f) {
+                holding++;
+            }
+            if (!a->is_destroyed && a->object != nullptr && a->object->alive && ad < nearest_d) {
+                nearest_d = ad;
+                nearest = a;
+            }
+        }
+        if (this->bot_frame - this->bot_last_fight_log >= 30 * 60) {
+            this->bot_last_fight_log = this->bot_frame;
+            printf("BOT frame %d: ENEMIES NEAR: %d holding, nearest %s#%d at %.0f m (alt %.0f)\n", this->bot_frame,
+                   holding, nearest != nullptr ? nearest->actor_name.c_str() : "none",
+                   nearest != nullptr ? nearest->actor_id : -1, nearest_d,
+                   nearest != nullptr ? nearest->plane->y : 0.0f);
+        }
+        if (nearest != nullptr) {
+            if (this->bot_state != BotState::Fight || nearest != this->bot_air_target) {
+                this->bot_state = BotState::Fight;
+                this->bot_air_target = nearest;
+                std::string what = "fight: ENEMIES NEAR, attack " + nearest->actor_name + "#" +
+                                   std::to_string(nearest->actor_id);
+                this->botTakeJet(OP_SET_OBJ_DESTROY_TARGET, (uint8_t) nearest->actor_id, what.c_str());
+            }
+        } else if (this->bot_state != BotState::Fight) {
             this->bot_state = BotState::Fight;
             this->botTakeJet(OP_PACIFY_TARGET, 0, "fight: ENEMIES NEAR");
         }

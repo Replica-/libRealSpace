@@ -103,6 +103,11 @@ protected:
     // the missile the bot is beaming and its last chaff and flare
     SCSimulatedObject *bot_evading{nullptr};
     int bot_last_decoy{-1000};
+    int bot_last_fight_log{-100000};
+    // attack passes on bot_pass_target that ended without a release (three give up the Mavericks on it)
+    SCMissionActors *bot_pass_target{nullptr};
+    int bot_dry_passes{0};
+    bool bot_pass_fired{false};
     // where the jet was at the last autopilot press and for which nav point; the end of a flight over the nav area
     int bot_ap_nav{-1};
     Vector3D bot_ap_pos{0.0f, 0.0f, 0.0f};
