@@ -111,15 +111,17 @@ missile this run (alive at the limit in v22).
 - The bomb approach flies at 70% throttle (the turn-round at 380 m/s had a 5 km radius and came back
   in off its line), and the bot comes back in no sooner than 2 s after a release.
 - Bombs now drop in 3A, 3C and 7A, 26-41 m from their targets.
-- **To watch:** 8B took an SA-2 hit in the runs with the new turn (1 in 15 beams; none in 24-26
-  before). One deterministic trajectory, so not proven either way.
+- **SAM beaming checked (A/B, 12 missions, new turn vs old):** 98 beams / 31 hits against 96 / 28;
+  4A, 12B, 5B, 9A, 11A and 13A identical. SAM hits: new 1 (8B's SA-2), old 0. The rest are
+  air-to-air Sidewinders (8A new, 8B old), which depend on how each fight goes. The new turn does not
+  make beaming worse.
 
 Bot now (v38): 1A 588, 2A 637, 4A 786 won; 3A 247, 3B 212, 3C 111 (was 53); 7A runs on; 8B
 crashed (SA-2).
 
 ## Next step (user to choose)
 
-1. **SAM beaming with the new turn:** whether 8B's hit is the turn or chance (more missions with SAMs).
+1. **Missions that run on** past 20 min: 5B, 6A, 9A, 13A (new in the A/B set) as well as 7A, 8A.
 2. **Tighter flight-path control** for the Mavericks (the path wanders 1-3 deg).
 3. **Slow targets in a turning fight** (8A): needs a change that doesn't upset 2A / 4A.
 
