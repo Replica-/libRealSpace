@@ -941,10 +941,20 @@ std::string SCConvPlayer::expandTextCodes(const std::string &raw) {
             continue;
         }
         char code = raw[i + 1];
-        if (code == 'S') {
-            text += GameState.player_name;
-        } else if (code == 'N') {
-            text += GameState.player_firstname;
+        if (code == 'S' || code == 'N') {
+            // the placeholder names read "Commander" ("$N $S" collapses to a single one); names the player typed show as is
+            const std::string title = "Commander";
+            const bool isDefault = code == 'S' ? GameState.player_name == SCState::DEFAULT_LASTNAME
+                                               : GameState.player_firstname == SCState::DEFAULT_FIRSTNAME;
+            const std::string &real = code == 'S' ? GameState.player_name : GameState.player_firstname;
+            if (!isDefault) {
+                text += real;
+            } else if (code == 'S' && text.size() >= title.size() + 1 &&
+                       text.compare(text.size() - title.size() - 1, title.size() + 1, title + " ") == 0) {
+                text.pop_back();
+            } else {
+                text += title;
+            }
         } else if (code == 'C') {
             text += GameState.player_callsign;
         } else if (code == 'W') {

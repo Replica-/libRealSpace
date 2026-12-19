@@ -20,7 +20,7 @@ public:
     int effectsVolume{100};
     int engineVolume{100}; // 0..128 like [Sound] engine_volume
 
-    bool infiniteAmmo{false};
+    bool infiniteAmmo{true};
     bool invertPitchAxis{false};
     // how the throttle axis travel maps to idle..full: 0 auto (learns the ends while it moves), 1 whole axis (-1..1),
     // 2 upper half (0..1), 3 lower half (-1..0)

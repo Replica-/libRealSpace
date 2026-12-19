@@ -470,10 +470,11 @@ void SCPlane::ShootWithPrediction(int weapon_hard_point_id, SCMissionActors *tar
     weap->target = target;
     
     // Décrémenter le nombre d'armes disponibles (not with UNLIMITED AMMO, byte_72358 in sub_3E744)
-    if (!this->infinite_ammo) {
+    // infinite ammo covers the guns only, never missiles or bombs
+    if (!(this->infinite_ammo && this->weaps_load[weapon_hard_point_id]->objct->wdat->weapon_id == weapon_ids::ID_20MM)) {
         this->weaps_load[weapon_hard_point_id]->nb_weap--;
     }
-    
+
     // Ajouter à la liste des objets simulés
     this->weaps_object.push_back(weap);
     this->pilot->mission->onWeaponSpawned(weap);
@@ -1790,7 +1791,8 @@ void SCPlane::launchDirect(int weapon_hard_point_id, SCMissionActors *target, SC
             return;
         }
     }
-    if (!this->infinite_ammo) {
+    // infinite ammo covers the guns only, never missiles or bombs
+    if (!(this->infinite_ammo && this->weaps_load[weapon_hard_point_id]->objct->wdat->weapon_id == ID_20MM)) {
         if (this->weaps_load[weapon_hard_point_id]->objct->weaps.size() > 0) {
             this->weaps_load[weapon_hard_point_id]->objct->weaps[0]->nb_weap--;
             if (this->weaps_load[weapon_hard_point_id]->objct->weaps[0]->nb_weap <= 0) {

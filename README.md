@@ -34,6 +34,16 @@ effects, extra options) do not belong in this repository: they go to
 - Ready-made setup, found by device name: VKB Gunfighter (roll axis 0, pitch axis 1) and VKB Sim Gladiator NXT
   (throttle axis 1, rudder axis 0).
 
+### Quality of life
+- **Infinite ammo is on by default and covers the guns only.** The 20mm cannon never runs dry; missiles, rockets and
+  bombs are still used up. Switch it off under OPTIONS, GAMEPLAY, UNLIMITED AMMUNITION, or with `infinite_ammo=0` under
+  `[Gameplay]` in `config.ini`. Choosing a difficulty (ACE, VETERAN, ROOKIE) still resets it to the original game's preset.
+- **Quick new game.** The registration screen starts with the placeholder pilot "Jack Steele" and the cursor already in the
+  callsign field: type a callsign and press Return. Click the first or last name field to change either. Names set in
+  `config.ini` (`player_firstname`, `player_lastname`) still win.
+- **"Commander" in cutscenes.** While the player keeps the placeholder names, conversations and cutscenes address them as
+  "Commander". A name the player typed is shown as written.
+
 ### Accuracy against the original `STRIKE.EXE`
 Every difference was checked against the original code (`OPTTEST.EXE` for the campaign, `STRIKE.EXE` for flight; the
 listing is `doc/decomp/strike.asm`) at the cited routine before it was changed. The full write-up is kept by the author

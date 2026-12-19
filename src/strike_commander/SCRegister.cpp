@@ -121,11 +121,18 @@ void SCRegister::init() {
     if (!last.empty()) {
         GameState.player_name = last;
     }
+    // placeholder names so a new game goes straight to the callsign; click a name field to change it
+    if (GameState.player_firstname.empty()) {
+        GameState.player_firstname = SCState::DEFAULT_FIRSTNAME;
+    }
+    if (GameState.player_name.empty()) {
+        GameState.player_name = SCState::DEFAULT_LASTNAME;
+    }
     m_editorFirstName->setText(GameState.player_firstname);
     m_editorName->setText(GameState.player_name);
     m_editorCallsign->setText(GameState.player_callsign);
 
-    activateEditor(0);
+    activateEditor(2);
 }
 
 void SCRegister::activateEditor(int index) {

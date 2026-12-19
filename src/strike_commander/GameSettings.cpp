@@ -91,7 +91,8 @@ void GameSettings::load() {
     this->invertPitchAxis = flag(cfg, "Input", "invert_pitch_axis", false);
     this->throttleRange = clampInt(cfg.getInt("Input", "throttle_range", 0), 0, 3);
     // one unlimited ammunition switch: the game's own option (OPTIONS menu, GAMEPLAY) and the older [Gameplay] key are the same
-    this->infiniteAmmo = flag(cfg, "Gameplay", "infinite_ammo", false) || SCGameOptions::get(SCGameOptions::UNLIMITED_AMMO);
+    // on by default; applies to the guns only (not missiles or bombs)
+    this->infiniteAmmo = flag(cfg, "Gameplay", "infinite_ammo", true);
     SCGameOptions::set(SCGameOptions::UNLIMITED_AMMO, this->infiniteAmmo);
 }
 

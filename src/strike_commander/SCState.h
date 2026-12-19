@@ -60,6 +60,9 @@ public:
     int32_t over_head{0};
     int32_t weapons_costs{0};
     int32_t f16_replacements{0};
+    // names a new game starts with; cutscenes say "Commander" while the player has not changed them
+    static constexpr const char *DEFAULT_FIRSTNAME = "Jack";
+    static constexpr const char *DEFAULT_LASTNAME = "Steele";
     std::string player_name;
     std::string player_callsign;
     std::string player_firstname;
