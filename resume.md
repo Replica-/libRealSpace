@@ -103,16 +103,23 @@ missile this run (alive at the limit in v22).
   MISN-3A's Mk 82s landed on the predicted point, 9-45 m from the ZSU-23; 3A now ends inside 20 min,
   landed, 346 (was 98-187).
 - Giving up the Mavericks restarts the 4-minute strike time for the next store.
-- **Still open, the turn-round:** with the target dead astern, `botSteer`'s big-turn side flips frame
-  to frame (sign of the side error), so the jet never banks and climbs away; 7A's and 8B's bomb runs
-  go out past 12 km and end. Holding the side for the turn fixed that but broke 3C (circled the
-  depot) and cost 4A; holding it only near astern still broke 3C. Reverted.
+- **Turn-round (fixed 2026-12-19):** `botSteer`'s big turn took its side from the error in the jet's
+  own axes, which turn over with the bank (and the right axis, projected flat, swings toward the tail
+  in a banked climb): the side flipped every 1.5 s, the jet rocked +-70 deg and climbed away, and
+  the run ended out past 12 km. The side now comes from the heading alone (heading turned by 90 deg),
+  held within 25 deg of dead astern: a target astern comes abeam in 5.5 s (was 13+ s, never).
+- The bomb approach flies at 70% throttle (the turn-round at 380 m/s had a 5 km radius and came back
+  in off its line), and the bot comes back in no sooner than 2 s after a release.
+- Bombs now drop in 3A, 3C and 7A, 26-41 m from their targets.
+- **To watch:** 8B took an SA-2 hit in the runs with the new turn (1 in 15 beams; none in 24-26
+  before). One deterministic trajectory, so not proven either way.
 
-Bot now (v34): 1A 588, 2A 637, 4A 786 won; 3A 346, 3B 212, 3C 53; 7A runs on; 8B shot down.
+Bot now (v38): 1A 588, 2A 637, 4A 786 won; 3A 247, 3B 212, 3C 111 (was 53); 7A runs on; 8B
+crashed (SA-2).
 
 ## Next step (user to choose)
 
-1. **The turn-round to a target astern** (above), without upsetting 3C and 4A.
+1. **SAM beaming with the new turn:** whether 8B's hit is the turn or chance (more missions with SAMs).
 2. **Tighter flight-path control** for the Mavericks (the path wanders 1-3 deg).
 3. **Slow targets in a turning fight** (8A): needs a change that doesn't upset 2A / 4A.
 

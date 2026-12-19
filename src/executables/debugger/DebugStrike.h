@@ -108,6 +108,10 @@ protected:
     SCMissionActors *bot_pass_target{nullptr};
     int bot_dry_passes{0};
     bool bot_pass_fired{false};
+    // botSteer: the side of the big turn in progress (+1 right, -1 left, 0 none)
+    float bot_turn_side{0.0f};
+    // +1 or -1: which way the heading turned by 90 deg ({-fz, 0, fx}) points against the right axis
+    float bot_right_sense{1.0f};
     // where the jet was at the last autopilot press and for which nav point; the end of a flight over the nav area
     int bot_ap_nav{-1};
     Vector3D bot_ap_pos{0.0f, 0.0f, 0.0f};

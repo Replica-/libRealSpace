@@ -2203,10 +2203,30 @@ void DebugStrike::botSteer(Vector3D want, float throttle) {
     // the bank, right wing down positive (positive roll stick rolls right)
     float bank = radToDegree(atan2f(-right.y, up.y));
     float behind = want.x * pl->forward.x + want.y * pl->forward.y + want.z * pl->forward.z;
+    if (total <= 60.0f && behind >= 0.0f) {
+        this->bot_turn_side = 0.0f;  // no big turn in progress
+    }
     if (total > 60.0f || behind < 0.0f) {
         // a big turn: a banked turn toward its side, the nose kept off the ground (rolling the error over the head
         // there would be a split-S, half a loop down)
-        float side = er >= 0.0f ? 1.0f : -1.0f;
+        // the side in world terms: which side of the jet's horizontal heading the target lies on. The side error in
+        // the jet's own axes turned over with the bank (banked 70 deg left, a target behind showed on the right), so
+        // the bank command flipped every second, the jet rocked between +70 and -70 deg and only climbed away (7A's
+        // and 3C's bomb runs went from 7 to 12 km, 150-180 deg off). Within 25 deg of dead astern, where even that
+        // sign is noise, the side of the last frame is kept
+        // (the jet's right axis projected flat swings toward the tail in a banked climb: at 80 deg of bank and 30
+        // up it flipped the side every 1.5 s, so the horizontal right is the heading turned by 90 deg, its sense
+        // read off the right axis in near-level flight, a constant of the axes)
+        Vector3D right_level = {-pl->forward.z, 0.0f, pl->forward.x};
+        if (std::abs(bank) < 30.0f && std::abs(pl->forward.y) < 0.5f) {
+            this->bot_right_sense = right_level.x * right.x + right_level.z * right.z >= 0.0f ? 1.0f : -1.0f;
+        }
+        right_level = right_level * this->bot_right_sense;
+        float side = want.x * right_level.x + want.z * right_level.z >= 0.0f ? 1.0f : -1.0f;
+        if (behind < -0.9f && this->bot_turn_side != 0.0f) {
+            side = this->bot_turn_side;
+        }
+        this->bot_turn_side = side;
         float bank_cmd = side * (pl->forward.y < -0.15f ? 30.0f : 70.0f);
         c.control_stick_x = (std::clamp)((bank_cmd - bank) / 30.0f, -1.0f, 1.0f);
         c.control_stick_y = std::abs(bank_cmd - bank) < 20.0f ? 0.8f : 0.2f;
@@ -2246,7 +2266,9 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
     float off = radToDegree(acosf((std::clamp)(to_tgt.x * nose.x + to_tgt.y * nose.y + to_tgt.z * nose.z, -1.0f, 1.0f)));
     this->target = target;
     if (this->bot_extend) {
-        if (d > 7000.0f && agl > 1200.0f) {
+        // (not within 2 s of a release: a bomb goes from up to 9 km, past this, and the bot flipped between
+        // extending and coming back in every frame)
+        if (d > 7000.0f && agl > 1200.0f && this->bot_frame - this->bot_last_release >= 120) {
             this->bot_extend = false;
             // a pass that ended without a release counts toward giving up the Mavericks on this target
             if (target != this->bot_pass_target) {
@@ -2298,7 +2320,7 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
     bool bomb = id != ID_AGM65D && id != ID_LAU3;
     if (d > (bomb ? 9000.0f : 6000.0f)) {
         Vector3D level = {tp.x - pos.x, 0.0f, tp.z - pos.z};
-        this->botSteer(level, 100.0f);
+        this->botSteer(level, bomb ? 70.0f : 100.0f);
         return;
     }
     bool fire = false;
@@ -2365,7 +2387,9 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
         Vector3D aim_h = Vector3D{tp.x - pos.x, 0.0f, tp.z - pos.z} + side * cross;
         aim_h.Normalize();
         aim_h.y = agl > 1500.0f ? -0.05f : 0.0f;
-        this->botSteer(aim_h, 100.0f);
+        // at 70% throttle: the turn-round came at 380 m/s, a 5 km radius at 70 deg of bank, and the pass came back
+        // in 15-30 deg off its line and broke off at 5 km (MISN-3A, after the turn-side fix)
+        this->botSteer(aim_h, 70.0f);
         if (this->bot_frame - this->bot_last_aim_log >= 30) {
             printf("BOT bomb frame %d: along %.0f cross %.0f (impact %.0f m ahead)\n", this->bot_frame, along, cross,
                    Vector3D{impact.x - pos.x, 0.0f, impact.z - pos.z}.Length());
