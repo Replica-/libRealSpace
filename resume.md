@@ -95,9 +95,24 @@ Tried and dropped (each changed fights that were won):
 Bot now (v27): 1A 588, 2A 637, 4A 786 won; 3B 212; 3C 53; 5A 0; 3A runs on; 8B shot down by an F-16
 missile this run (alive at the limit in v22).
 
+## Bomb aim (2026-12-19)
+
+- **Level bombing:** the heading takes out the cross-track miss, the height is held in a shallow
+  descent, and the bomb goes when the predicted impact reaches the target along the track. (Steering
+  the nose at `target + miss` dived the jet and moved the impact with it.) The prediction is exact:
+  MISN-3A's Mk 82s landed on the predicted point, 9-45 m from the ZSU-23; 3A now ends inside 20 min,
+  landed, 346 (was 98-187).
+- Giving up the Mavericks restarts the 4-minute strike time for the next store.
+- **Still open, the turn-round:** with the target dead astern, `botSteer`'s big-turn side flips frame
+  to frame (sign of the side error), so the jet never banks and climbs away; 7A's and 8B's bomb runs
+  go out past 12 km and end. Holding the side for the turn fixed that but broke 3C (circled the
+  depot) and cost 4A; holding it only near astern still broke 3C. Reverted.
+
+Bot now (v34): 1A 588, 2A 637, 4A 786 won; 3A 346, 3B 212, 3C 53; 7A runs on; 8B shot down.
+
 ## Next step (user to choose)
 
-1. **Bomb aim:** why the predicted miss stays about 2 km (the steering toward `tp + gap`).
+1. **The turn-round to a target astern** (above), without upsetting 3C and 4A.
 2. **Tighter flight-path control** for the Mavericks (the path wanders 1-3 deg).
 3. **Slow targets in a turning fight** (8A): needs a change that doesn't upset 2A / 4A.
 

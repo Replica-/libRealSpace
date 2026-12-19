@@ -2254,6 +2254,13 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
                 this->bot_dry_passes = 0;
             } else if (!this->bot_pass_fired) {
                 this->bot_dry_passes++;
+                // the Mavericks given up: the next store gets its own four minutes at the target (the dry passes
+                // had used them up, so 7A's and 8B's bomb runs ended after 5 s)
+                if (this->bot_dry_passes == 3) {
+                    this->bot_strike_since = this->bot_frame;
+                    printf("BOT frame %d: 3 passes without a shot: next store, the strike time starts again\n",
+                           this->bot_frame);
+                }
             }
             this->bot_pass_fired = false;
             printf("BOT frame %d: back in on %s#%d from %.0f m (%d passes without a shot)\n", this->bot_frame,
@@ -2344,11 +2351,30 @@ void DebugStrike::botStrikeRun(SCMissionActors *target, float d, float agl) {
         sim.mission = this->current_mission;
         Vector3D impact, vel;
         std::tie(impact, vel) = sim.ComputeTrajectoryUntilGround(pl->tps);
+        // level bombing: the heading takes out the cross-track error (the predicted impact to the side of the
+        // target), the height is held in a shallow descent, and the bomb goes when the impact, closing along the
+        // track, reaches the target. Steering the nose at the ground point (target plus the miss) dived the jet,
+        // which moved the impact with it: MISN-3A's passes ended with the miss still about 2 km
         Vector3D gap = {tp.x - impact.x, 0.0f, tp.z - impact.z};
+        Vector3D track = {tp.x - pos.x, 0.0f, tp.z - pos.z};
+        track.Normalize();
+        Vector3D side = {-track.z, 0.0f, track.x};
+        float along = gap.x * track.x + gap.z * track.z;  // > 0: the impact falls short of the target
+        float cross = gap.x * side.x + gap.z * side.z;
         miss = gap.Length();
-        Vector3D aim = tp + gap - pos;
-        this->botSteer(aim, 80.0f);
-        fire = miss < 25.0f && d < 9000.0f;
+        Vector3D aim_h = Vector3D{tp.x - pos.x, 0.0f, tp.z - pos.z} + side * cross;
+        aim_h.Normalize();
+        aim_h.y = agl > 1500.0f ? -0.05f : 0.0f;
+        this->botSteer(aim_h, 100.0f);
+        if (this->bot_frame - this->bot_last_aim_log >= 30) {
+            printf("BOT bomb frame %d: along %.0f cross %.0f (impact %.0f m ahead)\n", this->bot_frame, along, cross,
+                   Vector3D{impact.x - pos.x, 0.0f, impact.z - pos.z}.Length());
+        }
+        fire = std::abs(cross) < 30.0f && along < 15.0f && along > -60.0f && d < 9000.0f;
+        if (fire) {
+            printf("BOT bomb frame %d: target at (%.0f %.0f %.0f), predicted impact (%.0f %.0f %.0f)\n", this->bot_frame,
+                   tp.x, tp.y, tp.z, impact.x, impact.y, impact.z);
+        }
     }
     if (this->bot_frame - this->bot_last_aim_log >= 30) {
         this->bot_last_aim_log = this->bot_frame;
