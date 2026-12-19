@@ -134,3 +134,21 @@ Scripts used: `out/frontend/{start,intro,ng2,ng3,hub,tent,conv1,fly1,train,objs,
   `campaign_check --mission M --dump-progs`); hot spots: `campaign_check --dump-node N`.
 * Death: `fly:exit=3` writes GOG's exit byte DS:3701 in flight (listing byte_706AF; the main loop runs while it is
   0); the remake's script command is `exit 3`. `frontend_check --midgame N` plays one cutscene alone.
+
+## Front-end music timing (2026-12-20, OPTTEST.EXE under DOSBox-X vs the remake)
+
+* The campaign front end is OPTTEST.EXE (not STRIKE.EXE; no 6502:000B tune selector there). It has no named music
+  API: every call into the Miles-style sound driver goes through ONE dispatcher, image 31DC:040E (live 34AA:040E at
+  load 02CE), AX = function number (AE status poll ~120 Hz, AF wait, 96 register sequence, 97/9B/9C timbre loading,
+  98 release, 64/A0 start-up). `scripts/dosbox_x/music_log.py SECONDS OUT` logs them with a logging breakpoint (+
+  wall time to line up with campaign.py screenshots). Ghidra listing: `out/ghidra_opt/opttest.txt` (made with
+  `StrikeOverlays.java ... 6300 5C00 opttest.txt`, overlays from `fbov.py`).
+* The remake logs `MUSICLOG t=ms request/started/stopped/transition TRACK` with `SC_MUSIC_LOG=1` (RSMixer).
+* Found: START NEW GAME left the licence screen silent (SCMainMenu::unFocus stopped the game flow's tune 0 that had
+  just started); the original plays it from the click on. Fixed (stop only a bank-0 tune).
+* Original (driver calls): New Game click -> ~1.3 s of load (AF polls) -> licence tune registered; Enter on the
+  licence -> ~1.1 s later the old tune is released and new sequences registered as the airfield scene appears
+  (recording: music gap of ~2 s, then a new tune). After every flown mission OPTTEST restarts and re-registers its
+  three sequences while the screen is black (~1.3 s). Remake: tune 0 simply continues through airfield and truck
+  until the next scene tune is requested (tune 7 at the runway/map, 8 at the briefing, 9 at the hangar).
+  Not yet matched scene by scene.

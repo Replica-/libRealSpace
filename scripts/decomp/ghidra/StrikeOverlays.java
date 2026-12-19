@@ -15,7 +15,9 @@ import java.util.regex.*;
 
 public class StrikeOverlays extends GhidraScript {
     // Overlays are placed from segment A000 upwards, one paragraph-aligned block each.
-    static final int OVL_BASE_SEG = 0xA000;
+    int OVL_BASE_SEG = 0xA000;
+    int EXE_HDR = 0x8200; // MZ header size of the image (STRIKE.EXE 0x8200, OPTTEST.EXE 0x5C00)
+    String LISTING = "strike_gog.txt";
 
     @Override
     public void run() throws Exception {
@@ -23,6 +25,10 @@ public class StrikeOverlays extends GhidraScript {
         List<String> lines = Files.readAllLines(Paths.get(a[0]));
         byte[] exe = Files.readAllBytes(Paths.get(a[1]));
         File out = new File(a[2]);
+        // optional: <overlay base segment hex> <header size hex> <listing name> (OPTTEST: 5F00 5C00 opttest.txt)
+        if (a.length > 3) OVL_BASE_SEG = Integer.parseInt(a[3], 16);
+        if (a.length > 4) EXE_HDR = Integer.parseInt(a[4], 16);
+        if (a.length > 5) LISTING = a[5];
         out.mkdirs();
 
         Memory mem = currentProgram.getMemory();
@@ -53,7 +59,7 @@ public class StrikeOverlays extends GhidraScript {
             }
             ovl.put(name, new long[]{start.getOffset(), fileOff, size});
             // Entry offsets from the stub's jump table (stub header is 32 bytes, entries 5 bytes).
-            int hdr = 0x8200;
+            int hdr = EXE_HDR;
             int n = Integer.parseInt(m.group(5));
             for (int i = 0; i < n; i++) {
                 int e = hdr + stubImg + 32 + i * 5;
@@ -95,7 +101,7 @@ public class StrikeOverlays extends GhidraScript {
             for (MemoryBlock b : mem.getBlocks())
                 w.printf("%s %x %x%n", b.getName(), b.getStart().getOffset(), b.getEnd().getOffset());
         }
-        new AsciiExporter().export(new File(out, "strike_gog.txt"), currentProgram, null, monitor);
+        new AsciiExporter().export(new File(out, LISTING), currentProgram, null, monitor);
         println("functions: " + currentProgram.getFunctionManager().getFunctionCount());
     }
 
@@ -105,6 +111,6 @@ public class StrikeOverlays extends GhidraScript {
             long[] o = ovl.get(b.getName());
             return Long.toHexString(o[1] + a.getOffset() - o[0]);
         }
-        return Long.toHexString(a.getOffset() - mainStart + 0x8200);
+        return Long.toHexString(a.getOffset() - mainStart + EXE_HDR);
     }
 }

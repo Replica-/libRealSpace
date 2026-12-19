@@ -119,7 +119,11 @@ void SCMainMenu::focus(void) {
 void SCMainMenu::unFocus(void) {
     this->focused = false;
     if (this->music_playing) {
-        Mixer.stopMusic();
+        // START NEW GAME runs the game flow first, which starts its own tune (bank 1, the licence screen's) before
+        // the menu loses focus; the original keeps it playing, so stop only the menu's own bank-0 tune
+        if (Mixer.music && Mixer.music->bank == 0) {
+            Mixer.stopMusic();
+        }
         this->music_playing = false;
     }
 }

@@ -5,6 +5,8 @@
 #include <mutex>
 #include <atomic>
 #include <cstdlib>
+#include <chrono>
+#include <cstdio>
 #include "Config.hpp"
 
 static RSMixer *g_rsmixer_instance = nullptr;
@@ -393,7 +395,21 @@ void RSMixer::render(int16_t *out, int frames) {
 // Pistes isolees
 // ---------------------------------------------------------------------------------------
 
+// SC_MUSIC_LOG=1: one "MUSICLOG t=<ms> ..." line per music request / event, for comparing with the original
+static void musicLog(const char *what, int a, int b) {
+    static const bool on = std::getenv("SC_MUSIC_LOG") != nullptr;
+    if (!on) {
+        return;
+    }
+    static const auto t0 = std::chrono::steady_clock::now();
+    long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("MUSICLOG t=%ld %s %d %d\n", ms, what, a, b);
+    std::fflush(stdout);
+}
+
 void RSMixer::pushEvent(SCMusicEvent::Type type, int track, int fromTrack, int link, int measure) {
+    static const char *names[] = {"transition", "started", "finished", "stopped"};
+    musicLog(names[type], track, fromTrack);
     SCMusicEvent e;
     e.type = type;
     e.track = track;
@@ -475,6 +491,7 @@ void RSMixer::playMusic(uint32_t index, int loop) {
     if (shuttingDown || !this->music) {
         return;
     }
+    musicLog("request", (int)index, this->music->bank);
     const SCMusicSet *set = this->music->GetMusicSet();
     if (set != nullptr && (int)index < set->trackCount) {
         playSequenced(set, index);
@@ -541,6 +558,7 @@ void RSMixer::stopMusic(bool fade) {
     if (shuttingDown) {
         return;
     }
+    musicLog("stop-request", fade ? 1 : 0, 0);
     std::lock_guard<std::recursive_mutex> lock(engineMutex);
     stopMusicLocked();
     sequencer.stop(fade);
