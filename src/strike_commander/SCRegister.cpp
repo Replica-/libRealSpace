@@ -133,6 +133,16 @@ void SCRegister::init() {
     m_editorCallsign->setText(GameState.player_callsign);
 
     activateEditor(2);
+
+    // The original (OPTTEST, logged with the debugger) plays the licence its own tune, not the game flow's: the
+    // sequencer gets no request until Enter, then tune 0 starts from its beginning as the airfield appears. The licence
+    // tune is GAMEFLOW set 1's third track (track 9 of the set the new game selects; matched on the recording).
+    // Starting the game flow's tune 0 here instead ran it into its long silent passage by the time of the airfield.
+    // The game flow (initialised just before) has already asked for its tune: keep it for Enter.
+    Mixer.switchBank(1);
+    m_flowTune = Mixer.getRequestedMusicID();
+    Mixer.stopMusic();
+    Mixer.playMusic(LICENCE_TUNE);
 }
 
 void SCRegister::activateEditor(int index) {
@@ -208,6 +218,13 @@ void SCRegister::checkKeyboard(void) {
             m_editorName->setActive(false);
             m_editorCallsign->setActive(false);
 
+            // the licence tune stops and the game flow's tune starts from the top right away (the original: 0.8 s
+            // after Enter), not when the airfield scene first draws
+            Mixer.stopMusic();
+            if (m_flowTune != UINT32_MAX) {
+                Mixer.switchBank(1);
+                Mixer.playMusic(m_flowTune);
+            }
             stop();
         } else {
             // the original fills the fields in order: surname (0), first name (1), callsign (2)

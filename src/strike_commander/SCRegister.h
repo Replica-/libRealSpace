@@ -22,6 +22,8 @@ public:
 protected:
     SCState &GameState = SCState::getInstance();
 private:
+    static constexpr uint32_t LICENCE_TUNE = 9; // GAMEFLOW bank, set chosen by the new game's TUNE_MODIFIER 1
+    uint32_t m_flowTune{UINT32_MAX};            // the game flow's tune, started when the licence is accepted
     InputActionSystem::SpecialKeyCallback m_prevSpecialKeyCB = nullptr; // AJOUT
     int m_tabSuppressFrames{0};
     RLEShape book;

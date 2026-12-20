@@ -23,6 +23,7 @@ kinds = {}
 kinds[bplog.add("12D0:0009", "M=SS:SP,8", resume=False)] = "request"
 kinds[bplog.add("12D0:00A3", "M=4EF3:63BE,1", resume=False)] = "start"
 kinds[bplog.add("12D0:00E5", "M=4EF3:63BE,1", resume=False)] = "link"
+kinds[bplog.add("12D0:01FE", "M=4EF3:1D13,1", resume=False)] = "switch"
 sc.ex("RUN")
 rd = bplog.Reader(from_start=True)
 end = time.time() + seconds
