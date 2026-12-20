@@ -265,7 +265,10 @@ public:
         }
         for (auto scene : miss->scen) {
             auto optIt = this->optionParser.opts.find(scene->info.ID);
-            std::printf("  SCENE %d\n", scene->info.ID);
+            std::printf("  SCENE %d", scene->info.ID);
+            if (optIt != this->optionParser.opts.end() && optIt->second && optIt->second->tune)
+                std::printf("  tune %d", (int)optIt->second->tune->ID);
+            std::printf("\n");
             for (auto sprite : scene->sprt) {
                 std::string label = "(not in scene art)";
                 char where[96] = "";
@@ -285,6 +288,11 @@ public:
                     }
                 }
                 label += where;
+                if (optIt != this->optionParser.opts.end() && optIt->second && optIt->second->foreground) {
+                    auto sp2 = optIt->second->foreground->sprites.find(sprite->info.ID);
+                    if (sp2 != optIt->second->foreground->sprites.end() && sp2->second->tune)
+                        label += " [click tune " + std::to_string((int)sp2->second->tune->ID) + "]";
+                }
                 std::string requ;
                 if (sprite->requ) {
                     for (auto r : *sprite->requ) requ += std::to_string(r->op) + ":" + std::to_string(r->value) + " ";

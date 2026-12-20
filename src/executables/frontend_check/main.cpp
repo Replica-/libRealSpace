@@ -267,6 +267,17 @@ private:
             }
         } else if (c.cmd == "quit") {
             this->quitting = true;
+        } else if (c.cmd == "music") {
+            // music SET TRACK: stop, then play track TRACK of the game flow bank's music set SET (tune identification:
+            // the sound goes to sound.wav, to be matched against the original's recording)
+            int set = 0, track = 0;
+            if (std::sscanf(c.arg.c_str(), "%d %d", &set, &track) == 2) {
+                RSMixer &mixer = RSMixer::getInstance();
+                mixer.stopMusic();
+                mixer.switchBank(1);
+                mixer.music->SelectSet(1, (size_t) set);
+                mixer.playMusic((uint32_t) track);
+            }
         } else if (c.cmd == "video" || c.cmd == "mem" || c.cmd == "wav") {
             // run_original.ps1 commands with no meaning here
         } else {
