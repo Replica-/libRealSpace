@@ -1182,7 +1182,12 @@ bool SCAIBrain::scanCollisionThreats() {
 
 // AI_CollisionCourseTest_DD21 : a moins de 80 m, ou passage a moins de 80 m dans les 4 s
 bool SCAIBrain::collisionCourse(SCMissionActors *other) {
-    if (std::getenv("SC_LISTING_COMBAT") == nullptr) {
+    // Squad mates never collide (the user's rule, MISN-13A: two MiG-29s pursuing the same target closed to 8 m before
+    // GOG's wrapping prefilter let the avoidance act, and rammed each other): aircraft of one side within 400 m skip
+    // the prefilter and go straight to the 80 m / 4 s test
+    const bool same_side = other->team_id == owner->team_id &&
+                           (owner->plane->position - other->plane->position).Length() < 400.0f;
+    if (std::getenv("SC_LISTING_COMBAT") == nullptr && !same_side) {
         // GOG 1b55:0000 (doc/decomp/GOG_AI_BEHAVIOURS.md 2.6): a prefilter the listing lacks, dx^2 + dy^2 <= 1000000
         // on the raw 24.8 horizontal differences with 32-bit imul / add, so it wraps: two planes under ~181 m apart
         // pass only within 3.9 m, farther pairs pass when the sum wraps negative (about half of them)

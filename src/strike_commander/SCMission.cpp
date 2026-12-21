@@ -1309,6 +1309,11 @@ void SCMission::checkAICollisions() {
             continue;
         }
         Vector3D pa = {a->plane->x, a->plane->y, a->plane->z};
+            // squad mates never collide (their avoidance, SCAIBrain::collisionCourse, keeps them apart; this is the
+            // backstop when a pair is placed or steered into each other)
+            if (a->team_id == b->team_id) {
+                continue;
+            }
         Vector3D pa0 = {a->plane->last_px, a->plane->last_py, a->plane->last_pz};
         for (auto b : this->actors) {
             if (b == a || b == this->player || b->plane != nullptr || b->object == nullptr ||
