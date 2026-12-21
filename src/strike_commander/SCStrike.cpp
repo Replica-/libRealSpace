@@ -20,11 +20,8 @@
 #include "../engine/gametimer.h"
 #define SC_WORLD 1100
 #define RENDER_DISTANCE 40000.0f
-// The autopilot fly-by runs (400 + AUTOPILOTE_TIMEOUT) / AUTOPILOTE_SPEED frames: 270, 4.5 s. Measured in the
-// original's RAM (MISN-1A): from the A key to the flight flying again, 4.9 s for the first jump and 4.2 s for the
-// second (about 3.4 s of fly-by, then the jump and about 1 s still). Before, 350 frames (5.8 s).
-#define AUTOPILOTE_TIMEOUT 680
-#define AUTOPILOTE_SPEED 4
+// The autopilot is the AUTOPILT fly-by (about 3.4 s in the original's RAM, MISN-1A), then the jump; the original's
+// further 1 s still, from behind the jet, is dropped (the player flies again at once).
 
 static Matrix invertRigidBodyMatrix(const Matrix& m) {
     Matrix out;
@@ -626,13 +623,39 @@ void SCStrike::autopilotCompute() {
             }
         }
     }
-    this->camera_mode = View::AUTO_PILOT;
-    this->autopilot_timeout = 400;
+    for (size_t member = 0; member < flight.size(); member++) {
+        SCMissionActors *team = flight[member];
+        printf("AUTOPILOT jump slot %zu: %s#%d%s at (%.0f, %.0f, %.0f) leader end (%.0f, %.0f, %.0f)\n", member,
+               team->actor_name.c_str(), team->actor_id, team == player_actor ? " (player)" : "", flight_slots[member].x,
+               flight_slots[member].y, flight_slots[member].z, pos.x, pos.y, pos.z);
+    }
+    // No camera sequence after the jump (the original's 4 s view from behind the jet is gone, the fly-by is enough):
+    // the flight takes its heading and the player is back in the cockpit view at once
+    this->settleAfterAutopilotJump();
     // the jump (sub_7A054) also clears byte_7046C, ending a Time Burst
     this->endTimeBurst();
 }
 
 /**
+void SCStrike::settleAfterAutopilotJump() {
+    this->player_plane->ptw.Identity();
+    this->player_plane->ptw.translateM(this->player_plane->x, this->player_plane->y, this->player_plane->z);
+    this->player_plane->ptw.rotateM(degreeToRad(this->autopilot_target_azimuth), 0, 1, 0);
+    this->player_plane->yaw = this->autopilot_target_azimuth * 10.0f;
+    this->player_plane->Simulate();
+    this->player_plane->alignVelocityToNose();
+    this->camera_mode = View::FRONT;
+    for (auto team: this->current_mission->friendlies) {
+        if (team->is_active) {
+            if (team->plane != nullptr && team->plane != this->player_plane) {
+                team->plane->yaw = this->autopilot_target_azimuth * 10.0f;
+                team->plane->Simulate();
+                team->plane->alignVelocityToNose();
+            }
+        }
+    }
+}
+
  * @brief Handle keyboard events
  *
  * This function peeks at the SDL event queue to check for keyboard events.
@@ -1764,11 +1787,16 @@ void SCStrike::keyAutopilot() {
 // End of the AUTOPILT fly-by: the jump, then about 1 s still (MISN-1A in GOG's build: 4.9 s and 4.2 s from the A
 // key to flying again, about 3.4 s of it fly-by).
 void SCStrike::endAutopilotFlyby() {
+        // The gear goes up before the fly-by (as the G key would, still in the cockpit view so its sound plays), so the
+        // wheels are seen folding away while the camera passes the jet; the jump finds them already up and stowed. A
+        // destroyed LANDGEAR does not move.
+        if (this->player_plane->GetWheel() != 0) {
+            this->keyLandingGear();
+        }
     printf("AUTOPILOT fly-by ends after %d frames (view %d)\n", this->autopilot_flyby_frames, (int) this->camera_mode);
     this->autopilot_flyby_frames = -1;
     this->releaseAutopilotLineUp();
     this->autopilotCompute();
-    this->autopilot_timeout = -AUTOPILOTE_TIMEOUT + 60 * AUTOPILOTE_SPEED;
     if (this->autopilot_reached) {
         this->advanceNavPoint();
     }
@@ -3752,30 +3780,8 @@ void SCStrike::runFrame(void) {
         this->camera->lookAt(&scripted_aim, &scripted_up);
     } break;
     case View::AUTO_PILOT: {
-        if (this->autopilot_timeout > -AUTOPILOTE_TIMEOUT) {
-            this->autopilot_timeout -= AUTOPILOTE_SPEED;
-            Vector3D pos = {this->new_position.x +5, this->new_position.y + 5, 
-                this->new_position.z - (autopilot_timeout)};
-            camera->SetPosition(&pos);
-            camera->lookAt(&this->new_position);
-        } else {
-            this->player_plane->ptw.Identity();
-            this->player_plane->ptw.translateM(this->player_plane->x, this->player_plane->y, this->player_plane->z);
-            this->player_plane->ptw.rotateM(degreeToRad(this->autopilot_target_azimuth), 0, 1, 0);
-            this->player_plane->yaw = this->autopilot_target_azimuth * 10.0f;
-            this->player_plane->Simulate();
-            this->player_plane->alignVelocityToNose();
-            this->camera_mode = View::FRONT;
-            for (auto team: this->current_mission->friendlies) {
-                if (team->is_active) {
-                    if (team->plane != nullptr && team->plane != this->player_plane) {                       
-                        team->plane->yaw=this->autopilot_target_azimuth * 10.0f;
-                        team->plane->Simulate();
-                        team->plane->alignVelocityToNose();
-                    }
-                }
-            }
-        }
+        // the jump no longer shows this view (settleAfterAutopilotJump): only a stray mode is put right here
+        this->settleAfterAutopilotJump();
     } break;
     case View::EJECT_VIEW_P1:
         this->pilote_lookat.y = -45;

@@ -270,6 +270,8 @@ protected:
     std::vector<SCMissionActors *> autopilotFlight();
     void autopilotLineUp();
     void autopilotLeaveScene();
+    // after the jump: the flight takes its end heading and the player is back in the cockpit view
+    void settleAfterAutopilotJump();
     const char *autopilotRefusal(bool landing = false);
     void findTarget(int direction = 1);
     void advanceNavPoint();
