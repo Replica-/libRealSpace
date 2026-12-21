@@ -228,7 +228,24 @@ void DebugGame::testMissionSC() {
         loader->setProgress(100.0f);
         DebugStrike * main = new DebugStrike();
         main->init();
-        main->setMission(DebugStrike::autotest_mission.empty() ? "MISN-1A.IFF" : DebugStrike::autotest_mission);
+        // SC_TRAINING=PLANE,COUNT,LEVEL[,ALTITUDE_FEET]: fly the training DOGFIGHT (MISSIONS\TEMPLATE.IFF completed by
+        // SCTrainingMenu::applyTraining) against COUNT aircraft of the choice-screen's rank PLANE (13 = MiG-29,
+        // 14 = Su-27, 1 = F-16) at pilot LEVEL 0 rookie / 1 veteran / 2 ace; the mission argument is ignored
+        std::string mission_name = DebugStrike::autotest_mission.empty() ? "MISN-1A.IFF" : DebugStrike::autotest_mission;
+        if (const char *training_spec = std::getenv("SC_TRAINING")) {
+            int plane = 13, count = 3, level = 2, feet = 5000;
+            std::sscanf(training_spec, "%d,%d,%d,%d", &plane, &count, &level, &feet);
+            SCState &state = SCState::getInstance();
+            state.training = MISN_TRAINING();
+            state.training.type = 1;
+            state.training.group_count[0] = (uint8_t) count;
+            state.training.group_plane[0] = (uint8_t) plane;
+            state.training.pilot_level = (uint8_t) level;
+            state.training.altitude_feet = feet;
+            state.training_active = true;
+            mission_name = "TEMPLATE.IFF";
+        }
+        main->setMission(mission_name);
         GameEngine *Game = &GameEngine::instance();
         Game->addActivity(main);
     });

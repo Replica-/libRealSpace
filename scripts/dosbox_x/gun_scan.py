@@ -36,11 +36,14 @@ def main():
         post(sys.argv[2])
         return
     arm, secs, out_path = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
-    time.sleep(55)  # polling while the game loads breaks it
+    # GUN_NOKEYS=1: no take-off or autopilot keys (a flight that starts in the air, e.g. the training dogfight; start it
+    # by hand and run this at once: it waits for the frame counter)
+    nokeys = os.environ.get("GUN_NOKEYS") == "1"
+    time.sleep(5 if nokeys else 55)  # polling while the game loads breaks it
     while m.frame() < 1:
         time.sleep(5)
     t0 = time.time()
-    pending = list(KEYS)
+    pending = [] if nokeys else list(KEYS)
     armed = False
     while pending or not armed:
         time.sleep(0.2)
