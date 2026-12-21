@@ -460,6 +460,16 @@ void DebugStrike::autotestTick() {
             printf("AUTOTEST frame %d: tune %s\n", this->autotest_frame, arg.c_str());
             continue;
         }
+        if (cmd == "stick") {
+            // stick X Y: hold the stick at X % roll right, Y % pull up (stick 0 0 centres it; "stick off" gives the
+            // keys back). Outside the chain below (C1061)
+            int sx = 0, sy = 0;
+            this->script_stick = arg != "off";
+            std::sscanf(arg.c_str(), "%d %d", &sx, &sy);
+            this->script_stick_x = sx;
+            this->script_stick_y = sy;
+            continue;
+        }
         if (cmd == "groundat") {
             // outside the chain below (C1061)
             FILE *log = fopen("autotest.log", "a");

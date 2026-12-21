@@ -920,6 +920,12 @@ void SCMissionActors::destroyedBy(SCMissionActors *attacker, SCSimulatedObject *
     if (this->object == nullptr || !this->object->alive) {
         return;
     }
+    // one line per death: who died, who killed it and with what (gun round, missile / bomb, nothing = collision or
+    // terrain); the comparison with the original's kill handler log (gun_scan.py)
+    printf("KILL %s#%d by %s#%d with %s\n", this->actor_name.c_str(), this->actor_id, attacker->actor_name.c_str(),
+           attacker->actor_id,
+           weapon == nullptr ? (attacker == this ? "crash" : "contact")
+                             : (weapon->obj->entity_type == EntityType::tracer ? "gun" : "missile"));
     {
         // kill handler (raw 0xa5ff0, sub_9D770): first the JINF explode-at-once roll; an aircraft that blows up has
         // no time to eject and its pilot says nothing

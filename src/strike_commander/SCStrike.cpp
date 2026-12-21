@@ -1159,7 +1159,10 @@ void SCStrike::checkKeyboard(void) {
         return;
     }
     if (!this->autopilot) {
-        if (this->mouse_control) {
+        if (this->script_stick) {
+            this->player_plane->control_stick_x = this->max_stick_x * this->script_stick_x / 100;
+            this->player_plane->control_stick_y = -this->max_stick_y * this->script_stick_y / 100;
+        } else if (this->mouse_control) {
             this->player_plane->control_stick_x = msx;
             this->player_plane->control_stick_y = msy;
         } else {

@@ -307,6 +307,10 @@ protected:
     int max_stick_y{0};
     int stick_sensitivity{1};
 
+    // the debugger's "stick X Y" (percent of full deflection, +Y pulls up): held every frame in place of the keys
+    bool script_stick{false};
+    int script_stick_x{0};
+    int script_stick_y{0};
     // Touches du simulateur : action (SimActionOfst) → fonction membre, table construite une seule fois et partagée,
     // parcourue par checkKeyboard dans l'ordre des actions. Une autre version du jeu redéfinit keyCommandTable pour rendre
     // sa propre table, ou seulement la fonction d'une touche (elles sont virtuelles).
